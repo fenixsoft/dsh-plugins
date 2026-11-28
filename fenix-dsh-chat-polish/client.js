@@ -100,7 +100,11 @@
  *    矩形：panel 铺满、去圆角/阴影，mask 隐藏——观感为嵌入内容区的页面而非弹窗。
  *    不 reparent、不碰 React 树；ResizeObserver 跟随内容区尺寸（侧栏折叠/窗口
  *    缩放）重算；关闭面板/关开关/dispose 清内联恢复官方模态。锚点缺席（会话区
- *    未挂载、dashboard embed 无 frame）时安全降级，本次保持官方模态。
+ *    未挂载、dashboard embed 无 frame）时安全降级，本次保持官方模态。锚解析
+ *    失败/结构漂移（面板 parentElement 缺失、overlay 非面板兄弟元素缺官方遮罩
+ *    特征 aria-hidden="true"——0.2.2-rc.1 bundle 实测的遮罩签名）首次命中
+ *    warn-once 留痕供现场排障（与功能 3 的 phaseWarned 同款纪律），漂移后按
+ *    此处登记修缝。
  *    2026-11-25 反制修复：兄弟插件 fenix-dsh-settings-dock 的样式表会无条件把
  *    面板停靠铺满内容区（含遮罩隐藏与关闭钮隐藏），开关关闭后仅清内联样式时
  *    视觉上仍是「嵌入」——本插件改为在关闭态追加注入 EMBED_OFF_CSS 反制样式表
@@ -1186,7 +1190,7 @@
 			/* ═══ 嵌入设置页面（0.3.x，开关 settings-embed）══════════════════════ */
 
 			/* 官方设置面板经 createPortal 挂 document.body：overlay（fixed inset:0
-			 * z-index:1000 flex 居中）> [_mask（点击关闭）+ _panel（稳定属性
+			 * z-index:1000 flex 居中）> [_mask（aria-hidden="true"，点击关闭）+ _panel（稳定属性
 			 * data-shortcut-modal="settings"，全安装包唯一）。本功能把 overlay 几何
 			 * 内联改写为内容区矩形——不 reparent、不碰 React 树，纯内联样式覆盖官方
 			 * 类样式：overlay: position:fixed + top/left/width/height=rect（right/bottom
@@ -1279,6 +1283,39 @@
 				embedState.roAnchor = anchor
 			}
 
+			/* 结构漂移/锚失配 warn-once（onHistoryKeydown phaseWarned 同款纪律，防
+			 * MO/订阅热路径刷日志）：嵌入降级（保持官方模态/不误隐藏）静默发生时
+			 * 现场排障无从分辨「功能没装」与「锚漂移」，首次命中留痕含现场特征，
+			 * 修缝契约登记在文件头功能 5 注释 */
+			var embedDriftWarned = false
+			function warnEmbedDrift(detail) {
+				if (embedDriftWarned) return
+				embedDriftWarned = true
+				console.warn('[fenix-dsh-chat-polish] settings-embed 锚漂移：' + detail + '；已降级保持官方模态/不误隐藏，官方升级后请按文件头功能 5 注释登记的契约修缝')
+			}
+
+			/* 遮罩 sanity 解析：官方遮罩特征 = aria-hidden="true"（0.2.2-rc.1 bundle
+			 * 实测，EMBED_OFF_CSS 遮罩重显规则同口径锚定该属性），逐兄弟扫描认领而
+			 * 非无条件把 firstElementChild 当遮罩——官方在 overlay 内插入 tooltip
+			 * 容器等其它兄弟元素时不被误隐藏，真遮罩不再居首也能认领；无遮罩特征的
+			 * 非面板兄弟按结构漂移 warn-once 留痕 */
+			function resolveEmbedMask(overlay, panel) {
+				var children = overlay.children
+				var mask = null
+				var foreign = null
+				for (var i = 0; children && i < children.length; i++) {
+					var child = children[i]
+					if (!child || child === panel) continue
+					if (!foreign) foreign = child
+					if (typeof child.getAttribute === 'function' && child.getAttribute('aria-hidden') === 'true') mask = child
+				}
+				if (!mask && foreign) {
+					var cls = typeof foreign.className === 'string' ? foreign.className : ''
+					warnEmbedDrift('overlay 非面板子元素 <' + (foreign.tagName || foreign.tag || 'unknown') + (cls ? ' class="' + cls + '"' : '') + '> 缺官方遮罩特征 aria-hidden="true"，不按遮罩隐藏')
+				}
+				return mask
+			}
+
 			/* 全量同步：面板挂载/卸载（MO 回调）与开关切换（store 订阅）共用入口。
 			 * 无面板或开关关闭 → restore；面板在 → 解析锚点并应用/跟随几何 */
 			function syncEmbed() {
@@ -1292,9 +1329,13 @@
 					return
 				}
 				var overlay = panel.parentElement
-				if (!overlay) return
+				if (!overlay) {
+					warnEmbedDrift('面板 [data-shortcut-modal="settings"] 已挂载但 parentElement 缺失（body 直挂 portal 结构漂移）')
+					return
+				}
 				var anchor = contentAnchor()
 				if (!anchor) {
+					warnEmbedDrift('内容区锚未命中：[data-conversation-content] 及其 closest [class$="_centerCol"] 均缺席')
 					restoreEmbed()
 					return
 				}
@@ -1303,7 +1344,7 @@
 					restoreEmbed()
 					embedState.overlay = overlay
 					embedState.panel = panel
-					embedState.mask = overlay.firstElementChild === panel ? null : overlay.firstElementChild
+					embedState.mask = resolveEmbedMask(overlay, panel)
 				}
 				embedState.anchor = anchor
 				applyEmbedGeometry(overlay, panel, embedState.mask, anchor)
@@ -1466,8 +1507,10 @@
 			 * 的兼容扫描作升级窗口期 fallback：新旧 auth 单独或并存装载均命中，
 			 * 且探测序私槽在前，新旧并存时以新版为准）。entries 返回原始注册
 			 * 记录数组（含被遮蔽项；auth 单条注册不受影响），命中
-			 * options.id==='fenix-auth' 且 component 为函数才认定可用；槽 API
-			 * 漂移 → null 分组缺席，不抛渲染错 */
+			 * options.id==='fenix-auth' 且 component 可用（函数或 memo/forwardRef
+			 * 等带 $$typeof 标记的 React 元素类型，与顶部 componentExport 判定
+			 * 同口径——auth 组件日后 memo 化不致快捷登录组静默缺席）才认定可用；
+			 * 槽 API 漂移 → null 分组缺席，不抛渲染错 */
 			var AUTH_SLOT_NAMES = ['fenix.auth.embed', 'settings.section']
 			var resolveAuthSectionEntry = function resolveAuthSectionEntry() {
 				var slots = sectionSlotsRef
@@ -1477,7 +1520,7 @@
 						var entries = slots.entries(AUTH_SLOT_NAMES[s])
 						for (var i = 0; i < entries.length; i += 1) {
 							var entry = entries[i]
-							if (entry && entry.options && entry.options.id === 'fenix-auth' && typeof entry.component === 'function') return entry
+							if (entry && entry.options && entry.options.id === 'fenix-auth' && componentExport(entry.component, null)) return entry
 						}
 					} catch (err) { /* 槽契约漂移：仅分组缺席 */ }
 				}

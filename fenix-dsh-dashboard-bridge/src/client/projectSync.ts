@@ -191,13 +191,13 @@ export function parseProjectSummaries(payload: unknown, names: readonly string[]
   const countsOf = (value: unknown): Readonly<Record<string, number>> | null => {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
     const counts: Record<string, number> = {}
-    let seen = 0
     for (const [status, count] of Object.entries(value as Record<string, unknown>)) {
-      seen += 1
       const n = numOf(count)
       if (n !== null) counts[status] = n
     }
-    return seen > 0 ? counts : null
+    // 按有效值计数判定：键在而值全漂移与空对象同归 null（漂移不伪装空 counts，
+    // 与上方「字段缺失/形状漂移一律 null」口径一致）。
+    return Object.keys(counts).length > 0 ? counts : null
   }
   const summaries: ProjectSummaryProjection[] = []
   for (const name of names) {

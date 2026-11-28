@@ -161,6 +161,9 @@
 					var missingColSince = null
 					var graceTimer = null
 					var scheduled = false
+					/* 上次完整维护成功时的关键状态快照（ensure 入口早退预检依据，
+					 * 见 maintenanceUpToDate） */
+					var lastGood = null
 					/* 侧栏列挂载宽限期：超过此时长仍未见列元素按失配告警（健康路径
 					 * ~1s 挂载；隔离实例冷启动首访需在线装配组合 bundle，实测可到
 					 * 10s+，15s 覆盖之） */
@@ -449,8 +452,36 @@
 						}
 					}
 
+					/* 廉价早退预检（上次成功维护快照 vs 当前现实）：快照内关键元素全部
+					 * 仍连接、tab 栏位置/内联显示态与期望一致时，本轮完整维护必为幂等
+					 * 零差异，直接跳过 querySelector/closest/重贴——documentElement 子树
+					 * 观察会把官方内容区流式渲染等无关高频变更也唤醒进来（不收敛的
+					 * 常驻维护成本，对齐 settings-embed 的窄口径意图；观察面与 microtask
+					 * 去抖口径不变）。任一元素失连、窄轨/选择/内联态不一致、软锚 foot
+					 * 快照缺席或失连，一律落穿完整维护——自愈零回归。 */
+					function maintenanceUpToDate(c) {
+						if (c.state !== state) return false /* tab 选择变化：需重贴 aria-selected */
+						if (watchedRoot !== c.root) return false /* root 属性观察未跟上：重建 */
+						if (!c.col.isConnected || !c.nav.isConnected || !c.ws.isConnected || !c.root.isConnected) return false
+						if (!c.root.contains(c.nav) || !c.root.contains(c.ws)) return false
+						if (!tabbar || !tabbar.isConnected || !c.root.contains(tabbar)) return false
+						if (!styleTag || !styleTag.isConnected) return false
+						if (!c.foot || !c.foot.isConnected) return false
+						var rail = isRail(c.root)
+						if (rail !== c.rail) return false /* 收起翻转：需重贴 dataset.rail/钉底 */
+						if (tabbar.dataset.rail !== (rail ? 'true' : 'false')) return false
+						if (tabbar.style.margin !== c.margin) return false
+						if (tabbar.parentElement !== c.parent || tabbar.nextSibling !== c.next) return false
+						/* nav/regionArea 内联显示期望态（窄轨两容器全显；展开态按当前选择互斥） */
+						if (c.nav.style.display !== (rail || state === TAB_FUNC ? '' : 'none')) return false
+						if (c.ws.style.display !== (rail || state !== TAB_FUNC ? '' : 'none')) return false
+						if (c.foot.style.marginTop !== (rail ? '' : 'auto')) return false
+						return true
+					}
+
 					function ensure() {
 						if (disposed) return
+						if (lastGood && maintenanceUpToDate(lastGood)) return
 						var col = document.querySelector(SEL.col)
 						if (!col) {
 							/* 侧栏列未挂载（应用启动中/无侧栏页面）：静默宽限等待挂载，
@@ -497,6 +528,21 @@
 						ensureStyle()
 						placeTabbar(anchors)
 						syncState(anchors)
+						/* 记录快照供后续 burst 的早退预检（软锚 foot 缺席 → 不快照，
+						 * 保守落穿完整维护直至 foot 可见） */
+						var foot = root.querySelector(SEL.foot)
+						lastGood = {
+							col: col,
+							nav: nav,
+							ws: ws,
+							root: root,
+							foot: foot || null,
+							rail: isRail(root),
+							state: state,
+							margin: tabbar.style.margin,
+							parent: tabbar.parentElement,
+							next: tabbar.nextSibling,
+						}
 					}
 
 					/* 官方重渲染（会话增删/布局切换/收起展开）后自愈：结构类变更走

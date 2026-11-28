@@ -784,6 +784,7 @@ test('composer width rules anchor stable attributes instead of runtime contented
 function fakeEmbedEl(tag) {
 	return {
 		tag,
+		attrs: {},
 		style: { removeProperty(k) { delete this[k] } },
 		dataset: {},
 		parentNode: null,
@@ -792,6 +793,7 @@ function fakeEmbedEl(tag) {
 		firstElementChild: null,
 		isConnected: true,
 		closest() { return null },
+		getAttribute(name) { return this.attrs[name] == null ? null : this.attrs[name] },
 		getBoundingClientRect() { return { top: 0, left: 0, width: 0, height: 0 } },
 	}
 }
@@ -802,6 +804,9 @@ function buildEmbedWorld() {
 	const overlay = fakeEmbedEl('overlay')
 	const mask = fakeEmbedEl('mask')
 	const panel = fakeEmbedEl('panel')
+	/* 官方遮罩特征 aria-hidden="true"（0.2.2-rc.1 bundle 实测，EMBED_OFF_CSS 遮罩
+	 * 重显规则同口径）：client 端遮罩 sanity 判定以此为认领判据 */
+	mask.attrs['aria-hidden'] = 'true'
 	overlay.children = [mask, panel]
 	overlay.firstElementChild = mask
 	mask.parentElement = overlay

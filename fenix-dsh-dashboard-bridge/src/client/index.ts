@@ -222,9 +222,22 @@ export function installMenuLocaleRefresher(
       // 在册遮蔽、register 又与徽标重注册撞车；语言切换重注册由徽标侧订阅
       // locale/change 承担（label 同为词典 thunk，重注册即取新档文案）。
       if (entry.id === 'fenix-activities') continue
+      // icon 工厂单独设防（2026-11-29 review d5ffada66456）：单 entry 形状漂移
+      // 只损失该条目本次重注册，异常不再沿 refresh 外溢打断轮询兜底与
+      // locale/change 订阅回调；此路径旧 disposer 未被触碰仍有效，按「map 只存
+      // 仍有效 disposer」原则保留，待工厂恢复后下轮正常 dispose+重注册。
       let icon = icons.get(entry.id)
       if (icon === undefined) {
-        icon = fixedIconComponent(entry.id)
+        try {
+          icon = fixedIconComponent(entry.id)
+        } catch (error) {
+          console.warn(
+            `[fenix-dsh-dashboard-bridge] 固定条目 ${entry.id} icon 工厂失败，本轮跳过：${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          )
+          continue
+        }
         icons.set(entry.id, icon)
       }
       try {
@@ -242,9 +255,17 @@ export function installMenuLocaleRefresher(
             icon,
           ),
         )
-      } catch {
+      } catch (error) {
         // 恒定错误（同 id 冲突等）：吞掉——label thunk 实时求值兜底，仅失去
-        // 「立即刷新」，语言档在宿主下一次 syncPanels 时仍会跟上。
+        // 「立即刷新」，语言档在宿主下一次 syncPanels 时仍会跟上。旧 disposer
+        // 上一行刚被 dispose 已失效，同步 delete 防 map 残留失效注销函数被
+        // 后续轮次重复调用（2026-11-29 review fef7c0167f01）；warn 留痕。
+        disposers.delete(entry.id)
+        console.warn(
+          `[fenix-dsh-dashboard-bridge] 固定条目 ${entry.id} 重注册失败：${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
       }
     }
   }
@@ -264,12 +285,17 @@ export function installMenuLocaleRefresher(
   // 与上次值，变化（undefined → 'en-US' 等即 late provide 首次拿到档）即刷新菜单。
   // 开销：每秒一次字符串比较，零负担。事件订阅保留（即时性），轮询兜底（时序鲁棒）。
   const poll = (): void => {
-    const scheme = currentLocaleScheme()
-    if (scheme !== lastScheme) {
-      lastScheme = scheme
-      refresh()
+    // finally 收口续期（2026-11-29 review d5ffada66456）：scheme 读取/refresh
+    // 任何异常都不再吞掉兜底续期，轮询链每秒自愈、不静默停摆。
+    try {
+      const scheme = currentLocaleScheme()
+      if (scheme !== lastScheme) {
+        lastScheme = scheme
+        refresh()
+      }
+    } finally {
+      pollTimer = setTimeout(poll, 1000)
     }
-    pollTimer = setTimeout(poll, 1000)
   }
   poll()
   return () => {
