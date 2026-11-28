@@ -2,7 +2,8 @@
  * Client 半单测（2026-10 分组化数据流 + move-project-nav-to-workspace-rows
  * 工作区自动对齐步）：reconcile 三态与幂等、失败兜底、同步循环（假定时器/
  * 焦点桩）、项目列表解析、数据源（store）契约、工作区对齐四态（新建/已存在
- * 跳过/删除项目不删工作区/拉取失败整轮跳过）。
+ * 跳过/删除项目不删工作区/拉取失败整轮跳过）、zombie 自愈闸文案锚契约
+ * （宿主 inactive context 错误文案漂移防护：源码锚与宿主文案一致性钉）。
  */
 import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -705,6 +706,11 @@ describe('parseProjectSummaries（tooltip 投影数据面，四类 fixture）', 
     expect(rows[0]?.status_counts).toBeNull()
     // 空对象 counts → null（全零口径：胶囊组不渲染，与字段缺失同归 null，渲染面等价）。
     expect(parseProjectSummaries({ projects: [{ name: 'a', status_counts: {} }] }, ['a'])[0]?.status_counts).toBeNull()
+    // 有键而值全漂移（值非数字）与空对象同归 null（按有效值计数判定，漂移不伪装空 counts）。
+    expect(
+      parseProjectSummaries({ projects: [{ name: 'a', status_counts: { done: 'x', blocked: 'y' } }] }, ['a'])[0]
+        ?.status_counts,
+    ).toBeNull()
     expect(
       parseProjectSummaries({ projects: [{ name: 'a', status_counts: { done: 3, bad: 'x' } }] }, ['a'])[0]
         ?.status_counts,
@@ -930,5 +936,54 @@ describe('sink 行沉淀回归（2026-11-11 projectEntrySink 漏实现 setProjec
     const src = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8')
     expect(src).toContain('setProjectRows(rows)')
     expect(src).toContain('projectGroupStore.setProjectRows(rows)')
+  })
+})
+
+/**
+ * zombie 自愈闸文案锚契约（code-review 4e3341ebecc4）：自愈闸以宿主错误文案
+ * 子串「in inactive context」includes 匹配为锚识别 cordis inactive context
+ * 陷阱（长寿标签页跨宿主升级/重启后的 zombie interval）。宿主（cordis/dsh）
+ * 升级改写该文案会让自愈静默失效、回到 60s 无限刷屏——此处双锚：宿主实际
+ * 错误文案整句必须触发自愈（行为面），且源码匹配锚与该文案字面量保持一致
+ * （一致性面）——任一漂移测试红，而非线上静默退化。
+ */
+describe('zombie 自愈闸文案锚契约（宿主 inactive context 文案漂移防护）', () => {
+  it('宿主实际错误文案整句命中自愈闸，且源码匹配锚与文案字面量一致（漂移即红）', async () => {
+    // 宿主实际错误文案（cordis ctx proxy 陷阱整句，与 projectSync.ts 自愈闸
+    // 注释同源；service 名可变，锚取其后缀稳定子串）。
+    const hostError = 'cannot get required service "slots" in inactive context'
+    const anchor = 'in inactive context'
+    // 一致性面①：源码钉——自愈闸匹配语句原样在场（锚被改写/移除时红）。
+    const src = readFileSync(new URL('../src/client/projectSync.ts', import.meta.url), 'utf8')
+    expect(src).toContain(`message.includes('${anchor}')`)
+    // 一致性面②：锚必须是宿主实际错误文案的真子串（宿主改写文案失去该子串时红，
+    // 提示同步更新锚，而非线上静默失效）。
+    expect(hostError.includes(anchor)).toBe(true)
+
+    // 行为面：以宿主实际错误文案整句构造输入，自愈路径确实被触发。
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const sink = recordingSink()
+      const timer = fakeTimer()
+      const stop = startProjectSync({
+        fetchProjects: async () => {
+          throw new Error(hostError)
+        },
+        sink,
+        intervalMs: 5_000,
+        timer,
+      })
+      await settle()
+      expect(warn.mock.calls.some((call) => String(call[0]).includes('已停用项目轮询'))).toBe(true)
+
+      // 自愈终态：后续 tick 全部 no-op（不追加 warn、不触碰 sink）。
+      timer.triggerInterval()
+      await settle()
+      expect(warn.mock.calls).toHaveLength(1)
+      expect(sink.calls()).toBe(0)
+      stop()
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

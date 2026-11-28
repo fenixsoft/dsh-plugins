@@ -612,7 +612,14 @@ export class Migrator {
         if (!entry.isDirectory()) continue
         if (!entry.name.startsWith(`${basename(backupDir)}.staging-`)) continue
         const residue = join(backupsParent, entry.name)
-        rmSync(residue, { recursive: true, force: true })
+        try {
+          rmSync(residue, { recursive: true, force: true })
+        } catch (residueError) {
+          // 单个残目录清退失败（如个别文件被占用）只保守保留该目录并告警留痕，
+          // 不中断本轮其余 staging 残目录的清扫。
+          this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} staging 备份残目录 ${residue} 清退失败（保守保留待人工处置，继续清扫其余残目录）：${errorMessage(residueError)}`)
+          continue
+        }
         this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} 已清退既往晋升残留的 staging 备份残目录 ${residue}`)
       }
     } catch (error) {

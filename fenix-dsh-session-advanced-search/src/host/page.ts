@@ -619,7 +619,13 @@ async function api(method, path, body) {
      请求悬挂（如反向代理黑洞）时 30s 后中止，走各调用点既有失败路径收尾——
      建任务 POST 落 runSearch catch→finishFail 复位 runBtn，DELETE 落各自
      尽力而为 catch，轮询 GET 落连续失败计数；不再等浏览器自行断开（可达
-     数分钟）导致按钮持续禁用、中断停留「分析中」。 */
+     数分钟）导致按钮持续禁用、中断停留「分析中」。
+     计时器覆盖到 body 读取完成才清：fetch 在响应头到达即 settle，若此刻
+     就清 timer，res.json() 读 body 悬挂（半开代理、网关截断）便无兜底，
+     poll()/watchdogTick 的 await api 永不落定、串行自调度链全断（同
+     fenix-dsh-auth fetchWithTimeout 根因口径）——故 json() 收口（含解析
+     失败/超时中止）才清 timer；不读 body 的路径（fetch 失败、401）各自
+     分支清理。 */
   var ctl = new AbortController();
   var timer = setTimeout(function () { ctl.abort(); }, 30000);
   var res;
@@ -631,19 +637,25 @@ async function api(method, path, body) {
       signal: ctl.signal
     });
   } catch (e) {
+    clearTimeout(timer);
     /* 仅超时中止转可读文案；非中止网络异常保持原样传播（既有容错口径不变） */
     if (ctl.signal.aborted) throw new Error(tr('err.timeout'));
     throw e;
-  } finally {
-    clearTimeout(timer);
   }
   if (res.status === 401) {
+    clearTimeout(timer); /* 401 不读 body，计时器在本分支清理 */
     var err = new Error(tr('err.auth'));
     err.authRequired = true;
     throw err;
   }
   var data = null;
-  try { data = await res.json(); } catch (e) { data = null; }
+  try {
+    data = await res.json();
+  } catch (e) {
+    data = null;
+  } finally {
+    clearTimeout(timer);
+  }
   if (!res.ok) {
     var msg = (data && data.error) ? data.error : ('HTTP ' + res.status);
     throw new Error(msg);
