@@ -1035,6 +1035,11 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
   )
 
   return () => {
+    // 收口序防线：先停轮询与面板注销（sync/disposeAll 持有唯一活动 interval 与
+    // slots 注册表）。若放在后面，任一前置 stop 在失效上下文里抛错会中断本
+    // disposer，interval 逃逸成 zombie（每 60s 重抛 inactive context 刷屏）。
+    stopSync()
+    sink.disposeAll()
     stopLocateIcon()
     stopLocateMenu()
     stopRightTab()
@@ -1044,8 +1049,6 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
     stopBootSwitch()
     stopReorder()
     stopAlertBadge()
-    stopSync()
-    sink.disposeAll()
     stopThemeFollowRef.current() // 面板注销后再退订 theme/change + 清缓存（收口序，防悬空广播）
     stopLocaleFollowRef.current() // 同收口序：退订 locale/change + 清缓存（i18n 宿主跟随轮）
     stopMenuLocale() // 收菜单遮蔽注册 + 退订（label thunk 实时求值兜底保留）

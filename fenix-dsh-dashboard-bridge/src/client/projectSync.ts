@@ -515,12 +515,23 @@ export function startProjectSync(options: ProjectSyncOptions): () => void {
         await alignWorkspaces(options, names, () => stopped, alignSeen, alignCreatedPaths)
       }
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      // 自愈闸（zombie 定时器防线）：宿主上下文已失效（fiber inactive、服务实现
+      // 已撤，典型于长寿标签页跨越宿主升级/重启后的图同步——apply disposer 未跑
+      // 成、interval 成僵尸）。此后每轮都会在同一 ctx proxy 陷阱上重抛同一错误
+      // 无限刷屏（current 不落盘 → 全部项目被当新增重注册）。停表自愈：后续
+      // tick/focus 全部 no-op，刷新页面后由新代码接管；stop() 仍安全可再调。
+      if (message.includes('in inactive context')) {
+        stopped = true
+        console.warn(
+          '[fenix-dsh-dashboard-bridge] 项目同步所在宿主上下文已失效（长寿标签页未随宿主升级刷新），已停用项目轮询；刷新页面即恢复。',
+        )
+        return
+      }
       // 拉取失败：仅保留既有状态（面板与数据源原样），无未处理异常，
       // 等下一轮/聚焦重试。失败要吞但不能不可见：warn 出状态便于排障。
       console.warn(
-        `[fenix-dsh-dashboard-bridge] 拉取项目列表失败（保留既有状态，等下一轮/聚焦重试）：${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        `[fenix-dsh-dashboard-bridge] 拉取项目列表失败（保留既有状态，等下一轮/聚焦重试）：${message}`,
       )
     } finally {
       inFlight = false

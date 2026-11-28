@@ -471,6 +471,48 @@ describe('工作区自动对齐（alignWorkspaces 四态 + 降级路径）', () 
     }
   })
 
+  it('⑤宿主上下文失效（inactive context）：自愈停表，后续轮询 no-op 不再刷屏', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const sink = recordingSink()
+      const timer = fakeTimer()
+      let shouldFail = true
+      const stop = startProjectSync({
+        fetchProjects: async () => {
+          if (shouldFail) throw new Error('cannot get required service "slots" in inactive context')
+          return ['a']
+        },
+        sink,
+        intervalMs: 5_000,
+        timer,
+      })
+      await settle()
+      // 启动拉取即命中失效上下文 → 停表自愈 + 一次性说明（不复述原始错误刷屏）。
+      const messages = warn.mock.calls.map((call) => String(call[0]))
+      expect(messages.some((message) => message.includes('已停用项目轮询'))).toBe(true)
+      expect(messages.filter((message) => message.includes('inactive context'))).toHaveLength(0)
+      expect(sink.calls()).toBe(0)
+
+      timer.triggerInterval()
+      timer.triggerFocus()
+      await settle()
+      // 后续 tick/focus 全部 no-op：不再触发拉取、不再追加任何 warn（防无限刷屏）。
+      expect(warn.mock.calls.map((call) => String(call[0]))).toHaveLength(1)
+      expect(sink.calls()).toBe(0)
+
+      // 自愈是终态：即使宿主上下文恢复也不复活（刷新页面才由新代码接管）。
+      shouldFail = false
+      timer.triggerInterval()
+      await settle()
+      expect(sink.calls()).toBe(0)
+      stop()
+      expect(timer.cleared).toBe(true)
+      expect(timer.focusUnsubscribed).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('exists=false（目录不可达）不对齐：path null → continue，不 create', async () => {
     const sink = recordingSink()
     const timer = fakeTimer()
