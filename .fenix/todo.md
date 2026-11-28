@@ -1088,3 +1088,28 @@
 ## 2026-11-28
 ### 知识真相源
 - audit 待人工发现：spec/knowledge/domains/chat-surface/chat-polish-feature-toggles.md：锚点悬空: tests/v0.2.2-baseline.css
+
+## 2026-11-29
+
+### 浪费
+- （当日无）
+
+### 失误
+- **发布链 v0.1.4 首发触发断链，11 小时后两刀返工修复**
+  - 影响：fenix-release-sync（fenixd 发版后自动给本仓插件打 tag 并触发 release.yml 构建发布的 CI 链）首版带缺陷：v0.1.4 发版时 tag 已推但 release.yml 从未被拉起，插件发布缺失 11 小时 20 分（11-28 00:03 失败至 11:23 首刀修复），v0.1.4 版本号空缺由 v0.1.5 跳过替代，另产生一次无效修复提交（PAT 方案落库 11 分钟即被实测推翻）。
+  - 证据：根治提交 cca66c0（11-28 11:23）自述根因：GITHUB_TOKEN 推 tag 不产生 push 事件（GitHub Actions 防递归规则），release.yml（on: push tags）不会被拉起——v0.1.4 实证：tag 已推、release 未触发、守望超时失败（git tag 核实 v0.1.4 打于 11-28 00:03:31）；11 分钟后 4db524b（11:34）二次返工：PAT/OAuth token（gho_）实测也不触发，改走 workflow_dispatch 官方例外通道并废弃 SYNC_RELEASE_PAT secret，v0.1.5 同刻打 tag 补发（11:34:27）。
+  - 调查评估：问题源：fenix-release-sync 链（上线提交 9824609，11-26 12:29）；spec/changes 活跃区 11 个目录均为已终态插件 SPEC、归档区无 CI 相关立项，本失误无在飞 SPEC 关联。已核实事实链：00:03 v0.1.4 tag → 11:23 cca66c0 PAT 方案 → 11:34 4db524b workflow_dispatch 方案 + v0.1.5 补发（git log/tag 核实）；本地 fenixd.log 与 fenixd.log.1 零 release-sync 匹配（grep 核实），窗口内唯一未处置信号为蒸馏欠账（数据摘要交叉核对）——CI 侧守望失败未接入本地任何告警通道。根因确定性归因（根治提交自述 + GitHub 文档化行为）：首版设计未对触发链做最小实证，防递归规则属上线时即可静态排除的平台行为；第二层执行失误：第一刀 PAT 方案落库前未做最小实测，11 分钟被 gho_ 实测推翻构成无效返工。残余缺口归因证据边界：响应延迟 11h20m 的原因未定、两假说并存——(a) CI 失败无本地告警通道、框架与人皆未及时感知；(b) 已感知但人为选择日间集中修复；现有证据只覆盖「本地零痕迹」形态层，不足以裁决，且 v0.1.5 的 GitHub 侧发布终态未核实（本地无 Actions 记录）。
+  - 建议：残余缺口接线：fenix-release-sync 守望失败（exit 1）经 repository_dispatch 或 daemon 定时核验回传本地告警（发版后核验 tag 的 release run 是否存在，超时即发信号）；「新 CI 链上线前对触发链做一次最小实证（空跑验证下游 workflow 被拉起）」固化为检查单。workflow_dispatch 方案已闭环，触发机制无需再动。
+
+### 可改进
+- **蒸馏欠账滚至 30 天，major 信号 8 连发零消费**
+  - 影响：dashboard-bridge 插件的能力域知识页自 10-30 登记蒸馏失败起 30 天未补（知识索引现 6 域中无该域），为既有 11-17 条目的恶化：欠账 17 天→30 天；升级信号连续 8 天 major（11-21~11-28 每日一条）全部 handled=false、处置 0 条，复发敞口=每欠账日一条 major 告警持续空转，且该域知识缺位持续拖慢涉及 dashboard-bridge 的新工作上下文重建。
+  - 证据：窗口内信号 7d9b3aa388a0（knowledge_distill_retry_stale，蒸馏重试台账欠账超期信号，major 级，11-28 16:03，handled=false）：欠账条目为归档 SPEC 2026-10-30-add-dsh-dashboard-bridge 的知识蒸馏任务，登记 10-30、欠账 30 天；admin_alerts.json 中该信号序列 11-21~11-28 连续 8 条 major 全部 handled=false（读核实）；todo.md 381 行「knowledge-distill 重试：归档 2026-10-30-add-dsh-dashboard-bridge」至今未勾选；spec/knowledge/index.md 现列 6 域无 dashboard-bridge 域（读核实）。
+  - 调查评估：问题源：knowledge-distill 车道（归档 SPEC 的知识页自动蒸馏）对 2026-10-30-add-dsh-dashboard-bridge 的失败善后。11-17 既有条目（todo.md 650-653 行）已核实根因链：三轮蒸馏失败是蒸馏 agent 反复用 markdown 链接引用 spec/archive/，而校验器禁越出知识真相源目录，合规形态是页首 sources=git: 注释，且归档目录已入库（e5edd76）——按合规形态补蒸馏预计一轮可过；建议三条（admin 处置轮消费 todo 381 行止血、幂等标记落盘、超期自动重派）至今零执行（处置记录 0 条、todo 381 行未勾选、git log 近 3 日无相关落地提交）。本条为恶化重述不另立项：新增增量仅欠账 17→30 天与 major 8 连发。根因定性沿用既有条目：知识队列自述「给人看的队列，不进任务门禁」（11-17 既有条目核实源码），缺自动消费者，信号分级机制在正常加码但无人接手。
+  - 建议：重申 11-17 三条建议并给止血最小路径：admin 处置轮按 sources=git: 注释形态补蒸馏 dashboard-bridge 域（归档已在库，预计一轮过）勾销 todo 381 行；幂等标记落盘与登记超期自动重派两项机制改动可并案立项。
+
+- **体检简写引用误报判据未修，假阳性连占待人工档**
+  - 影响：知识体检把能力页内相对插件目录的简写引用误判为悬空锚点，自 11-24 既有条目登记根因以来判据零修复 5 天；本案误报（chat-polish-feature-toggles.md 引用 tests/v0.2.2-baseline.css）自 11-27 首报持续 3 天，现占待人工档 1/2（11-29 报告待人工 2 项）——人工每次消费待人工档都需重复核查一条已知误报，复发敞口=每日一条假阳性入档。
+  - 证据：11-29 00:03 体检报告（留痕 2df69de）：待人工 2 项，其一即 chat-polish-feature-toggles.md「锚点悬空: tests/v0.2.2-baseline.css」；读盘核实该文件实存于 fenix-dsh-chat-polish/tests/v0.2.2-baseline.css（插件目录相对简写），判据函数 check_anchor_references（core/knowledge.py:813）仅放行「尾斜杠目录级引用」，行内简写 token 仍按仓库根相对路径解析；11-28 00:03 audit 又将该已知误报登记 todo.md 顶层（31166b0）。
+  - 调查评估：问题源：知识体检锚点检查判据（add-knowledge-anchor-lint-and-prune 归档 SPEC 落地的病灶⑥检查）。与存量对账：11-24 既有条目登记根因与三项建议、11-27 既有条目（todo 1084 行）恶化重述，本条为再次恶化重述不另立项。增量事实一：目录级误报已修——待人工 5→2（11-27→11-28 体检留痕 log.md），判据 docstring 载明「尾斜杠目录级引用指向实存目录时放行不报（evo-knowledge-audit-pending-consumption 1.1）」，证明一行判据修正的通路已验证可行；增量事实二：11-28 audit 将该误报转写 todo.md 顶层（31166b0），形式上落实了 11-27 条目「待人工档接消费路径」建议，但误报本身仍在产假阳性。根因定性沿用既有条目：行内简写 token 被当仓库根相对路径解析的判据缺口，一行小改，非结构缺陷。
+  - 建议：沿既有条目执行：check_anchor_references 对行内反引号简写 token 增加插件目录相对解析（或对插件内简写前缀放行），消掉该假阳性后待人工档仅剩 dsh-plugin-rollout.md marker 缺失一项（人工补齐）。
