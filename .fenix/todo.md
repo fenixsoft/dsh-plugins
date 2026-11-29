@@ -1116,3 +1116,40 @@
   - 证据：11-29 00:03 体检报告（留痕 2df69de）：待人工 2 项，其一即 chat-polish-feature-toggles.md「锚点悬空: tests/v0.2.2-baseline.css」；读盘核实该文件实存于 fenix-dsh-chat-polish/tests/v0.2.2-baseline.css（插件目录相对简写），判据函数 check_anchor_references（core/knowledge.py:813）仅放行「尾斜杠目录级引用」，行内简写 token 仍按仓库根相对路径解析；11-28 00:03 audit 又将该已知误报登记 todo.md 顶层（31166b0）。
   - 调查评估：问题源：知识体检锚点检查判据（add-knowledge-anchor-lint-and-prune 归档 SPEC 落地的病灶⑥检查）。与存量对账：11-24 既有条目登记根因与三项建议、11-27 既有条目（todo 1084 行）恶化重述，本条为再次恶化重述不另立项。增量事实一：目录级误报已修——待人工 5→2（11-27→11-28 体检留痕 log.md），判据 docstring 载明「尾斜杠目录级引用指向实存目录时放行不报（evo-knowledge-audit-pending-consumption 1.1）」，证明一行判据修正的通路已验证可行；增量事实二：11-28 audit 将该误报转写 todo.md 顶层（31166b0），形式上落实了 11-27 条目「待人工档接消费路径」建议，但误报本身仍在产假阳性。根因定性沿用既有条目：行内简写 token 被当仓库根相对路径解析的判据缺口，一行小改，非结构缺陷。
   - 建议：沿既有条目执行：check_anchor_references 对行内反引号简写 token 增加插件目录相对解析（或对插件内简写前缀放行），消掉该假阳性后待人工档仅剩 dsh-plugin-rollout.md marker 缺失一项（人工补齐）。
+
+## 2026-11-30
+
+### 浪费
+- **add-bridge-theme-channel 冻结搁浅至 6 天，人工未放行**
+  - 影响：add-bridge-theme-channel（桥接插件主题跟随 SPEC）自 11-24 09:57 起冻结转人工已 6 天，持续占用 STATE（框架规格状态账）唯一的 blocked 名额；窗口内零 runner 消耗、零新告警，损失形态是已并入 main 的实现成果持续悬置在「验证未收口」态。
+  - 证据：STATE.md 该 spec frozen:True、updated 停在 2026-11-24T09:57:47Z（读核实），数据摘要终态分布 blocked=1 即此件；机械止损方案（STATE 写 _verify_parallel_override=1 串行重验开关并解冻，健康轮自复位）已在 2026-11-25 既有条目建议在案，窗口内仍未执行。
+  - 调查评估：问题源：add-bridge-theme-channel 验证链的并发窗口型环境阻塞（11-24 冻结）。已核实：窗口内该 spec 零活动——STATE updated 不再前移、窗口 2 个 run 均与其无关、admin 告警 0 条涉它，冻结属人工待办滞留而非框架再失败。与存量关系：2026-11-25#浪费 既有条目已登记「冻结搁浅 8 小时」并给串行重验建议，本条为恶化重述不另立项，增量仅龄期 8 小时→6 天。结论：放行动作明确、零风险且自复位，纯待人工执行，每日自省继续重列直至收口。
+  - 建议：人工执行一次串行重验放行：STATE 写 _verify_parallel_override=1 并解冻（健康轮自复位），或明示豁免该项验证，解除 6 天搁浅。
+
+### 失误
+- （当日无）
+
+### 可改进
+- **评审 run 八成墙钟耗在 API 停滞且信号面零可见**
+  - 影响：发生了什么：窗口内唯一周期代码评审 run 的 555 秒墙钟中 480.7 秒（86.6%）纯耗在 6 次 API 停滞（单轮往返超阈值）上，零产出等待，停滞占比约为上一实测（10-17 前后 57%）的 1.5 倍；信号面 warning=0 info=0、run 以 success 收尾，评审车道每轮仍可能再白等 6~8 分钟。
+  - 证据：run code-review-1795971797（周期代码评审，bigmodel.cn/glm-5.3-flash，成本 $1.99）：fenixd.log 22979 行「16 rounds, median 2.8s, p90 84.0s, max 117.5s, stalls>60s=6 (38%), stall_total=480.7s」；停滞明细 6 轮（round 4/6/8/11/13/15）单次 64.5~117.5 秒，对应请求体 252KB→880KB 随上下文单调增长（停滞轮请求体合计 3.4MB）；对照：同 provider 的 code-fix-1795972352 七分钟后 61 轮 median 1.9s 零停滞，排除 provider 全局故障。
+  - 调查评估：问题源：周期代码评审车道（code-review）。已核实机制级缺口：停滞分级纯函数 classify_round_stall（core/agent_runner/latency.py:46）分级入口为单轮 >120 秒、升级线 300 秒，而本 run 6 次停滞全部 64~117.5 秒，整体落在「统计线 60 秒～分级线 120 秒」盲区——run 收尾 warning=0 info=0 与停滞占比 86.6% 并存即盲区实证；车道级日累计阈 30 分钟（admin.lane_stall_warn_minutes）也未触（480.7 秒 < 1800 秒），仅次日自省摘要可见。根因归属：观测面阈值错配的系统性缺口，非一次性故障。与存量关系：2026-10-17#可改进 既有条目「评审 run API 停滞占墙钟过半，无处置只记日志」已提同向建议（单 run 累计停滞 >300 秒升级 warning），44 天未落地，本条为恶化重述（57%→86.6%）并补齐盲区精确位置。停滞根因（服务端长上下文 prefill 与网关排队两假说）证据只覆盖「停滞轮请求体均 ≥252KB 且随上下文增长」的形态层，不下单因结论。结论：先补信号盲区（证据充分可立项），payload 瘦身待信号在位积累数据后再定。
+  - 建议：分级面增补盲区档：run 收尾时单 run 累计停滞 >300 秒或停滞占墙钟 >50% 即打 warning 信号（本 run 480.7 秒/86.6% 当轮即中）；60~120 秒停滞轮计入 info 计数不再静默。信号在位积累数轮数据后，再评估评审车道上下文瘦身或大请求分片。
+
+- **蒸馏欠账滚至 31 天，major 催办实为 13 连发零处置**
+  - 影响：发生了什么：dashboard-bridge 能力域知识页欠账自 10-30 登记起 31 天未补，knowledge_distill_retry_stale（蒸馏重试台账欠账超期信号）major 级自 11-17 起每日一条、累计 13 条全部 handled=false、处置 0 条；知识索引 6 域仍无该域，涉及 dashboard-bridge 的新工作持续无知识页可查，复发敞口=每欠账日继续 +1 条 major 告警。
+  - 证据：窗口内信号 0dbbf9d8a054（蒸馏欠账超期催办，major，11-29 16:03，handled=false）自述欠账「2026-10-30-add-dsh-dashboard-bridge（登记 2026-10-30，欠账 31 天）」；admin_alerts.json 现存 11-22~11-29 共 8 条 + 归档档 11-17~11-21 共 5 条，合计 13 条 major 全部未处置（读核实）；todo.md 381 行重试跟踪项仍未勾选；窗口内 5 件 git 提交无一件 distill 落地（数据摘要第 5 节核对）。
+  - 调查评估：问题源：knowledge-distill 车道（归档 SPEC 知识页自动蒸馏）的失败善后闭环。已核实欠账本体、催办序列与零消费三面俱全；另以归档档更正 2026-11-29 既有条目的序列口径——major 日发实际起于 11-17（该条目写「11-21~11-28 连续 8 条」，漏计归档档中 11-17~11-20 的 4 条），按纪律不回改历史原文、以本条显式更正。与存量关系：2026-11-29#可改进 既有条目已给三条建议（按 sources=git: 合规形态补蒸馏、幂等标记落盘、超期自动重派）并定性根因为信号面无消费端，本条为恶化重述不另立项，增量=欠账 30→31 天、序列 8→13 条及计数更正。结论：欠账与机制缺口均无自动收敛路径，人工一次补蒸馏即可止血。
+  - 建议：沿 11-29 既有条目执行：admin 周期处置轮按 sources=git: 注释合规形态补蒸馏 dashboard-bridge 域并勾销 todo 381 行（归档已在库，预计一轮过）；幂等标记落盘与超期自动重派两项机制改动并案立项。
+
+- **回归白名单缺口 15 天未收，新修复再零插件面验证入树**
+  - 影响：发生了什么：fenix-dsh-session-advanced-search（会话高级搜索插件）的 vitest 套件自 11-12 契约扩编起持续不在回归白名单，15 天未收；窗口内 11-30 01:18 合并的 code-fix 批次（提交 cbdc694，6 条台账修复）再次触及该插件 src/host/page.ts 与 session-grouper 的 migrator.ts，又一次零插件面回归执行入主树；框架自查 WARNING 留存日志累计 47 条零收敛，复发敞口=每轮触及两插件的修复继续无回归门。
+  - 证据：verify_contract（验证契约检查器）WARNING「regression_coverage_gap：prepare 装配了 fenix-dsh-session-advanced-search 但 regression cmd 全文无该包引用」窗口内两发（fenixd.log 22982/23018 行，11-29 17:12:32Z 与 18:03:19Z），自文本明载「MUST 同步在 regression 注册 install+test 条目」；留存日志合计 47 条（fenixd.log 35 + fenixd.log.1 12，最早 11-21 17:09Z）；.fenix/verify.yaml regression.cmd（57~67 行）仅含 cc-import 与 dashboard-bridge（读核实）；cbdc694 diff stat 触及两插件 TS 文件（git show 核实）；该插件 tests/ 目录 10 个测试文件在盘（ls 核实）。
+  - 调查评估：问题源：2026-11-12 验证契约扩编只做一半（prepare 收编装配、regression 漏收编测试执行）。已核实缺口本体、检查器 MUST 级提示与持续零处置三面俱全；本窗口新增事实是该缺口的再次实例化——新一批修复（cbdc694）再次无回归门入主树。与存量关系：2026-11-15#可改进 既有条目「回归白名单漏收两个被修插件，63 条修复零插件面验证入主树」已给补白名单与动态发现两条建议，本条为恶化重述不另立项，增量=15 天未收、警告 47 条、再一批修复实例。结论：一行级白名单补录即可闭环，确定性小改。
+  - 建议：regression.cmd 补 fenix-dsh-session-advanced-search 与 fenix-dsh-session-grouper 的 install+vitest 条目（--frozen-lockfile --prefer-offline 先例已在同文件），或改为按插件目录动态发现 vitest 套件；SPEC 收编 checklist 增「回归白名单注册」项防再犯。
+
+- **体检简写引用误报占待人工档第 4 天，判据未修**
+  - 影响：发生了什么：chat-polish 能力页的简写引用误报自 11-27 首报起连续 4 天占据待人工档（体检发现后等待人工处置的报告档）一半名额，11-28/29/30 三连报待人工恒为 2、修 0/转写 0；人工每次消费待人工档仍需重复核查这条已知误报，复发敞口=每日体检继续产出该假阳性。
+  - 证据：11-30 00:03 体检报告（留痕提交 397b710，读 .fenix/knowledge_audit_report.md 核实）：待人工 2 项，其一 chat-polish-feature-toggles.md「锚点悬空: tests/v0.2.2-baseline.css」——插件目录相对简写、文件盘上实存；spec/knowledge/log.md 五日留痕 11-26~11-30 待人工 5→5→2→2→2、修恒为 0。
+  - 调查评估：问题源：知识体检锚点检查判据（check_anchor_references，core/knowledge.py 813 行附近，11-29 既有条目已核至源码行）。与存量对账：2026-11-29#可改进 既有条目已登记根因（行内反引号简写 token 被按仓库根相对路径解析）与修复建议，本条为恶化重述不另立项，增量=误报滞留 3→4 天且判据零改动。结论：一行判据修正通路已由「尾斜杠目录级引用放行」先例验证可行，消掉该误报后待人工档仅剩 dsh-plugin-rollout.md marker 缺失一项真问题（人工补齐）。
+  - 建议：沿既有条目执行：check_anchor_references 对行内反引号简写 token 增插件目录相对解析（或对插件内简写前缀放行），消假阳性后人工补齐 dsh-plugin-rollout.md 的能力页 marker。
