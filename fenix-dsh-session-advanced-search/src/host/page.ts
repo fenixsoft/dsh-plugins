@@ -775,7 +775,9 @@ function renderProgress(progress, finished, failed) {
     if (l1 && l1.innerHTML !== title) l1.innerHTML = title;
     var l2 = row.querySelector('.st-l2');
     if (detail) {
-      if (l2) { if (l2.innerHTML !== detail) l2.innerHTML = detail; }
+      /* 比较用原始值 + textContent 纯文本口径：esc 产物含 &#39;/&quot; 时
+         innerHTML 读回不转义引号、与写入串恒失配，优化退化为每轮无条件重写。 */
+      if (l2) { if (l2.textContent !== p.detail) l2.textContent = p.detail; }
       else row.querySelector('.st-body').insertAdjacentHTML('beforeend', '<span class="st-l2">' + detail + '</span>');
     } else if (l2) {
       /* 数组下标复用的行可能换成了无 detail 的条目：必须移除旧详情节点，

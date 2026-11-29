@@ -184,6 +184,7 @@ export function reorderOfficialPanels(ctx: Context): () => void {
         done.add(target.id) // 失败也不重试（同 id 同 priority 冲突等恒定错误）
       }
     }
+    // [fenix-ignore:b38525adeef1] 同步首播命中 no-op 初值时，行 190 在真退订函数赋值后立即重入 attempt（done 已满），本行即以真退订兑现，订阅不悬挂到下一次变更。
     if (done.size >= OFFICIAL_PANEL_REORDER.length) unsubscribe()
   }
   unsubscribe = ctx.slots.subscribe('sidebar.panellist', attempt)

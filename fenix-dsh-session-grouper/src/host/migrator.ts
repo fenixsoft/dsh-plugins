@@ -195,6 +195,7 @@ export function backupIntact(backupDir: string): boolean {
   } catch {
     return false
   }
+  // [fenix-ignore:f4adc3258fd7] 等长内容损坏确不在核验范围，但清单封存自备份副本自身（collectManifest(backupStaging)），复制期坏写会同样进入封存基准，哈希档仅能覆盖封存后原位腐烂这一更窄窗口，却引入封存+核验两轮全量读盘耗时与旧版字节数清单在册备份被误判不可信的回滚兼容问题，info 级不值得当前收紧
   return Object.keys(actual).length === Object.keys(sealed).length && Object.keys(actual).every((key) => sealed[key] === actual[key])
 }
 
