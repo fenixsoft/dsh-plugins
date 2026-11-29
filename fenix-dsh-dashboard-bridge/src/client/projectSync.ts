@@ -394,6 +394,12 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
  * （CREATE_WORKSPACE_TIMEOUT_MS，防宿主 create 悬挂永久占用在飞闸门）warn
  * 跳过（下轮重试）。依赖任一缺席整段禁用（零动作，不产生未处理异常）。
  *
+ * 失效上下文例外（zombie 自愈闸同源，code-review 21fef5ba6745）：两类失败里
+ * 错误签名命中「in inactive context」（宿主上下文失效，长寿标签页跨宿主升级
+ * 后的 zombie interval）的原样上抛，由 startProjectSync 主 catch 的自愈闸停表
+ * ——此处吞掉会让 zombie 每 60s warn 刷屏且永不自愈（名称集合无变化时主链路
+ * 不再有抛错路径触发该闸）。
+ *
  * 快照瞬空防护（同 panels.tsx rescan 口径）：`seen` 记录对齐循环是否见过
  * 非空快照——曾非空后转空 = 宿主重载空窗（判定面不可信），本轮不判差
  * 不建区（只增不删，瞬窗误建无法回收），等下一轮快照恢复再对齐；从未非
@@ -421,6 +427,9 @@ async function alignWorkspaces(
   try {
     payload = await fetchRows()
   } catch (error) {
+    // 失效上下文原样上抛主 catch 停表自愈（见函数头注释），不走「本轮跳过」。
+    const message = error instanceof Error ? error.message : String(error)
+    if (message.includes('in inactive context')) throw error
     console.warn(
       `[fenix-dsh-dashboard-bridge] 工作区对齐拉取项目列表失败（本轮跳过，不建不删）：${
         error instanceof Error ? error.message : String(error)
@@ -473,6 +482,10 @@ async function alignWorkspaces(
       // 成功才记入防重集合（失败保持既有「下轮重试」语义，等快照恢复）。
       initiatedPaths.add(normalizeWorkspacePath(row.path))
     } catch (error) {
+      // 失效上下文原样上抛主 catch 停表自愈（见函数头注释），不走「下轮重试」
+      // （zombie 下每轮同错，重试只刷屏）；其余失败保持重试语义。
+      const message = error instanceof Error ? error.message : String(error)
+      if (message.includes('in inactive context')) throw error
       console.warn(
         `[fenix-dsh-dashboard-bridge] 工作区对齐注册失败（项目 ${row.name}，跳过等下轮重试）：${
           error instanceof Error ? error.message : String(error)

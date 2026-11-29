@@ -520,7 +520,7 @@
 				'section.group.ui': ['Deepseek Harness UI调整', 'Deepseek Harness UI Tweaks'],
 				'section.group.auth': ['Deepseek Harness 快捷登录', 'Deepseek Harness Quick Login'],
 				'features.whitespace.label': ['会话铺满内容区域', 'Conversation fills the content area'],
-				'features.whitespace.desc': ['消息列与输入卡两侧留白固定 24px，解除官方 920px 居中上限，隐藏列宽拖拽把手', 'Fix a 24px gutter on both sides of the message column and composer, lift the official 920px centered cap, and hide the column-width drag handle'],
+				'features.whitespace.desc': ['消息列与输入卡铺满内容区域、两侧留白固定，解除官方 920px 居中上限，隐藏列宽拖拽把手', 'Fill the content area with the message column and composer at a fixed gutter, lift the official 920px centered cap, and hide the column-width drag handle'],
 				'features.composer-width.label': ['输入框 80% 宽度居中', 'Composer centered at 80% width'],
 				'features.composer-width.desc': ['输入卡、提示条与队列坞按 80% 宽度居中，与消息列同轴', 'Composer, hints bar and queue dock are centered at 80% width, aligned with the message column'],
 				'features.markdown.label': ['用户消息 Markdown 渲染', 'Markdown rendering for user messages'],
@@ -881,14 +881,14 @@
 			function freshNav() {
 				return { browsing: false, pos: 0, savedDraft: null }
 			}
-			/* setDraft 触发 composer input 事件时抑制“编辑即退出”判定 */
-			var applying = false
-			/* applying 闸门按双 rAF 复位，只是“setDraft 回声必在两帧内到达”的时序近似；
-			 * 掉帧/并发调度下回声可能晚于窗口到达，被 onHistoryInput 误判为用户编辑而
-			 * 静默退出并清空 savedDraft（真实数据丢失）。另记最近一次召回目标文本作
-			 * 确定性判据：input 事件时编辑器文本仍与召回目标一致 → 视为 setDraft 回声
-			 * 忽略，不依赖帧调度时序 */
-			var lastRecall = { text: null }
+			/* setDraft 触发 composer input 事件时抑制“编辑即退出”判定：applying 闸门
+			 * 按双 rAF 复位，只是“setDraft 回声必在两帧内到达”的时序近似；掉帧/并发
+			 * 调度下回声可能晚于窗口到达，被 onHistoryInput 误判为用户编辑而静默退出
+			 * 并清空 savedDraft（真实数据丢失）。另记最近一次召回目标文本（recallText）
+			 * 作确定性判据：input 事件时编辑器文本仍与召回目标一致 → 视为 setDraft
+			 * 回声忽略，不依赖帧调度时序。两个字段收在各控制器实例 refs 内、不设
+			 * 模块级单例——多 composer 短暂并存（会话切换过渡期双挂载）时闸门与回声
+			 * 判据随 owner 隔离，不跨控制器共享可变状态 */
 
 			/* 回声比对：剥掉尾部换行（Lexical 对末段落补合成换行）后全文比对 */
 			function recallEcho(editorEl, text) {
@@ -1010,8 +1010,8 @@
 			}
 
 			function applyRecall(owner, editorEl, text, dir) {
-				applying = true
-				lastRecall.text = typeof text === 'string' ? text : null
+				owner.applying = true
+				owner.recallText = typeof text === 'string' ? text : null
 				try {
 					var actions = owner.actionsRef.current
 					if (actions && typeof actions.setDraft === 'function') actions.setDraft(text)
@@ -1019,7 +1019,7 @@
 					window.requestAnimationFrame(function () {
 						window.requestAnimationFrame(function () {
 							placeCaretAtEdge(editorEl, dir === 'up')
-							applying = false
+							owner.applying = false
 						})
 					})
 				}
@@ -1134,15 +1134,16 @@
 			function onHistoryInput(e) {
 				try {
 					if (toggleStore.get('history-nav') !== true) return
-					if (applying) return
 					var target = e.target
 					if (!(target instanceof Element)) return
 					var editorEl = target.closest('[data-composer-input]')
 					if (!editorEl) return
 					var owner = historyState.owner
-					if (!owner || !owner.nav.browsing) return
+					if (!owner) return
+					if (owner.applying) return
+					if (!owner.nav.browsing) return
 					if (!ownedEditor(editorEl, owner)) return /* 事件目标不是 owner 的编辑器：放行 */
-					if (lastRecall.text !== null && recallEcho(editorEl, lastRecall.text)) return
+					if (owner.recallText !== null && recallEcho(editorEl, owner.recallText)) return
 					exitBrowsing(owner.nav)
 				} catch (err) { /* never */ }
 			}
@@ -1163,6 +1164,10 @@
 						chatRef: { current: null },
 						draftRef: { current: '' },
 						nav: freshNav(),
+						/* applying/recallText：setDraft 回声抑制闸门与最近召回目标，
+						 * 每实例一份（机制与隔离理由见上方模块注释） */
+						applying: false,
+						recallText: null,
 						anchorRef: anchorRef,
 					}
 				}
