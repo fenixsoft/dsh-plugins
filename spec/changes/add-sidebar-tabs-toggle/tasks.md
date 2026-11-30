@@ -21,15 +21,15 @@
 
 ## 1. chat-polish：开关行与联动发布端
 
-- [ ] 1.1 `fenix-dsh-chat-polish/client.js`：`FEATURES` 清单（client.js:1378-1385）末尾追加 `{ id: 'sidebar-tabs', labelKey: 'features.sidebar-tabs.label', descKey: 'features.sidebar-tabs.desc' }`；`uiText` 词条区（client.js:520-533）增补双语 label/desc（zh 名称「侧栏功能/工作区切换」，desc 说明开启=侧栏顶部「功能/工作区」双 tab 分段控件、关闭=恢复官方默认布局工作区在菜单下方；en 对应），行随既有行渲染与开关控件复用，不改 store 机制
+- [ ] 1.1 `fenix-dsh-chat-polish/client.js`：`FEATURES` 清单（client.js:1378-1385）末尾追加 `{ id: 'sidebar-tabs', labelKey: 'features.sidebar-tabs.label', descKey: 'features.sidebar-tabs.desc' }`；`uiText` 词条区（client.js:520-533）增补双语 label/desc（zh 名称「侧栏功能/工作区切换」，desc 说明开启=侧栏顶部「功能/工作区」双 tab 分段控件、关闭=恢复官方默认布局工作区在菜单下方；en 对应），行随既有行渲染与开关控件复用（行 onChange 直连 toggleStore.set，client.js:1587）；`FEATURE_IDS` 白名单（client.js:349）增补 `sidebar-tabs`——`set()` 未知 featureId 早退守卫（client.js:477）与 `readOverrides`/`snapshot` 循环基准（client.js:400/429）使白名单增补成为硬前提，缺则点击 no-op、持久化值刷新即丢；此为 store 唯一改动（派发与持久化机制不变）
 - [ ] 1.2 `fenix-dsh-chat-polish/client.js`：toggleStore 对 `sidebar-tabs` 项变更向 `window` 同步派发 `CustomEvent('fenix-sidebar-tabs:enabled', { detail: { enabled: <bool> } })`（事件名以模块常量承载、注释指认 sidebar-tabs 侧同名常量；派发在持久化落盘之后；其余 6 个 featureId 变更不派发）
-- [ ] 1.3 `fenix-dsh-chat-polish/package.json` 版本 0.4.0 → 0.5.0；`fenix-dsh-chat-polish/tests/client.test.mjs` 增补：第 7 行渲染于 dsh-ui 组既有 6 行之后、双语词条命中、开关点击写 store 只记关闭项、派发事件名与 `detail.enabled` 断言、既有 6 行/快捷登录组注册契约回归不变；`node --test fenix-dsh-chat-polish/tests/` 全绿
+- [ ] 1.3 `fenix-dsh-chat-polish/package.json` 版本 0.4.0 → 0.5.0；`fenix-dsh-chat-polish/tests/client.test.mjs` 增补：第 7 行渲染于 dsh-ui 组既有 6 行之后、双语词条命中、开关点击写 store 只记关闭项、派发事件名与 `detail.enabled` 断言、既有行数钉死断言 6 → 7 同步更新（client.test.mjs:528/589/766）、既有 6 行/快捷登录组注册契约回归不变；`node --test fenix-dsh-chat-polish/tests/` 全绿
 - [ ] 1.4 `fenix-dsh-chat-polish/README.zh.md`：功能开关表补 `sidebar-tabs` 行（跨插件语义注明），新增「跨插件联动契约」小节（键 `fenix-chat-polish.toggles` featureId `sidebar-tabs`、事件 `fenix-sidebar-tabs:enabled`、detail 形态、缺省开启口径）
 
 ## 2. sidebar-tabs：启用门控与可逆挂载/卸载
 
 - [ ] 2.1 `fenix-dsh-sidebar-tabs/client.js` 新增门控读取：`localStorage.getItem('fenix-chat-polish.toggles')` → JSON.parse → `sidebar-tabs === false` 判禁用（严格 `=== false`）；键缺失/非对象/无该键/非布尔/读抛异常一律视为启用；全路径 try/catch 无异常冒泡
-- [ ] 2.2 `fenix-dsh-sidebar-tabs/client.js` 装配路径重构：现有 IIFE 顶层「锚点发现 → 注入 style/tab 栏 → 观察器/语言跟随启动」提为可重入 `activate()`（冷启动启用态与运行期启用事件共用同一路径，失配回退、15s 宽限、锚点限流语义逐字不变）；门控禁用时不走 activate，仅装配 `window.addEventListener('fenix-sidebar-tabs:enabled', handler)` 轻常驻监听（事件名模块常量、注释与 chat-polish 侧互指）
+- [ ] 2.2 `fenix-dsh-sidebar-tabs/client.js` 装配路径重构：现有 IIFE 顶层「锚点发现 → 注入 style/tab 栏 → 观察器/语言跟随启动」提为可重入 `activate()`（冷启动启用态与运行期启用事件共用同一路径，失配回退、15s 宽限、锚点限流语义逐字不变）；门控禁用时不走 activate，仅装配 `window.addEventListener('fenix-sidebar-tabs:enabled', handler)` 轻常驻监听（事件名模块常量、注释与 chat-polish 侧互指）；`activate()` 入口复位装配瞬态 `missingColSince`/`lastGood`（design D3：否则宽限期内收到禁用事件后再激活，以陈旧时间戳跳过 15s 宽限直接消耗失配限流，违反 client.js:487-496 不变量）
 - [ ] 2.3 `fenix-dsh-sidebar-tabs/client.js` 新增 `deactivate()`：与宿主 dispose（client.js:583）同源 teardown（tree/root observer disconnect、grace/locale 定时器清理、`teardownDom()`、styleTag 摘除），保证两容器内联 display 与 footArea `margin-top` 清空、不置永久 disposed、不移除联动监听；宿主 `dispose()` 在既有全清之上额外摘除联动监听器
 - [ ] 2.4 `fenix-dsh-sidebar-tabs/client.js` 事件处理：`detail.enabled === true` 且当前未挂载 → `activate()`（锚点失配走既有零注入回退）；`=== false` 且已挂载 → `deactivate()`；同态重复事件幂等忽略；handler 内 try/catch 不抛未处理异常
 - [ ] 2.5 `fenix-dsh-sidebar-tabs/package.json` 版本 0.1.0 → 0.2.0；`node --check` 通过 client.js

@@ -22,7 +22,7 @@
 ## Decisions
 
 **D1 开关行落在 chat-polish FEATURES 清单，featureId `sidebar-tabs`**
-在 `FEATURES`（client.js:1378-1385）末尾追加 `{ id: 'sidebar-tabs', labelKey: 'features.sidebar-tabs.label', descKey: 'features.sidebar-tabs.desc' }`，`uiText` 增补双语词条：label zh「侧栏功能/工作区切换」/ en 'Sidebar Function/Workspace tabs'；desc zh 说明「侧栏顶部显示『功能 / 工作区』双 tab 分段控件，功能导航与工作区分区直达；关闭后侧栏恢复官方默认布局（工作区在菜单下方）」/ en 对应。store 机制零改动（默认开 → 不落盘 → 存量键兼容）。
+在 `FEATURES`（client.js:1378-1385）末尾追加 `{ id: 'sidebar-tabs', labelKey: 'features.sidebar-tabs.label', descKey: 'features.sidebar-tabs.desc' }`，`uiText` 增补双语词条：label zh「侧栏功能/工作区切换」/ en 'Sidebar Function/Workspace tabs'；desc zh 说明「侧栏顶部显示『功能 / 工作区』双 tab 分段控件，功能导航与工作区分区直达；关闭后侧栏恢复官方默认布局（工作区在菜单下方）」/ en 对应。store 读写机制不变，但 `FEATURE_IDS` 白名单（client.js:349）MUST 增补 `sidebar-tabs`：`set()` 对未知 featureId 直接早退（client.js:477），`readOverrides` 与 `snapshot` 均以该数组为循环基准（client.js:400/429）——不增补则开关点击为 no-op、持久化值刷新即丢、面板显示态与生效态背离；增补后「默认开 → 不落盘 → 存量键兼容」语义不变，且 `sidebar-tabs` 无 CSS 分块、不入 `CSS_BLOCK_IDS`（与 history-nav 同例，cssText client.js:437-449 不受影响）。
 *备选*：sidebar-tabs 经私有嵌入槽自行嵌行（复刻 fenix-dsh-auth 范式）——所有权更纯，但要新增私槽契约 + sidebar-tabs 增加设置 UI 半，改动面翻倍；本需求单行开关，不值得。*取舍*：接受 featureId 语义上「寄居」chat-polish 命名空间（knowledge 页 chat-polish-feature-toggles 的 featureId 表归档时补记此行与跨插件语义）。
 
 **D2 跨插件联动契约 = localStorage 共读 + window CustomEvent**
@@ -33,7 +33,7 @@
 
 **D3 sidebar-tabs 禁用态 = 装配期早退；启用态状态机 mount/unmount 可逆**
 - 装配：IIFE 内先算 `enabled = readGate()`。禁用 → 不创建观察器/不注 style/tab 栏，仅挂 SIDEBAR_TABS_EVENT 监听（轻常驻）；返回的 dispose 仍可全清（摘监听）。
-- 启用事件：若已挂载则忽略；否则走与冷启动同源的装配函数（把现有 IIFE 顶层「锚点发现→注入→观察器」体提为可复用 `activate()`，失配回退/15s 宽限语义不变）。
+- 启用事件：若已挂载则忽略；否则走与冷启动同源的装配函数（把现有 IIFE 顶层「锚点发现→注入→观察器」体提为可复用 `activate()`，失配回退/15s 宽限语义不变）。`activate()` 入口 MUST 复位装配瞬态：`missingColSince = null`（禁用事件打断宽限期后再激活，陈旧时间戳会跳过 15s 宽限直接 `warnMissing`，违反 client.js:487-496「启动瞬态不消耗失配限流」不变量）、`lastGood = null`（teardown 后陈旧快照显式作废）；语言跟随重装走既有 `ctx.inject(['locale'],…)`（client.js:571-581），重复注册的子 fiber disposer 随宿主 dispose 级联清理，量级=开关切换次数，可接受。
 - 禁用事件：新增内部 `deactivate()`：置局部 mounted=false → 复用 dispose 式 teardown（`treeObserver/rootObserver.disconnect()`、清 grace/locale 定时器、`teardownDom()`、摘 styleTag）但**不置永久 disposed**、不移除事件监听；`teardownDom` 需保证清除两容器内联 display 与 footArea `margin-top`（现 dispose 路径已含，验收断言覆盖）。与宿主 dispose（client.js:583）区分：宿主 dispose = 永久 + 摘联动监听。
 *备选*：只做「启动时读、刷新生效」——实现最小但违背用户明确的即时性预期（与既有 6 开关即时生效心智一致）。*取舍*：激活/去活状态机要求 teardown 与既有 dispose 路径严格同源，用「同一 teardown 函数」消除两套清理逻辑漂移。
 
