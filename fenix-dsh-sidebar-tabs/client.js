@@ -566,8 +566,8 @@
 						ensureStyle()
 						placeTabbar(anchors)
 						syncState(anchors)
-						/* 记录快照供后续 burst 的早退预检（软锚 foot 缺席 → 不快照，
-						 * 保守落穿完整维护直至 foot 可见） */
+						/* 记录快照供后续 burst 的早退预检（软锚 foot 缺席时快照记 null，
+						 * 预检遇 null 必落穿完整维护直至 foot 可见） */
 						var foot = root.querySelector(SEL.foot)
 						lastGood = {
 							col: col,

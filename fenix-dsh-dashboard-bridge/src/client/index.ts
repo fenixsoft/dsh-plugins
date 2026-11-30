@@ -294,11 +294,25 @@ export function installMenuLocaleRefresher(
         lastScheme = scheme
         refresh()
       }
+    } catch (error) {
+      // 降级留痕（2026-12-01 review c9418e9e18d7）：finally 只兜续期不吞异常，
+      // 首轮同步首跑抛错会沿 apply 打断整个插件激活、setTimeout 重入抛错则成
+      // uncaught exception 刷控制台——此处 catch 与同文件 refresh 各段 try/catch
+      // 降级口径一致，warn 留痕后本轮降级，finally 续期照常自愈。
+      console.warn(
+        `[fenix-dsh-dashboard-bridge] 菜单语言轮询本轮失败：${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
     } finally {
       pollTimer = setTimeout(poll, 1000)
     }
   }
-  poll()
+  // node 环境（vitest 单测）window 缺席不启动轮询链——与同文件 bootToNewSession /
+  // installDashboardSessionRequests 的 window 缺席跳过口径一致（2026-12-01 review
+  // 2b36a8583a62）：1s setTimeout 链在测试进程内存续期产计时器泄漏；事件订阅
+  // （即时性主路径）不受影响，单测仍经 locale/change 驱动 refresh 全语义。
+  if (typeof window !== 'undefined') poll()
   return () => {
     if (pollTimer !== undefined) clearTimeout(pollTimer)
     try {
