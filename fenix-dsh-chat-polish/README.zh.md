@@ -120,9 +120,10 @@ dsh web 对话区打磨插件（纯 client 半，零构建，先例 `dsh-plugin-
 DSH 语境**分组渲染，每个分组整体装在一张圆角卡片里**（主题变量着色，暗色由
 宿主接管）：
 
-- **Deepseek Harness UI调整** —— 本插件的 6 个功能行，每行含功能名、一句话说明
-  与独立开关控件（复用宿主基线包 `Switch`，宿主升级致导出漂移时降级为同构
-  自绘 toggle）；
+- **Deepseek Harness UI调整** —— 本插件的 7 个功能行（0.5.0 起含第 7 行跨插件
+  语义行「侧栏功能/工作区切换」，见「跨插件联动契约」节），每行含功能名、
+  一句话说明与独立开关控件（复用宿主基线包 `Switch`，宿主升级致导出漂移时
+  降级为同构自绘 toggle）；
 - **Deepseek Harness 快捷登录** —— 检测到 `fenix-dsh-auth` 0.2.0+ 在装时，把其
   登录设置组件嵌入本面板渲染（auth 0.2.0 起退役官方「登录」独立分区，改注册
   本插件分区条目以官方 children 表声明的私有嵌入槽 `fenix.auth.embed`，组内
@@ -130,7 +131,7 @@ DSH 语境**分组渲染，每个分组整体装在一张圆角卡片里**（主
   一致；升级窗口期旧版 auth ≤0.1.x 自注册的官方 `settings.section` 也保留兼容
   扫描，私槽命中优先、两者并存不重复嵌入）；**auth 未安装时该分组整体不出现**。
 
-### 功能行开关（0.4.0 起：6 行）
+### 功能行开关（0.5.0 起：7 行）
 
 0.3.x 起面板不再暴露「滚动条样式」（`scrollbar`）与「hero 工作区行对齐」
 （`hero-row`）两行——两项功能**默认保持开启**，且不再读取历史残留的关闭
@@ -145,6 +146,7 @@ override（视同开启，console 提示一次，残留键在下次开关写入�
 | 用户消息 Markdown 渲染 | `markdown` | 官方等效纯文本投影气泡（附件/图片卡不变） |
 | 输入框 ↑/↓ 历史导航 | `history-nav` | ↑/↓ 光标原生行为 |
 | 嵌入设置页面 | `settings-embed` | 官方弹出模态对话框 |
+| 侧栏功能/工作区切换（0.5.0，跨插件） | `sidebar-tabs` | 侧栏恢复官方默认布局（无「功能/工作区」tab 控件、Workspaces 区在全局导航下方）——开关的是 fenix-dsh-sidebar-tabs 的注入，见下节 |
 
 任一开关切换**即时生效**（无需刷新页面）：关闭 = 该功能即时回退官方原生形态，
 开启 = 恢复插件形态；其余功能互不影响。全部开关关闭 = 对话区呈现官方原生形态
@@ -159,6 +161,26 @@ override（视同开启，console 提示一次，残留键在下次开关写入�
   页面正常加载、无未处理异常；
 - localStorage **不可用**（隐私模式 / 配额满）→ 开关降级为会话内生效，控制台仅留
   一条降级告警，刷新后回默认全开，无未处理异常。
+
+### 跨插件联动契约（0.5.0：`sidebar-tabs` 行）
+
+「侧栏功能/工作区切换」行是 **fenix-dsh-sidebar-tabs 注入总开关**的跨插件语义
+行（featureId `sidebar-tabs` 寄居本插件命名空间，本插件自身无对应 CSS 分块，
+不入注入串）：
+
+- 状态真相源：localStorage 键 `fenix-chat-polish.toggles` 的 `sidebar-tabs` 项
+  （本插件所有，sidebar-tabs 只读）；持久化/降级口径与既有 6 开关完全一致
+  （只记关闭项、缺省即开启、损坏按开启容错）；
+- 变更通知：toggleStore 在 `sidebar-tabs` 项变更**持久化落盘之后**向 `window`
+  同步派发 `CustomEvent('fenix-sidebar-tabs:enabled', { detail: { enabled: <bool> } })`
+  （事件名常量 `SIDEBAR_TABS_EVENT` 与 fenix-dsh-sidebar-tabs/client.js 顶部
+  同名常量互指，改任一侧必须同步另一侧）；**其余 featureId 变更不派发**；
+- 缺省口径：无记录 / 损坏 / 存储不可用一律按开启——`fenix-dsh-sidebar-tabs`
+  未安装或停用时本行仍渲染且不报错（切换无可见效果，属预期降级，不做存在性
+  探测）；只装 sidebar-tabs、未装本插件时其门控读不到关闭记录，行为与未加
+  开关时一致（不存在反向硬依赖）；
+- 不做跨标签页同步：其他标签页改开关不经 storage 事件联动本标签页，刷新后
+  自然一致。
 
 ### 插槽失配降级行为
 
@@ -212,7 +234,7 @@ grep -i "did not activate" /var/log/dsh-web.log | tail -1
 # - 输入卡宽度 == 消息列宽度
 # - [data-chat-user-markdown] 节点内含 _markdown_* 类（MarkdownText 已挂载）
 # - 设置分区：nav 含「Fenix 插件」条目；面板含「Deepseek Harness UI调整」分组
-#   六行（auth 0.2.0+ 在装时另有「Deepseek Harness 快捷登录」分组），行内
+#   七行（auth 0.2.0+ 在装时另有「Deepseek Harness 快捷登录」分组），行内
 #   [role="switch"][aria-checked] 与实际生效状态一致
 # - page-fill 开启：「插件」「自动化任务」独立页内容列铺满停靠宽度；关闭开关
 #   即时回弹官方 960px 居中
