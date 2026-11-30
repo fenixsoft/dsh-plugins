@@ -1,14 +1,441 @@
 {
   "status": "success",
-  "spec": "add-bridge-theme-channel",
-  "summary": "桥接插件宿主侧主题跟随全量落地：buildPanelSrc 第三可选参数（dark|light 白名单，&theme= 段于 apiBase 后 hash 前，缺省/非法逐字符一致，既有合同测试零改动通过）；新增 themeFollow.ts（模块级快照缓存、事件先刷新缓存再广播、面板窗口注册表、白名单广播 try/catch 摘除销毁窗口、installThemeFollow 四路 D4 降级含 cordis proxy 缺服务抛错吞掉）；DashboardPanel callback ref 无 hook 化挂/卸载对称接注册表；三挂载点（固定条目/项目面板/右缘页签）注入初始档，installThemeFollow 接入点先于项目同步注册；inject 增 theme 服务键 + package.json 注入主题包；dsh-runtime.d.ts 增 Context.on/theme 类型缝。验证：vitest 197/197 全绿（含 rightTab/hostSession/proxy 既有回归）、tsdown 构建成功、tsc --noEmit 零错误，提交 52cc12c。",
+  "spec": "add-sidebar-tabs-toggle",
+  "mode": "fast-track",
+  "summary": "侧栏功能/工作区切换总开关 SPEC 全部 13 任务完成：chat-polish 0.5.0（第 7 行 sidebar-tabs 开关行 + FEATURE_IDS 白名单增补 + toggleStore 持久化落盘后派发 fenix-sidebar-tabs:enabled 联动事件，其余 featureId 不派发）；sidebar-tabs 0.2.0（readGate 严格 ===false 判禁用全路径容错按启用、装配体提为可重入 activate()（入口复位 missingColSince/lastGood 瞬态）、deactivate() 与宿主 dispose 同源 teardown、事件状态机同态幂等 try/catch、禁用态零注入零观察器仅轻常驻监听、dispose 额外摘联动监听）；两 README 门控/契约段成文并经真机回填；单测 42/42 全绿含跨插件契约字面一致性静态断言；隔离 profile（3891 主变体 + 3892 无 sidebar-tabs 变体）playwright 真机走查 13 场景全过——缺省启用一致、第 7 行渲染、即时卸载/重挂载、往复零残留、禁用态零加载、持久化跨刷新、门控容错（损坏 JSON/非对象/非布尔按启用）、死开关降级、宿主停用零加载、tab 行为回归、共装回归互不破坏；官方管理页实证本版 dsh 无 mid-session dispose 触发点，dispose 子项以 teardown 同源+宿主停用两路收口（tasks.md 行内注记）。console 全程零本插件告警。",
   "completed_tasks": [
     "1.1",
     "1.2",
     "1.3",
+    "1.4",
     "2.1",
     "2.2",
     "2.3",
-    "3.1"
-  ]
+    "2.4",
+    "2.5",
+    "3.1",
+    "3.2",
+    "4.1",
+    "4.2"
+  ],
+  "implementation": {
+    "deliverables": [
+      "fenix-dsh-chat-polish/package.json",
+      "fenix-dsh-chat-polish/client.js",
+      "fenix-dsh-chat-polish/tests/client.test.mjs",
+      "fenix-dsh-chat-polish/README.zh.md",
+      "fenix-dsh-sidebar-tabs/package.json",
+      "fenix-dsh-sidebar-tabs/client.js",
+      "fenix-dsh-sidebar-tabs/README.zh.md"
+    ]
+  },
+  "verification": {
+    "scenarios": [
+      {
+        "scenario_id": "default-enabled-injection",
+        "kind": "web",
+        "description": "缺省启用与 0.1.0 一致：全新环境加载后 tab 控件注入且可见、缺省「工作区」活动态、官方 nav/regionArea 在位、插件 style 注入、toggles 与记忆键均零写入、console 零 error",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "bar=true barVisible=true; wsTab aria-selected=true; funcTab=false"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "style[data-plugin-css=tabs.css] 注入 1 个"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "localStorage 两键均 null（零写入）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "console 0 errors"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s1-default-enabled.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "toggle-row-7th-render",
+        "kind": "web",
+        "description": "设置分区 dsh-ui 分组卡片内第 7 行 sidebar-tabs 渲染于既有 6 行后（行序逐项一致），双语 zh 词条「侧栏功能/工作区切换」命中，开关控件与既有行同款默认开，快捷登录组在位",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "rowCount=7，order=[whitespace,page-fill,composer-width,markdown,history-nav,settings-embed,sidebar-tabs]"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "第七行文本=「侧栏功能/工作区切换…恢复官方默…」"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "dsh-auth 快捷登录组存在；switch aria-checked=true"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "console 0 errors"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s2-7th-row.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "toggle-off-instant-unmount",
+        "kind": "web",
+        "description": "运行中开→关即时卸载：tab 栏与插件 style 立即消失、两容器内联 display 与 footArea margin-top 全清、官方布局恢复（工作区回菜单下方）、存储只记关闭项、记忆键零写入",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "pre: bar=true style=1 navInline=none wsInline=空 footMargin=auto"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "post: bar=false sbtNodes=0 style=0 navInline=空 wsInline=空 footMargin=空"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "wsTop=396 ≥ navBottom=386（工作区在菜单下方）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "toggles={sidebar-tabs:false}；tabKey=null；data-plugin 标记 0；console 0 errors"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s3-off-unmounted.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "toggle-off-persist-reload-zero-load",
+        "kind": "web",
+        "description": "禁用态刷新零加载：持久化 false 重载后 DOM 零插件痕迹、无 style、官方默认布局、记忆键不写入",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "post-reload: bar=false sbtAny=0 style=0 dataPlugin=0"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "navVisible=true wsVisible=true wsBelowNav=true"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "tabKey=null；console 0 errors"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s4-reload-zero-load.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "toggle-on-instant-remount",
+        "kind": "web",
+        "description": "禁用态关→开即时重挂载：tab 控件立即注入、记忆 tab=func 恢复活动态、style 重新注入、默认开态不落盘",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "click-on: bar=true funcSel=true wsSel=false"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "style=1；navInline=空(visible) wsInline=none footMargin=auto（func 态正确）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "toggles=null（override 已删）；console 0 errors"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s5-on-remount-memory-func.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "toggle-cycle-zero-residue",
+        "kind": "web",
+        "description": "关→开→关往复 2 轮零残留：每关后 style 归零/节点归零/内联全清，每开后 style 恒 1、功能完整、记忆恢复",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "cycle1 OFF: bar=false styles=0 sbtNodes=0 内联全清 toggles={sidebar-tabs:false}"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "cycle1 ON: bar=true styles=1；workspace tab 点击互斥生效（wsSel=true navVisible=false）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "cycle2 OFF（重开面板）: bar=false styles=0 sbtNodes=0 wsVisible=true navVisible=true"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "cycle2 ON: bar=true styles=1 wsSel=true toggles=null；console 全程 0 errors"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s6-cycle-zero-residue.png",
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s6-cycle2-restored.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "gate-corrupt-json-tolerated",
+        "kind": "web",
+        "description": "门控容错：toggles='not-json{' 按启用完整运行、无异常冒泡",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "bar=true styles=1；console 0 errors"
+          }
+        ],
+        "screenshots": [],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "gate-non-object-tolerated",
+        "kind": "web",
+        "description": "门控容错：toggles='[]' 及非布尔值 {sidebar-tabs:'off'} 均按启用完整运行",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "toggles='[]': bar=true styles=1"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "非布尔 {sidebar-tabs:'off'}: bar=true styles=1；console 0 errors"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s7-s8-gate-tolerated.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "enabled-tab-behavior-regression",
+        "kind": "web",
+        "description": "门控开启态 0.1.0 行为回归锚：func/workspace 点击互斥切换、aria-selected 翻转、记忆写入并跨刷新恢复",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "click func: funcSel=true navVisible=true wsVisible=false tab=func"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "click workspace: wsSel=true navVisible=false wsVisible=true tab=workspace"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "reload: wsSel=true（记忆恢复）；console 0 errors"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s11-tab-regression.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "dead-switch-degrade-no-sidebar-tabs",
+        "kind": "web",
+        "description": "sidebar-tabs 停用降级（3892 变体实例，insert 清单移除本插件）：第 7 行仍渲染、点击死开关无报错、关闭记录正常写盘、其余行不受影响",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "变体实例: rowCount=7 last=sidebar-tabs swChecked=true bar=false"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "点击后: swChecked=false toggles={sidebar-tabs:false} whitespace 行 checked=true bar=false（无可见变化）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "console 0 errors（warning 均为 advanced-search/dashboard-bridge 既有告警）"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s9-dead-switch.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "host-disable-zero-load",
+        "kind": "web",
+        "description": "宿主级停用零加载（3892 变体实例）：页面零插件痕迹、零注入、无记忆键写入",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "bar=false sbtAny=0 style=0 dataPlugin=0"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "navVisible=true wsVisible=true wsBelowNav=true tabKey=null"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "console 0 sidebar-tabs 告警"
+          }
+        ],
+        "screenshots": [],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "coinstall-regression",
+        "kind": "web",
+        "description": "共装回归（settings-dock/session-advanced-search/auth/两插件新版同 profile）：既有 6 开关与快捷登录组在 sidebar-tabs 开关往复前后互不破坏、dock 停靠在位",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "baseline: bar=true 高级搜索入口在位 docked panel present"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "whitespace OFF/ON: toggles={whitespace:false}→null，sidebar-tabs 开关态不受影响"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "sidebar-tabs OFF/ON: bar 卸载/重挂载，whitespace/markdown/embed 全 true 不受影响"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "全程 rows=7 authGroup=true console 0 errors"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s12-coinstall.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      },
+      {
+        "scenario_id": "host-dispose-via-manager-observation",
+        "kind": "web",
+        "description": "宿主 dispose 触发点实证（官方插件管理页路由）：本版 dsh 停用=配置持久化、进程重启生效，mid-session 不触发 client dispose——dispose 子项以 teardown 同源运行期实测 + 宿主停用零加载实测 + 管理页停用语义实证三路收口",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "管理页对两插件暴露启停 switch（描述即 0.5.0/0.2.0 新文案）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "停用→checked=false；管理页「刷新」就地重载后 client 仍在位（bar=true style=1）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "整页 reload 后仍在位 → 本版平台无 mid-session dispose 触发点"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "switch 已恢复 checked=true（现场还原）；console 0 errors"
+          }
+        ],
+        "screenshots": [
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s13-host-dispose.png",
+          "/root/dsh-plugins/.fenix/verify-evidence/add-sidebar-tabs-toggle/s13-manager-disable-zero-load.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "detail": "实测值见 .fenix/verify-evidence/add-sidebar-tabs-toggle/walkthrough-evidence-log.json"
+        }
+      }
+    ],
+    "verdict": "verified",
+    "bugs": []
+  }
 }
