@@ -1,7 +1,7 @@
 {
   "name": "fenix-dsh-sidebar-tabs",
-  "version": "0.1.0",
-  "description": "dsh web 侧栏顶部功能/工作区双 Tab 切换：品牌区与新会话按钮下方注入「功能 / 工作区」分段控件，display 级切换全局导航与 Workspaces 区可见性（不搬移官方 DOM），选择记忆、收起态不渲染、锚失配零注入退出",
+  "version": "0.2.0",
+  "description": "dsh web 侧栏顶部功能/工作区双 Tab 切换：品牌区与新会话按钮下方注入「功能 / 工作区」分段控件，display 级切换全局导航与 Workspaces 区可见性（不搬移官方 DOM），选择记忆、收起态不渲染、锚失配零注入退出；0.2.0：设置总开关——读 fenix-chat-polish.toggles 的 sidebar-tabs 项启用门控（缺省启用、容错按启用），禁用零注入，运行中经 fenix-sidebar-tabs:enabled 事件即时挂载/卸载",
   "license": "MIT",
   "type": "module",
   "exports": {
