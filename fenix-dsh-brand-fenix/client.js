@@ -7,22 +7,19 @@
  *
  *   1. sidebar.brand.mark（size 24）——左上角图标：官方鲸鱼剪影 → Fenix 环结
  *      （取自 dashboard 顶栏 logo-64.png，data URI 内联，明暗主题同素材）。
- *   2. sidebar.brand.name（24px 高容器）——官方矢量 wordmark「deepseek harness」
- *      → 自绘 SVG lockup（2026-11-07 用户从 4 概念稿中选定 A·House Caps 紧凑版
- *      并指定文案 WEB DASHBOARD；2026-11-10 用户指令副标改文 THE AI-NATIVE
- *      SDLC）：主行「FENIX HARNESS」Montserrat 600/12.5px/
- *      字距 1px 大写（对齐 dsh 官方 boot 屏 wordmark 语言），HARNESS 用 500 权重
- *      灰字弱化；副标行「THE AI-NATIVE SDLC」Montserrat 500/9px/字距 2.2px，基线
- *      y=30.5（与主行视觉空隙 ≈7.2px，用户校准值）。实测主行宽 117.3px、副标
- *      115.5px，SVG 定宽 124px + overflow visible。颜色全部走 dsh 别名
- *      --dsw-alias-label-primary/secondary/tertiary（暗色自动翻转），字体为
- *      dsh-web-frontend 全局 @font-face Montserrat（300/400/500，600 为合成，
- *      与官方 boot 屏同做法）。
- *      2026-11-16：桌面版宿主 24px 高 .brand 容器 overflow:hidden 裁掉 38px
- *      画布下缘（副标字形底部被切，用户截图报告）。画布收窄 38→24 贴合墨迹：
- *      基线 17/30.5 → 9.5/23.0（基线距 13.5 不变，视觉空隙仍 7.2px），字号/
- *      字距/textLength 全部不动，墨迹跨度 0.75..23.0，居中于 24px 裁剪窗内
- *      上下各留 ≈1px 余量，Web 与桌面一致完整显示。
+ *   2. sidebar.brand.name（24px 高容器）——自绘 SVG lockup（2026-11-07 概念稿
+ *      A 紧凑版起家；2026-11-30 用户定稿方案 1，对齐 dashboard 顶栏同款）：
+ *      主行 FENIX = Montserrat 800 字形轮廓 path（12.5px、字距 1px）+ 黑胶囊
+ *      徽章（贴顶 h=10.5 rx=3.5，HARNESS 白字 Montserrat 600 轮廓 8px、胶囊内
+ *      水平居中）；副标「THE AI-NATIVE SDLC」Montserrat 500/9px/字距 2.2px
+ *      基线 y=23（textLength 锁主行总宽 106.95 = FENIX 43.95 + 间距 7 + 徽章 56，
+ *      lengthAdjust=spacing 与旧稿同做法）。文字均转 path（与 dsh 官方 wordmark
+ *      同做法）：不依赖 @font-face 加载时序，Web/桌面像素级一致。配色走官方
+ *      语义：FENIX/胶囊 = --dsw-alias-label-primary，HARNESS =
+ *      --dsw-alias-label-primary-inverted（官方主题运行时两档 #ffffff/#353638）。
+ *      画布 124×24 贴合宿主 24px 高 .brand 容器 overflow:hidden（2026-11-16
+ *      收窄 38→24；本次胶囊贴顶 y=0，墨迹跨度 0..23，居中于裁剪窗内），
+ *      SVG 定宽 124px + overflow visible。
  *   3. conversation.hero.brand.mark（size 34）——新建会话界面的空会话品牌标：
  *      官方动画鱼 fallback → 同款 Fenix 环结。不透传宿主 className（fish 类在
  *      hover 时对 mark 施加游动动画，不适用位图）。
@@ -158,14 +155,19 @@
 				})
 			}
 
-			/* 名称：自绘 SVG lockup（概念稿 A·House Caps 紧凑版，2026-11-07 用户选定）。
-			 * 主行 FENIX HARNESS：12.5px/600/字距 1px 大写，HARNESS 500 灰；
-			 * 副标 THE AI-NATIVE SDLC（2026-11-10 改文）：9px/500/字距 2.2px，基线 y=23（视觉空隙 ≈7.2px，
-			 * 用户校准值；2026-11-16 画布 38→24 收窄，基线 17/30.5 → 9.5/23，见文件头）。两行 textLength 锁同宽 117.3px（lengthAdjust=spacing 均
-			 * 分字间空隙，2026-11-07 用户要求副标与主行等宽；主行实测自然宽即
-			 * 117.3px，锁定后字体回退时两行仍等宽）。颜色走 dsh 别名变量明暗自适应；
-			 * Montserrat 为页面全局 @font-face；SVG 定宽 124px、定高 24px 贴合宿主
-			 * 24px 品牌容器（overflow:hidden）+ overflow visible 兜字体回退时的轻微超宽。 */
+			var FENIX_PATH_24 = 'M0.88 9.5V0.75H7.74V2.66H3.35V9.5ZM3.18 6.5V4.59H7.21V6.5Z M9.9 9.5V0.75H16.76V2.66H12.35V7.59H16.93V9.5ZM12.18 5.99V4.14H16.24V5.99Z M19.3 9.5V0.75H21.34L26.16 6.57H25.2V0.75H27.62V9.5H25.59L20.76 3.67H21.73V9.5Z M30.38 9.5V0.75H32.85V9.5Z M34.71 9.5 38.54 4.19 38.52 5.95 34.85 0.75H37.64L39.99 4.14L38.8 4.15L41.11 0.75H43.79L40.11 5.85V4.1L43.99 9.5H41.14L38.75 5.94H39.89L37.54 9.5Z'
+			var HARNESS_PATH_24 = 'M60.53 8.05V2.45H61.57V8.05ZM56.59 8.05V2.45H57.63V8.05ZM57.54 5.65V4.76H60.61V5.65Z M63.28 8.05 65.8 2.45H66.82L69.35 8.05H68.26L66.1 3H66.51L64.35 8.05ZM64.44 6.75 64.72 5.94H67.74L68.02 6.75Z M71.06 8.05V2.45H73.36Q74.48 2.45 75.12 2.98Q75.75 3.51 75.75 4.44Q75.75 5.06 75.46 5.5Q75.18 5.95 74.64 6.18Q74.11 6.42 73.37 6.42H71.64L72.1 5.95V8.05ZM74.73 8.05 73.31 6.02H74.42L75.85 8.05ZM72.1 6.06 71.64 5.56H73.32Q74.01 5.56 74.36 5.27Q74.7 4.97 74.7 4.44Q74.7 3.91 74.36 3.62Q74.01 3.33 73.32 3.33H71.64L72.1 2.82Z M77.91 8.05V2.45H78.77L82.28 6.76H81.86V2.45H82.89V8.05H82.03L78.52 3.74H78.94V8.05Z M85.39 8.05V2.45H89.48V3.32H86.43V7.18H89.59V8.05ZM86.35 5.63V4.78H89.14V5.63Z M93.49 8.13Q92.83 8.13 92.23 7.94Q91.63 7.75 91.28 7.46L91.64 6.65Q91.98 6.91 92.47 7.09Q92.97 7.27 93.49 7.27Q93.93 7.27 94.2 7.17Q94.47 7.07 94.6 6.91Q94.73 6.75 94.73 6.54Q94.73 6.28 94.54 6.13Q94.36 5.97 94.07 5.88Q93.78 5.79 93.42 5.71Q93.06 5.63 92.71 5.52Q92.35 5.41 92.06 5.24Q91.77 5.07 91.58 4.78Q91.4 4.49 91.4 4.04Q91.4 3.59 91.64 3.21Q91.89 2.83 92.39 2.6Q92.89 2.37 93.66 2.37Q94.16 2.37 94.66 2.5Q95.15 2.63 95.52 2.87L95.19 3.67Q94.82 3.45 94.42 3.34Q94.02 3.23 93.65 3.23Q93.22 3.23 92.95 3.34Q92.68 3.44 92.56 3.61Q92.43 3.78 92.43 3.99Q92.43 4.25 92.61 4.41Q92.79 4.56 93.08 4.65Q93.38 4.74 93.74 4.82Q94.1 4.91 94.45 5.01Q94.81 5.11 95.1 5.28Q95.39 5.45 95.57 5.74Q95.75 6.03 95.75 6.47Q95.75 6.91 95.51 7.29Q95.26 7.67 94.76 7.9Q94.26 8.13 93.49 8.13Z M99.52 8.13Q98.86 8.13 98.26 7.94Q97.66 7.75 97.31 7.46L97.67 6.65Q98.01 6.91 98.5 7.09Q99 7.27 99.52 7.27Q99.96 7.27 100.23 7.17Q100.5 7.07 100.63 6.91Q100.76 6.75 100.76 6.54Q100.76 6.28 100.58 6.13Q100.39 5.97 100.1 5.88Q99.81 5.79 99.45 5.71Q99.1 5.63 98.74 5.52Q98.38 5.41 98.09 5.24Q97.8 5.07 97.62 4.78Q97.43 4.49 97.43 4.04Q97.43 3.59 97.68 3.21Q97.92 2.83 98.42 2.6Q98.92 2.37 99.69 2.37Q100.19 2.37 100.69 2.5Q101.18 2.63 101.55 2.87L101.22 3.67Q100.85 3.45 100.45 3.34Q100.05 3.23 99.68 3.23Q99.25 3.23 98.98 3.34Q98.71 3.44 98.59 3.61Q98.46 3.78 98.46 3.99Q98.46 4.25 98.64 4.41Q98.82 4.56 99.12 4.65Q99.41 4.74 99.77 4.82Q100.13 4.91 100.48 5.01Q100.84 5.11 101.13 5.28Q101.42 5.45 101.6 5.74Q101.78 6.03 101.78 6.47Q101.78 6.91 101.54 7.29Q101.3 7.67 100.79 7.9Q100.29 8.13 99.52 8.13Z'
+			var BADGE_X = 50.95
+			var LOCKUP_WIDTH = 106.95
+
+			/* 2026-11-30 用户定稿方案 1：FENIX 主行 Montserrat 800 + 黑胶囊 HARNESS
+			 * 白字。字形轮廓 path 由 montserrat-800/600 woff2 经 fontTools 描线生成
+			 * （与 dashboard assets/brandLockup.ts 同源，脚本 .history/logo-svg/gen_paths2.py），
+			 * 不依赖页面 @font-face。徽章 x=50.95（FENIX 43.95 + 间距 7）贴顶
+			 * h=10.5 rx=3.5（宿主 24px 容器放不下 dashboard 版 h=14，贴顶后 cap band
+			 * 0.75..9.5 视觉居中）；HARNESS 8px 在胶囊内水平居中（x=55.84，基线 8.05）。
+			 * 副标保持 <text> Montserrat 500（页面全局 @font-face）+ textLength=106.95
+			 * 与主行等宽。颜色走官方语义变量，明暗自动翻转。 */
 			var FenixName = function () {
 				return react.createElement(
 					'span',
@@ -183,35 +185,28 @@
 							'aria-label': 'Fenix Harness — The AI-Native SDLC',
 							style: { display: 'block', overflow: 'visible' },
 						},
-						react.createElement(
-							'text',
-							{
-								x: 0,
-								y: 9.5,
-								textLength: 117.3,
-								lengthAdjust: 'spacing',
-								fontFamily: 'Montserrat, var(--dsw-font-family, sans-serif)',
-								fontSize: '12.5px',
-								fontWeight: 600,
-								letterSpacing: '1px',
-								fill: 'var(--dsw-alias-label-primary, #0f1115)',
-							},
-							'FENIX ',
-							react.createElement(
-								'tspan',
-								{
-									fontWeight: 500,
-									fill: 'var(--dsw-alias-label-secondary, #61666b)',
-								},
-								'HARNESS',
-							),
-						),
+						react.createElement('path', {
+							d: FENIX_PATH_24,
+							fill: 'var(--dsw-alias-label-primary, #0f1115)',
+						}),
+						react.createElement('rect', {
+							x: BADGE_X,
+							y: 0,
+							width: 56,
+							height: 10.5,
+							rx: 3.5,
+							fill: 'var(--dsw-alias-label-primary, #0f1115)',
+						}),
+						react.createElement('path', {
+							d: HARNESS_PATH_24,
+							fill: 'var(--dsw-alias-label-primary-inverted, #ffffff)',
+						}),
 						react.createElement(
 							'text',
 							{
 								x: 0,
 								y: 23,
-								textLength: 117.3,
+								textLength: LOCKUP_WIDTH,
 								lengthAdjust: 'spacing',
 								fontFamily: 'Montserrat, var(--dsw-font-family, sans-serif)',
 								fontSize: '9px',
