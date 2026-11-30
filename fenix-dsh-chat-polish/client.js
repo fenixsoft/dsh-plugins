@@ -346,7 +346,12 @@
 			/* ── 开关 store（模块级单例，design D1）────────────────────────── */
 
 			var STORAGE_KEY = 'fenix-chat-polish.toggles'
-			var FEATURE_IDS = ['whitespace', 'scrollbar', 'composer-width', 'markdown', 'hero-row', 'history-nav', 'settings-embed', 'page-fill']
+			/* 跨插件联动事件（0.5.0，design D2）：sidebar-tabs 项变更时向 window 派发
+			 * CustomEvent，通知 fenix-dsh-sidebar-tabs 即时挂载/卸载。事件名常量与
+			 * fenix-dsh-sidebar-tabs/client.js 顶部同名常量 SIDEBAR_TABS_EVENT 互指
+			 * （跨插件契约：改任一侧必须同步另一侧，tests 有字面一致性静态断言兜底） */
+			var SIDEBAR_TABS_EVENT = 'fenix-sidebar-tabs:enabled'
+			var FEATURE_IDS = ['whitespace', 'scrollbar', 'composer-width', 'markdown', 'hero-row', 'history-nav', 'settings-embed', 'page-fill', 'sidebar-tabs']
 			/* 0.3.x 起从面板移除独立开关的已下线功能 id：CSS 功能与 store 机制保留、
 			 * 默认仍开启，但面板已无开关可把历史 override 改回——残留 override 视同
 			 * 未知键忽略按开启处理（readOverrides 内提示一次） */
@@ -473,6 +478,25 @@
 					}
 				}
 
+				/* 跨插件联动派发（0.5.0，design D2）：仅 sidebar-tabs 项变更时向 window
+				 * 同步派发 SIDEBAR_TABS_EVENT（detail.enabled = 生效布尔），供
+				 * fenix-dsh-sidebar-tabs 运行期即时挂载/卸载。宿主缺 CustomEvent
+				 * 构造器或派发抛错只降级联动（监听侧刷新后按持久化值生效），不阻断
+				 * store 状态流转与面板渲染（联动是增强面，异常 MUST NOT 冒泡）。 */
+				function dispatchSidebarTabsEvent(enabled) {
+					try {
+						var detail = { enabled: enabled === true }
+						var event
+						if (typeof window.CustomEvent === 'function') {
+							event = new window.CustomEvent(SIDEBAR_TABS_EVENT, { detail: detail })
+						} else {
+							/* 构造器缺席降级：最小事件形对象（type/detail 契约形状不变） */
+							event = { type: SIDEBAR_TABS_EVENT, detail: detail }
+						}
+						window.dispatchEvent(event)
+					} catch (err) { /* 联动派发失败静默：状态与持久化不受影响 */ }
+				}
+
 				function set(id, value) {
 					if (FEATURE_IDS.indexOf(id) === -1) return
 					var next = value !== false
@@ -482,6 +506,8 @@
 					cachedSnapshot = null
 					syncStyle()
 					persist()
+					/* 联动派发在持久化落盘之后（design D2）；其余 featureId 变更不派发 */
+					if (id === 'sidebar-tabs') dispatchSidebarTabsEvent(next)
 					for (var i = 0; i < listeners.length; i++) {
 						try { listeners[i]() } catch (err) { /* 订阅者异常不阻断其余通知 */ }
 					}
@@ -531,6 +557,11 @@
 				'features.settings-embed.desc': ['设置页嵌入内容区以页面形式展示，关闭后回退官方弹出模态对话框', 'Show the settings page embedded in the content area; off falls back to the official modal dialog'],
 				'features.page-fill.label': ['独立页铺满内容区域', 'Standalone pages fill the content area'],
 				'features.page-fill.desc': ['DSH 原功能独立页面（插件管理、自动化任务等）填充满内容区域，解除官方 960px 居中上限；此前随设置面板停靠附带生效，现为独立开关', 'DSH standalone pages (plugin manager, scheduled tasks, etc.) fill the whole content area, lifting the official 960px centered cap; previously bundled with the settings dock, now a standalone toggle'],
+				/* sidebar-tabs 行（0.5.0）：跨插件语义——开关的是 fenix-dsh-sidebar-tabs
+				 * 注入的侧栏「功能 / 工作区」双 tab 分段控件（featureId 寄居本插件
+				 * 命名空间，design D1 取舍）；本插件自身无对应 CSS 分块 */
+				'features.sidebar-tabs.label': ['侧栏功能/工作区切换', 'Sidebar Function/Workspace tabs'],
+				'features.sidebar-tabs.desc': ['侧栏顶部显示「功能 / 工作区」双 tab 分段控件，功能导航与工作区分区直达；关闭后侧栏恢复官方默认布局（工作区在菜单下方），该插件注入整体停用', 'Show the Function/Workspace segmented tabs at the top of the sidebar for direct access to both sections; off unloads that plugin entirely and restores the official default layout (Workspaces below the global nav)'],
 				'labels.untitledFile': ['未命名文件', 'Untitled file'],
 				'labels.code.copy': ['复制', 'Copy'],
 				'labels.code.copied': ['已复制', 'Copied'],
@@ -1382,6 +1413,10 @@
 				{ id: 'markdown', labelKey: 'features.markdown.label', descKey: 'features.markdown.desc' },
 				{ id: 'history-nav', labelKey: 'features.history-nav.label', descKey: 'features.history-nav.desc' },
 				{ id: 'settings-embed', labelKey: 'features.settings-embed.label', descKey: 'features.settings-embed.desc' },
+				/* 第 7 行（0.5.0）：跨插件语义开关（fenix-dsh-sidebar-tabs 的注入总开关，
+				 * design D1——featureId 寄居本插件命名空间，本插件无对应 CSS 分块，
+				 * 不入 CSS_BLOCK_IDS，与 history-nav 同例） */
+				{ id: 'sidebar-tabs', labelKey: 'features.sidebar-tabs.label', descKey: 'features.sidebar-tabs.desc' },
 			]
 
 			/* React 侧订阅（design D1）：React 18 useSyncExternalStore 直连 store；
