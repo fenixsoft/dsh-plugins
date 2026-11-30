@@ -41,7 +41,7 @@ export interface MigrateLogger {
 
 /** 单会话迁移结果。 */
 export type MigrateOutcome =
-  | { readonly status: 'migrated'; readonly sessionId: SessionId; readonly fromCwd: string; readonly toCwd: string }
+  | { readonly status: 'migrated'; readonly sessionId: SessionId; readonly fromCwd: string; readonly toCwd: string; readonly retainedTrashDir?: string }
   | { readonly status: 'pending-attach'; readonly sessionId: SessionId; readonly fromCwd: string; readonly toCwd: string; readonly detail: string }
   | { readonly status: 'refused'; readonly sessionId: SessionId; readonly reason: 'revision-changed'; readonly detail: string }
   | { readonly status: 'failed'; readonly sessionId: SessionId; readonly detail: string }
@@ -62,6 +62,11 @@ export interface MigrationLedgerEntry {
    *  增量；台账 at 打点晚于锁释放与注册表校正/attach，以其为阈值会漏判释放与
    *  落盘之间窗口内追加的增量（详见 rollback.ts retainOrDisposeTrash）。 */
   readonly releaseAtMs?: number
+  /** 正向迁移旧目录残迹（释放写锁窗口判定含迁移后追加写入、或判定/清退失败而
+   *  保守保留的残目录路径，待人工核对；已清退则缺省）——与回滚路径 trashDir
+   *  口径对齐，使残迹可循台账/完成日志核对而非仅散落宿主日志（详见
+   *  removeSourceSessionDir）。 */
+  readonly retainedTrashDir?: string
 }
 
 /**
@@ -345,10 +350,10 @@ export class Migrator {
         releaseAtMs = Date.now()
         await this.closeHandle(handle, sessionId)
         closed = true
-        this.removeSourceSessionDir(srcLog, toCwd, sessionId, releaseAtMs)
+        const retainedTrashDir = this.removeSourceSessionDir(srcLog, toCwd, sessionId, releaseAtMs)
 
         // (8) 注册表实例状态校正 + 官方 attach 归组 + 台账。
-        return await this.attachAndLedger(sessionId, newHeader, toCwdCanonical, fromCwd, toCwd, backupDir, releaseAtMs)
+        return await this.attachAndLedger(sessionId, newHeader, toCwdCanonical, fromCwd, toCwd, backupDir, releaseAtMs, retainedTrashDir)
       } catch (error) {
         // 数据级失败：回滚到原状态，不留半迁移。
         if (!closed) {
@@ -440,13 +445,19 @@ export class Migrator {
     }
   }
 
-  private removeSourceSessionDir(srcLog: string, toCwd: string, sessionId: SessionId, releaseAtMs: number): void {
+  /**
+   * 删除旧会话目录（先挪 trash 再窗口判定清退）。返回保守保留的残目录路径：
+   * 窗口判定命中（含迁移后追加写入）或判定/清退失败而保留现场时为残迹路径，
+   * 待人工核对；已清退/源目录缺席/同位防御跳过则 undefined——由调用方随台账
+   * 行、完成日志与 'migrated' 结果透传，与回滚路径 trashDir 口径对齐。
+   */
+  private removeSourceSessionDir(srcLog: string, toCwd: string, sessionId: SessionId, releaseAtMs: number): string | undefined {
     const root = this.lastKnownRoot
-    if (root === undefined) return
+    if (root === undefined) return undefined
     const srcSessionDir = dirname(srcLog)
     const targetSessionDir = join(root, targetSessionDirKey(toCwd, sessionId))
     // 防御：源目录与目标目录同一路径（根直属会话，cwd === 项目根）时不删。
-    if (srcSessionDir === targetSessionDir) return
+    if (srcSessionDir === targetSessionDir) return undefined
     // 窗口语义：closeHandle 释放写锁与本处删除之间存在窗口，持有该会话的活动
     // 进程可重新获得写锁并向旧目录追加事件，直接 rmSync 会把这些增量静默吞掉。
     // 与 rollback.ts 的 trash 口径一致：先 rename 挪入 trash 残目录（原子搬移，
@@ -456,6 +467,8 @@ export class Migrator {
     // 目标位产物，保留残目录待人工核对；无更晚写入才清退。
     const srcTrashDir = `${srcSessionDir}.trash-${Date.now().toString(36)}`
     let movedToTrash = false
+    // 保守保留的残目录路径（undefined = 已清退/未涉残迹），随返回值上交透传。
+    let retainedTrashDir: string | undefined
     try {
       renameSync(srcSessionDir, srcTrashDir)
       movedToTrash = true
@@ -468,11 +481,13 @@ export class Migrator {
       try {
         if (hasWritesAfter(srcTrashDir, releaseAtMs)) {
           this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} 旧目录存在迁移后追加的写入，残目录保留于 ${srcTrashDir}，请人工核对后清理`)
+          retainedTrashDir = srcTrashDir
         } else {
           rmSync(srcTrashDir, { recursive: true, force: true })
         }
       } catch (error) {
         this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} 旧目录残迹无法判定/清退，保留于 ${srcTrashDir} 待人工核对：${errorMessage(error)}`)
+        retainedTrashDir = srcTrashDir
       }
     } else {
       // rename 失败常源于父目录不可写，而 rmSync 递归是先删子项（只需目录自身
@@ -489,6 +504,7 @@ export class Migrator {
       try {
         if (hasWritesAfter(srcSessionDir, releaseAtMs)) {
           this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} 旧目录存在迁移后追加的写入，残目录保留于 ${srcSessionDir}，请人工核对后清理`)
+          retainedTrashDir = srcSessionDir
         } else {
           rmSync(srcSessionDir, { recursive: true, force: true })
         }
@@ -496,6 +512,7 @@ export class Migrator {
         if (existsSync(srcSessionDir)) {
           const duplicateRisk = existsSync(srcLog) ? '旧 log 仍在，与目标位存在 duplicate 风险' : '旧 log 已删，无 duplicate 风险'
           this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} 旧目录兜底删除/窗口判定失败（残迹保留于 ${srcSessionDir} 待人工核对，目标位产物已完整故不回滚；${duplicateRisk}）：${errorMessage(error)}`)
+          retainedTrashDir = srcSessionDir
         }
       }
     }
@@ -506,6 +523,7 @@ export class Migrator {
     } catch {
       // 目录已不存在/不可枚举：忽略。
     }
+    return retainedTrashDir
   }
 
   /**
@@ -514,6 +532,10 @@ export class Migrator {
    * 保证「台账带 backupDir ⇒ 备份确属本次迁移前状态」的回滚前提。
    * releaseAtMs 仅重写路径传入并记入台账（回滚 trash 清退判定阈值）；
    * attach-only 路径零重写零窗口，回滚走同位短路分支，不消费该时刻。
+   * retainedTrashDir 仅重写路径传入（旧目录残迹经窗口判定/清退失败而保守
+   * 保留的路径，见 removeSourceSessionDir）：随台账行与完成日志留痕、随
+   * 'migrated' 结果上交，与回滚路径 trashDir 处置口径对齐；attach-only
+   * 路径无旧目录删除，恒缺省。
    */
   private async attachAndLedger(
     sessionId: SessionId,
@@ -523,6 +545,7 @@ export class Migrator {
     toCwd: string,
     backupDir?: string,
     releaseAtMs?: number,
+    retainedTrashDir?: string,
   ): Promise<MigrateOutcome> {
     const headers = this.registry.headers
     const sessionPaths = this.registry.sessionPaths
@@ -556,7 +579,7 @@ export class Migrator {
       // 删除还原，而注册表内存态不随回滚校正——失败仅 warn 降级为「迁移成功但
       // 台账缺失」。
       try {
-        appendLedger(this.dshHome, { sessionId, fromCwd, toCwd, at: new Date().toISOString(), status: 'pending-attach', detail, ...(backupDir === undefined ? {} : { backupDir }), ...(releaseAtMs === undefined ? {} : { releaseAtMs }) })
+        appendLedger(this.dshHome, { sessionId, fromCwd, toCwd, at: new Date().toISOString(), status: 'pending-attach', detail, ...(backupDir === undefined ? {} : { backupDir }), ...(releaseAtMs === undefined ? {} : { releaseAtMs }), ...(retainedTrashDir === undefined ? {} : { retainedTrashDir }) })
       } catch (ledgerError) {
         this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} 迁移成功但台账 pending-attach 落盘失败（数据已一致不回滚；台账缺失该 id 会被下轮重复迁移，请人工核对）：${errorMessage(ledgerError)}`)
       }
@@ -564,13 +587,13 @@ export class Migrator {
       return { status: 'pending-attach', sessionId, fromCwd, toCwd, detail }
     }
     try {
-      appendLedger(this.dshHome, { sessionId, fromCwd, toCwd, at: new Date().toISOString(), status: 'migrated', ...(backupDir === undefined ? {} : { backupDir }), ...(releaseAtMs === undefined ? {} : { releaseAtMs }) })
+      appendLedger(this.dshHome, { sessionId, fromCwd, toCwd, at: new Date().toISOString(), status: 'migrated', ...(backupDir === undefined ? {} : { backupDir }), ...(releaseAtMs === undefined ? {} : { releaseAtMs }), ...(retainedTrashDir === undefined ? {} : { retainedTrashDir }) })
     } catch (ledgerError) {
       // 同上：台账写失败不回滚已一致数据，仅降级告警留痕。
       this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} 迁移成功但台账 migrated 落盘失败（数据已一致不回滚；台账缺失该 id 会被下轮重复迁移，请人工核对）：${errorMessage(ledgerError)}`)
     }
-    this.log.info?.(`fenix-dsh-session-grouper: 会话 ${sessionId} 已迁移归组：${fromCwd} → ${toCwd}`)
-    return { status: 'migrated', sessionId, fromCwd, toCwd }
+    this.log.info?.(`fenix-dsh-session-grouper: 会话 ${sessionId} 已迁移归组：${fromCwd} → ${toCwd}${retainedTrashDir === undefined ? '' : `（旧目录残迹含迁移后追加的写入或清退未竟，保留于 ${retainedTrashDir} 待人工核对）`}`)
+    return { status: 'migrated', sessionId, fromCwd, toCwd, ...(retainedTrashDir === undefined ? {} : { retainedTrashDir }) }
   }
 
   /**

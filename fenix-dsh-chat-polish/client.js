@@ -490,7 +490,9 @@
 						if (typeof window.CustomEvent === 'function') {
 							event = new window.CustomEvent(SIDEBAR_TABS_EVENT, { detail: detail })
 						} else {
-							/* 构造器缺席降级：最小事件形对象（type/detail 契约形状不变） */
+							/* 构造器缺席时派发必然失败（dispatchEvent 仅收 Event 实例，
+							 * 此形对象必抛 TypeError、由外层 catch 吞掉）——实际降级为
+							 * 监听侧刷新后按持久化值生效，不构成可用事件通道 */
 							event = { type: SIDEBAR_TABS_EVENT, detail: detail }
 						}
 						window.dispatchEvent(event)
