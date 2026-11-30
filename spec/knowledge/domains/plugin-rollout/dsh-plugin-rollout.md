@@ -1,6 +1,6 @@
 # dsh 插件真机安装与验收
 <!-- knowledge: capability=dsh-plugin-rollout rev=5
-     sources=spec/changes/verify-dsh-plugins-live, spec/changes/add-sidebar-tabs-plugin -->
+     sources=spec/changes/verify-dsh-plugins-live,spec/changes/add-sidebar-tabs-plugin -->
 
 把本仓 dsh 插件（cc-import、fenix-dsh-dashboard-bridge 等）装入真实 dsh web 实例并在真机上完成验收的能力：loader 注册 patch 语法、非 loopback 访问前置、隔离验证载体与验收清单的可自动化执行口径。
 

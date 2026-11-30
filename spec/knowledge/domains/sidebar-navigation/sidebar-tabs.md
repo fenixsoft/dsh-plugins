@@ -1,15 +1,27 @@
 # 侧栏顶部功能/工作区双 Tab 切换
-<!-- knowledge: capability=sidebar-tabs rev=1
-     sources=spec/changes/add-sidebar-tabs-plugin -->
+<!-- knowledge: capability=sidebar-tabs rev=2
+     sources=spec/changes/add-sidebar-tabs-plugin,spec/changes/add-sidebar-tabs-toggle -->
 
-dsh web 侧栏顶部「功能 / 工作区」双 tab 分段控件（插件 fenix-dsh-sidebar-tabs）：把全局功能导航与 Workspaces 区两类异质内容按使用心智分区直达，纯浏览器侧展示层注入、零破坏官方行为。
+dsh web 侧栏顶部「功能 / 工作区」双 tab 分段控件（插件 fenix-dsh-sidebar-tabs）：把全局功能导航与 Workspaces 区两类异质内容按使用心智分区直达，纯浏览器侧展示层注入、零破坏官方行为；带跨插件设置总开关控制注入整体启停。
 
 ## 规则
 
 ### 插件形态与注册
 
 - fenix-dsh-sidebar-tabs 为零构建双半插件：`index.js` 空 `apply()`（Host 半仅需可加载）、`client.js` 纯浏览器侧注入、`cordis.patch.yml` 仅 `- insert:` 注册；`engines.dsh` 钉 0.2.x、`dsh.client.platform=web`、无新增依赖。
-- 无业务配置项；唯一开关 = dsh 插件清单中本插件的 `enabled`。
+
+### 设置总开关（跨插件联动，契约见 [ADR-010](../../adr/ADR-010-cross-plugin-toggle-linkage-contract.md)）
+
+- 总开关行由 fenix-dsh-chat-polish 承载：「Fenix 插件」设置分区「Deepseek Harness UI调整」分组卡片内、既有 6 个打磨功能行之后的第 7 行，featureId 固定 `sidebar-tabs`，名称与说明为中英双语词条、跟随宿主语言；开关行恒渲染，sidebar-tabs 未安装或清单停用时切换无可见效果、不报错（预期降级，不做存在性探测）。
+- 开关状态真相源 = localStorage 键 `fenix-chat-polish.toggles`（chat-polish 所有）的 `sidebar-tabs` 项，只记录非默认（关闭）项，缺省即开启，向前兼容免迁移；持久化与损坏/存储不可用降级口径与该分组既有开关一致。
+- sidebar-tabs 装配期只读门控（不写该键）：严格 `sidebar-tabs === false` 判禁用；键缺失/空串/值非 JSON 对象/无该键/值非布尔/localStorage 读取抛错——任一情形一律视为启用，与未装 chat-polish 时行为一致，不构成反向硬依赖。
+- 门控为禁用时装配期早退零加载：不注 tab 栏与 style 标签、不启动任何 MutationObserver、不写任何 localStorage 键（含 `fenix-dsh-sidebar-tabs.tab`）、零 warn/error 日志，侧栏与未安装本插件一致（官方默认布局：全局导航在上、Workspaces 区在其下方同列滚动）。
+- 运行中切换即时生效（无需刷新）：chat-polish toggleStore 在 `sidebar-tabs` 项落盘后向 `window` 同步派发 CustomEvent `fenix-sidebar-tabs:enabled`（detail `{ enabled: boolean }`；宿主缺 CustomEvent 构造器时降级普通事件对象派发），事件名常量在两插件各自定义、注释互指。
+- 启用事件（false→true）：走与冷启动同源的装配路径（锚点发现 → 注入 style 与 tab 栏 → 启动自愈观察器 → 恢复记忆 tab 或缺省「工作区」），入口复位装配瞬态（15s 宽限起始时间戳、最近命中锚点快照）；锚点失配走既有失配回退语义（零注入、按锚点名限流 warn、15s 挂载宽限）。
+- 禁用事件（true→false）：执行卸载 teardown——摘除 tab 栏与 style 标签、断开全部 MutationObserver 与定时器、清除两容器内联 display 与 footArea 钉底 margin-top、清除本插件挂载痕迹（dataset 等），侧栏恢复官方默认布局；卸载零残留（无 style 标签堆积、无 observer 泄漏、无内联样式残留）；往复切换幂等（同态重复事件忽略）。
+- 卸载 teardown 与宿主 dispose 全清路径同源，但不置永久 disposed、不移除联动事件监听；宿主卸载本插件（ctx dispose）时既有 dispose 全清执行且联动监听一并移除。
+- 运行期挂载/卸载 MUST NOT reparent 或破坏官方 React 管理子树，与 display 级切换纪律一致。
+- 联动为单窗口内生效：其他标签页改开关不经 storage 事件联动，本页刷新后自然一致。
 
 ### 注入位置与锚点签名
 
@@ -34,12 +46,12 @@ dsh web 侧栏顶部「功能 / 工作区」双 tab 分段控件（插件 fenix-
 - 侧栏收起 56px 窄轨时 tab 栏不渲染、两容器恢复官方现状可见性，窄轨行为与官方一致；展开后恢复记忆 tab。响应式视口收窄触发的窄轨同语义。
 - 「新会话」按钮与底部 Account/设置区不在 display 切换目标内，两种 tab 态常显、位置行为不变。
 
-### 失配回退、启动宽限与停用
+### 失配回退、启动宽限与清单级停用
 
 - 任一必需锚点未命中 → 零注入（不注 tab 栏、不注 style、不动任何官方元素）、零异常，侧栏保持官方原生形态。
 - 失配告警为 warn 级且含失配锚点名，按锚点名限流：同锚只 warn 一次、命中恢复即复位、不同锚各自报；启动瞬态 MUST NOT 消耗限流吞掉真失配的锚点名。
 - 侧栏列元素未挂载（应用启动中/无侧栏页面）走 15s 静默宽限期：首见缺失起表静默等待、超时仍缺才按失配告警；健康路径启动零告警噪声。
-- `enabled=false` 零动作：loader 不装载插件，client 半不出现在 `/plugins/` 组合 bundle（该 URL 404），零注入、零样式、不写 localStorage，侧栏与未安装一致。
+- 宿主插件清单级停用（`enabled=false`）零动作：loader 不装载插件，client 半不出现在 `/plugins/` 组合 bundle（该 URL 404），零注入、零样式、不写 localStorage，侧栏与未安装一致；与设置总开关禁用（门控早退）是两条独立停用路径。
 
 ### 主题与共装共存
 
@@ -55,11 +67,14 @@ dsh web 侧栏顶部「功能 / 工作区」双 tab 分段控件（插件 fenix-
 
 ## 代码锚点
 
-- 主实现：`fenix-dsh-sidebar-tabs/client.js`（锚点发现、注入、display 切换、记忆、自愈、失配回退全部逻辑；顶部 `SEL` 为升级重钉第一修缝点）。
+- 主实现：`fenix-dsh-sidebar-tabs/client.js`（锚点发现、注入、display 切换、记忆、自愈、失配回退全部逻辑；顶部 `SEL` 为升级重钉第一修缝点；`readGate()` 门控读取、`activate()`/`deactivate()` 可逆挂载/卸载状态机、`SIDEBAR_TABS_EVENT` 联动监听）。
+- 联动契约发布端与开关行：`fenix-dsh-chat-polish/client.js`（FEATURES 第 7 行、`FEATURE_IDS` 白名单接入、toggleStore 对 `sidebar-tabs` 项的联动事件派发）。
 - 注册与形态：`fenix-dsh-sidebar-tabs/package.json`（exports 三入口、engines 钉 0.2.x、platform=web）、`fenix-dsh-sidebar-tabs/cordis.patch.yml`（insert 注册）、`fenix-dsh-sidebar-tabs/index.js`（Host 半空 `apply()`）。
-- 签名字证与重钉指引：`fenix-dsh-sidebar-tabs/README.zh.md`（实锚命中记录、失配演练结果、重钉步骤）。
-- 真机验收证据：`.fenix/verify-evidence/add-sidebar-tabs-plugin/`（13 场景隔离 profile 走查快照/JSON/截图）。
+- 守卫测试：`fenix-dsh-chat-polish/tests/client.test.mjs`（第 7 行渲染与双语词条、开关只记关闭项、派发事件名与 detail 形态断言）。
+- 签名字证与重钉指引：`fenix-dsh-sidebar-tabs/README.zh.md`（实锚命中记录、失配演练结果、重钉步骤、设置总开关段）；跨插件契约文档：`fenix-dsh-chat-polish/README.zh.md`（「跨插件联动契约」小节）。
+- 真机验收证据：`.fenix/verify-evidence/add-sidebar-tabs-plugin/`（13 场景隔离 profile 走查快照/JSON/截图）、`.fenix/verify-evidence/add-sidebar-tabs-toggle/`（总开关联动全 Scenario 走查与共装回归证据）。
 
 ## 溯源
 
 - 2026-11-24 add-sidebar-tabs-plugin（spec/changes/add-sidebar-tabs-plugin/）— 新建本页：tab 栏注入位置与锚点签名、display 级分区切换与自愈、选择记忆、收起态/常显、失配回退（按锚点名限流 + 侧栏列 15s 挂载宽限）与 enabled=false 停用语义。
+- 2026-11-30 add-sidebar-tabs-toggle（spec/changes/add-sidebar-tabs-toggle/）— 修订本页：新增「设置总开关（跨插件联动）」规则组——开关行位置与语义、门控读取容错缺省启用、禁用态零加载、window CustomEvent 即时挂载/卸载与卸载零残留；废除「无业务配置项；唯一开关 = 插件清单 enabled」规则（清单级停用保留为独立停用路径）。
