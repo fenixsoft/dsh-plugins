@@ -75,9 +75,76 @@ MutationObserver 双通道维护（对齐 fenix-dsh-session-advanced-search 持�
 - 任一必需锚点未命中：不注入 tab 栏、不注入任何 `<style>`、不改动任何官方元素、零异常；`console.warn` 含失配锚点名，**按锚点名限流**（同锚只 warn 一次，命中恢复即复位，不同锚各自报）。侧栏列元素本身未挂载（应用启动中/无侧栏页面）走 **15s 静默宽限期**，超时仍缺才按失配告警——健康路径启动零告警噪声。
 - 插件配置 `enabled=false`：loader 不装载本插件（client 半不出现在 `/plugins/` 组合 bundle，实测该 URL 404），零动作——不加载、不注入、不写 localStorage，侧栏与未安装一致。
 
+## 设置总开关（0.2.0）
+
+「Fenix 插件」设置分区 →「Deepseek Harness UI调整」分组 →「侧栏功能/工作区切换」
+行（由 fenix-dsh-chat-polish 渲染，featureId `sidebar-tabs`）是本插件注入行为
+的**总开关**：开（缺省）= 按本 README 全部既有行为运行；关 = 注入整体停用，
+侧栏恢复 dsh 官方默认布局（无 tab 控件、Workspaces 区在全局导航下方）。
+
+### 门控读取与容错缺省
+
+门控真相源 = localStorage 键 `fenix-chat-polish.toggles`（JSON，fenix-dsh-chat-polish
+所有，本插件只读）的 `sidebar-tabs` 项。装配期同步读取，容错口径 **严格
+`=== false` 判禁用，其余一切值=启用**，全路径 try/catch 无异常冒泡，不构成
+对 fenix-dsh-chat-polish 的反向硬依赖（只装本插件、未装 chat-polish 时行为
+与 0.1.0 逐字一致）：
+
+| `fenix-chat-polish.toggles` 状态 | 门控结果 |
+| --- | --- |
+| 键不存在 / chat-polish 未安装 | 启用（与 0.1.0 行为逐字一致） |
+| 值损坏（非 JSON / JSON 数组 / 非对象） | 启用 |
+| JSON 对象但无 `sidebar-tabs` 键 | 启用 |
+| `sidebar-tabs` 值非布尔 | 启用 |
+| `sidebar-tabs: false` | **禁用** |
+| localStorage 读取抛错（隐私模式等） | 启用 |
+
+状态独立持久：chat-polish 卸除后残留键仍生效（这正是期望语义——状态持久独立
+于设置面板存在；清空开关状态的正规路径是在设置分区把开关开回默认态）。
+
+### 禁用态零加载清单
+
+门控为禁用时，client 半在注入任何内容前退出：
+
+- 不注入 tab 栏与 `<style>` 标签；
+- 不启动任何 MutationObserver（documentElement 子树与 root class 观察均不建）；
+- 不写任何 localStorage 键（含选择记忆键 `fenix-dsh-sidebar-tabs.tab`）；
+- 不产生 warn/error 日志；
+- DOM 无本插件痕迹（无 `fdx-sbt-*` 类、无 `data-plugin` 标记），侧栏与未装
+  本插件一致。
+
+### 即时挂载/卸载（跨插件联动事件）
+
+开关切换**不要求刷新页面**。fenix-dsh-chat-polish 的 toggleStore 在 `sidebar-tabs`
+项变更持久化落盘后向 `window` 同步派发
+`CustomEvent('fenix-sidebar-tabs:enabled', { detail: { enabled: <bool> } })`；
+本插件装配期即挂监听（早于任何 DOM 等待），事件名常量 `SIDEBAR_TABS_EVENT`
+与 chat-polish 侧同名常量互指——**跨插件契约：事件名
+`fenix-sidebar-tabs:enabled`、状态键 `fenix-chat-polish.toggles`，改任一侧必须
+同步另一侧**（chat-polish tests 有字面一致性静态断言兜底）。状态机：
+
+- `detail.enabled === true` 且未挂载 → 走与冷启动同源的 `activate()` 装配
+  （锚点发现 → 注入 style/tab 栏 → 观察器/语言跟随启动；恢复记忆 tab，无记忆
+  缺省「工作区」）；此刻锚点失配走既有失配回退（零注入、按锚点名限流 warn、
+  15s 挂载宽限——宽限与限流计数在每次激活入口复位，启动瞬态不消耗限流）；
+- `detail.enabled === false` 且已挂载 → `deactivate()`：与宿主 dispose 同源的
+  teardown（树/根观察器断开、locale/grace 定时器清理、teardownDom、styleTag
+  摘除），两容器内联 display 与 footArea 钉底 `margin-top` 全清，侧栏恢复官方
+  默认布局；卸载零残留（无 style 堆积、无 observer 泄漏、无内联样式残留）且
+  保留联动监听支持再次启用；
+- 同态重复事件幂等忽略；handler 全 try/catch，不抛未处理异常；
+- 卸载/重挂载零 reparent、不破坏官方 React 管理子树（与既有 display 级切换
+  纪律一致）；
+- 宿主停用/卸载本插件（ctx dispose）时执行既有全清并**额外摘除联动监听器**。
+
+不做跨标签页同步：其他标签页改开关不经 storage 事件联动本标签页，刷新后
+自然一致。
+
 ## 配置项
 
-无业务配置。唯一开关 = dsh 插件清单里本插件的 `enabled`（停用零动作，见上）。
+业务配置仅一项：上方「设置总开关」（0.2.0，经 fenix-dsh-chat-polish 设置分区
+渲染）。dsh 插件清单里本插件的 `enabled` 仍是更底层的宿主级开关（停用零动作，
+见「失配回退与停用」）。
 
 ## 签名字证与重钉指引
 
