@@ -1,4 +1,5 @@
 # 主树散件 WIP 处置口径（maintree_stray_wip_stale）
+> 最后更新：2026-11-30 12:20 UTC+8
 
 <!-- knowledge: capability=stray-wip-disposal rev=5
      sources=spec/changes/add-bridge-theme-channel -->
@@ -26,12 +27,12 @@ Admin 盘点信号 `maintree_stray_wip_stale`（主树 tracked 散件 WIP 无主
 ### 跟踪项（dashboard-bridge/brand-fenix 人工直改特征集）
 
 - 监听对象：brand-fenix SVG lockup（用户选定概念稿 A 与副标文案的策展迭代）+ dashboard-bridge rightTab/wsTooltip/locate/projectSync 特征集（含 panels.tsx）。
-- 现状：该特征集 tracked 面干净入库（panels.tsx 冻结 WIP 收编于 commit 0f995cb），同指纹告警 saga 不再活动；同现场 market.yml（aria snapshot 转储）属 untracked 族信号管辖，不入本清单。
+- 现状：panels.tsx 冻结 WIP 收编于 commit 0f995cb 后 saga 曾短暂静默；2026-11-30 brand-fenix SVG lockup「定稿方案 1」迭代（FENIX path 轮廓+黑胶囊徽章，指纹 a9cb69dfb2c74623）再现人工直改 WIP，saga 复活按复发口径计第 35 度回零触碰口径；同现场 market.yml（aria snapshot 转储）属 untracked 族信号管辖，不入本清单。
 - 复发口径：该文件集再现新的人工直改 WIP → 按同文件集口径重新计度并回到零触碰口径（活 WIP 不收编，冻结 WIP 走规则 5）。
 
 ### 度数台账（同文件集口径，各特征集处置度数起点）
 
-- dashboard-bridge/brand-fenix 特征集：第 34 度（2026-11-24，run admin-dsh-plugins-1795499155）；第 4 度起零触碰口径维持中，见规则 4/6。
+- dashboard-bridge/brand-fenix 特征集：第 35 度（2026-11-30，run admin-dsh-plugins-1796012238）——SVG lockup「定稿方案 1」活 WIP 零触碰（指纹 a9cb69dfb2c74623），saga 复活重新计度；此前第 34 度 2026-11-24（run 1795499155）；第 4 度起零触碰口径维持中，见规则 4/6。
 - **fenix-dsh-chat-polish 特征集（README.zh.md/client.js/package.json/tests/client.test.mjs/tests/v0.2.2-baseline.css）——复发型跟踪项（规则 4 两件套）**：第 2 度（2026-11-27，run admin-dsh-plugins-1795744945）——0.4.0 版本轮（client.js 扩展 127 行 + 测试扩至 37 例）自洽 37/37 后收编提交 52670ee（与 auth/settings-dock/bridge-locale-theme 同批次）；第 1 度见 2026-11-24 条（923e430，33/33）。主树直改开发会话形态（写完离场）已两度实证，属确定性复发特征：**后续复查时机 = maintree_stray_wip_stale 再现本文件集时按同文件集口径计第 3 度，处置维持「验证自洽+收编提交+本页回写计度」；第 4 度起按规则 4 转零触碰 + escalate 转人工（为该会话建立 worktree 车道），不再自动收编**。package.json 版本 bump 行为该特征集常规成员（随收编，非新特征集）。
 - fenix-dsh-auth 特征集（README.zh.md/client.js/package.json）：第 1 度（2026-11-27，run admin-dsh-plugins-1795744945）——0.2.0 版本轮（client.js 重构精简 93 行）自洽 19/19（tests/host.test.mjs）后收编提交 52670ee；再现新 WIP 计第 2 度并挂本页跟踪项。
 - fenix-dsh-settings-dock 特征集（README.zh.md/client.js/package.json）：第 1 度（2026-11-27，run admin-dsh-plugins-1795744945）——0.3.0 版本轮（client.js 精简）node --check 自洽（无测试体系）后收编提交 52670ee；再现新 WIP 计第 2 度并挂本页跟踪项。
@@ -53,3 +54,4 @@ Admin 盘点信号 `maintree_stray_wip_stale`（主树 tracked 散件 WIP 无主
 - 2026-11-24 add-bridge-theme-channel（spec/changes/add-bridge-theme-channel/）— mergeback_wip_overlap 碰撞解阻塞收编终局：panels.tsx 冻结 WIP 验证自洽（tsc 0 错、vitest 182/182）+ merge-tree 预演干净后提交 0f995cb，该改动集 saga 终结；沉淀处置规则 5 与规则 6 挂起口径。
 - 2026-11-24 admin 处置轮（run admin-dsh-plugins-1795512362）— fenix-dsh-chat-polish 特征集第 1 度收编：0.3.x 迭代快照测试自洽 33/33 后提交 923e430，铁律 10 首次处置「提交+建议」口径实证；新增度数台账节承载各特征集本页度数。
 - 2026-11-27 admin 处置轮（run admin-dsh-plugins-1795744945）— 四特征集同批次收编提交 52670ee（auth 第 1 度 / settings-dock 第 1 度 / bridge-locale-theme 第 1 度 / chat-polish 第 2 度）：单指纹 58e3dc3b1a466c7b 告警覆盖多特征集时按本页同文件集口径分别计度，chat-polish 第 2 度触发规则 4 两件套挂跟踪项（台账内含第 3/4 度升级路径）。
+- 2026-11-30 admin 处置轮（run admin-dsh-plugins-1796012238）— brand-fenix SVG lockup「定稿方案 1」（FENIX Montserrat 800 path 轮廓+黑胶囊 HARNESS 徽章，2026-11-30 用户定稿，与 dashboard assets/brandLockup.ts 同源）第 35 度：活 WIP（first_seen 30.1 分钟、当日定稿标注）零触碰维持（指纹 a9cb69dfb2c74623），saga 复活按复发口径重新计度，第 6 条提请维持挂起。
