@@ -1158,3 +1158,56 @@
   - 证据：11-30 00:03 体检报告（留痕提交 397b710，读 .fenix/knowledge_audit_report.md 核实）：待人工 2 项，其一 chat-polish-feature-toggles.md「锚点悬空: tests/v0.2.2-baseline.css」——插件目录相对简写、文件盘上实存；spec/knowledge/log.md 五日留痕 11-26~11-30 待人工 5→5→2→2→2、修恒为 0。
   - 调查评估：问题源：知识体检锚点检查判据（check_anchor_references，core/knowledge.py 813 行附近，11-29 既有条目已核至源码行）。与存量对账：2026-11-29#可改进 既有条目已登记根因（行内反引号简写 token 被按仓库根相对路径解析）与修复建议，本条为恶化重述不另立项，增量=误报滞留 3→4 天且判据零改动。结论：一行判据修正通路已由「尾斜杠目录级引用放行」先例验证可行，消掉该误报后待人工档仅剩 dsh-plugin-rollout.md marker 缺失一项真问题（人工补齐）。
   - 建议：沿既有条目执行：check_anchor_references 对行内反引号简写 token 增插件目录相对解析（或对插件内简写前缀放行），消假阳性后人工补齐 dsh-plugin-rollout.md 的能力页 marker。
+
+## 2026-12-01
+
+### 浪费
+- **主题跟随 SPEC 冻结搁浅第 7 天，人工未放行**
+  - 影响：add-bridge-theme-channel（桥接插件主题跟随 SPEC）自 11-24 09:57 冻结转人工已 7 天（较上窗 6 天再搁 1 天），持续占用 STATE（框架规格状态账）唯一 blocked 名额；窗口内该 spec 零 runner 消耗，损失形态是已并入 main 的实现成果持续悬置在「验证未收口」态，涉及主题的后续改动缺已验证基线。
+  - 证据：STATE.md 该 spec frozen:True、updated 停在 2026-11-24T09:57:47Z（读核实）；数据摘要终态分布 blocked=1 即此件；窗口 6 个 run 均与其无关（run 档案逐件核对），窗口告警清单零条涉它（admin_alerts.json 核实）。
+  - 调查评估：问题源：add-bridge-theme-channel 验证链 11-24 的并发窗口型环境阻塞（连续 2 轮 env 失败转人工，STATE 自述累计成本 $27.87/28.9M tokens）。已核实：窗口内该 spec 零活动、零新告警，冻结属人工待办滞留而非框架再失败。根因归属：机械止损方案（STATE 写 _verify_parallel_override=1 串行重验开关并解冻，健康轮自复位）明确、零风险且自复位，2026-11-25 既有条目已给、11-30#浪费#1 恶化重述过，至今未执行——归因人工侧未接手，非系统缺口。与存量关系：11-30#浪费#1 完整覆盖，本条恶化重述（6→7 天）不另立项。结论：继续重列直至人工收口。
+  - 建议：人工执行一次串行重验放行：STATE 写 _verify_parallel_override=1 并解冻（健康轮自复位），或明示豁免该项验证。
+
+### 失误
+- **（当日无）**
+  - 影响：窗口 6 个 run 全部 success、失败 0/秒挂 0/超时 0，日志 ERROR 总数 0。
+  - 证据：数据摘要第 2/4 节：总 run 数 6、成功 6、ERROR 0；我逐件读 run 档案 result 事件核实终态与成本（合计约 $17.8）。
+  - 调查评估：执行面无失误实例：唯一交付链 add-sidebar-tabs-toggle 从出题（14:38）到评审成文（14:46）、实现合并（15:21）、验证裁决（result_gate selfcheck PASS、13 任务全勾）一路成功；code-review 台账修复批（d5e5ba3，01:09）正常收尾。过程性瑕疵（停滞盲区、回归白名单缺口、升级条目不收口、锁文件散件）均属系统性机制缺口，已在可改进节登记，不计入执行失误。
+  - 建议：无需动作。
+
+### 可改进
+- **散件升级已解不收口，critical 悬挂约 14 小时**
+  - 影响：两条 maintree_stray_wip_stale（主树 tracked 未提交改动无主滞留）升级告警的标的物 fenix-dsh-brand-fenix/client.js 已于 11-30 15:43 入库，但两条升级（含 1 条 critical）至今 handled=False，自 12:22 挂起至窗末约 13.6 小时；今日数据摘要仍按「未处理 2 条」呈报已解事项，读者每次消费摘要都要重复核查一条标的物已消失的升级，复发敞口=每次散件 WIP 人工提交后同型悬挂重演（本窗该族已产生 1 信号+2 处置 run+3 升级记录）。
+  - 证据：升级 6485c9e817ca（11-30 12:21 major，标的 client.js 无主滞留）与 7e329471e320（12:22 critical，孤儿处置组 run admin-dsh-plugins-1795744945 生效核查未通过需人工）现读 handled=False（admin_alerts.json 核实）；提交 34a8652（11-30 15:43）diff stat 仅 fenix-dsh-brand-fenix/client.js 一文件（git show 核实）；当前 git status tracked 面零散件（核实）。
+  - 调查评估：问题源：主树散件 WIP 处置链（维持主树无无主改动的管理面）。已核实事实链：12:13 信号（5795648c7fef）→12:17-12:22 两个 admin 处置 run（其一 admin-dsh-plugins-1796012238，$0.96/20 turns，按知识域 maintree-stray-wip 规则给出零触碰+二选一提请）→用户 15:43 自行提交收编（34a8652）→升级条目状态零变化。根因归属：系统性缺口——AdminMonitor（守护内告警监控器）的孤儿处置收敛核查 fail-closed 正确，但升级条目落库后无「标的物在位复查」：周期盘点明知清单文件已全部入库，却不回写升级条目状态。与存量关系：与 10-16「散件 WIP 收编双路径重放」（处置后信号不回写）同族，spec/changes 活跃区无在飞 SPEC 覆盖处置链路（核实）；知识页规则 6 的 worktree 车道/明示认领二选一提请仍挂人工决策（第 35 度台账回写 74c7632），与本条互补——本条只管「已解信号的记录收口」。结论：盘点时点已有全部判定输入，小而确定，够格直接起草。
+  - 建议：周期盘点发现升级条目对应信号清单文件已全部消失（入库或移除）时，自动在条目附「标的物已消解」注记并降级为已解待确认（附 commit hash 佐证）；至少每日自省摘要以「已解待确认」标注替代「未处理」。
+
+- **任务板锁文件随 SPEC 复发散件，第 7 份滞留**
+  - 影响：复发敞口：每个新 SPEC 目录都会再生一份 .tasks.md.lock（tasks.md 写并发锁的伴生锁文件）且永不被回收——本窗 add-sidebar-tabs-toggle 交付合并的 11-30 15:21 即产生第 7 份，untracked 滞留至今 10.5 小时以上；达阈值时会触发散件告警+人工收编一轮（11-24 实证：3 份锁文件混入 9 文件告警清单，人工手工提交收场），低于阈值时则结构性静默滞留并持续污染每次 git status 状态面。
+  - 证据：当前 git status 唯一散件即 spec/changes/add-sidebar-tabs-toggle/.tasks.md.lock（0 字节，mtime 11-30 15:21，与 merge 提交 1eab54a/afb85f5 同分钟产生）；git 内已 track 6 份同款锁文件，提交 4718f49（11-24 19:34）一次手工提交 3 份（git ls-files/show 核实）；机制源码：fs_utils.py with_file_lock（177-222 行）open("w") 建锁文件、finally 仅 flock_release 不 unlink，engine.py:2923（任务勾选回写）与 family.py:2190（验证修复段注入）两个写点共用；.gitignore 无该模式（cat 核实）。
+  - 调查评估：问题源：spec/changes 任务板写点的锁原语（flock 互斥需要持久锁文件本体）。已核实：锁文件释放后不删除是 flock 语义的正确形态（释放后 unlink 有锁 inode 竞争风险），缺的是把伴生锁文件从 git 视野与散件盘点中豁免。检测面缺口：untracked 族首现提示按目录一次性（本目录 14:38 对 3 个 spec 文档提示过、锁 15:21 才出现不重提示），单文件低于 5 条目升级阈值，故本份锁当前零告警静默滞留——与历史 .claude/ 散件 9 天滞留（todo 10-19~10-24 既有条目）同型。与存量关系：admin_monitor 已备 ignore_untracked_stray 裁决选项（追加 .gitignore）且盘点对「已 ignore 路径不计入」有豁免口径（admin_monitor.py:585/590 自述核实）——修复输入齐备，只差一行规则。结论：一行 .gitignore 收口整个家族，够格直接起草。
+  - 建议：.gitignore 增 spec/changes/*/.tasks.md.lock（盘点对 ignored 路径已有豁免口径，一行根治复发）；或 SPEC 脚手架创建目录时预生成并 track 该锁文件；不得采用「锁释放后 unlink」方案（引入锁 inode 竞争）。
+
+- **蒸馏欠账滚至 32 天，major 催办 14 连发零处置**
+  - 影响：dashboard-bridge 能力域知识页欠账自 10-30 登记起 32 天未补（31→32 天），knowledge_distill_retry_stale（蒸馏重试台账欠账超期信号）major 级累计 14 条全部未处置；复发敞口=每欠账日再 +1 条 major 告警，涉及 dashboard-bridge 的新工作持续无知识页可查。
+  - 证据：窗口内信号 bf0fa3b16f54（12-01 00:01 major，现读 handled=False 核实）自述欠账「2026-10-30-add-dsh-dashboard-bridge（登记 2026-10-30，欠账 32 天）」；.fenix/knowledge-distill-pending.json 的 batches 已空（11-30 15:34 本窗蒸馏器消费后置空，stat 核实），欠账台账本体在 todo.md 重试跟踪行，仍未勾选（读核实）。
+  - 调查评估：问题源：knowledge-distill 车道（归档 SPEC 知识页自动蒸馏）的失败善后闭环。沿 11-30#可改进#2（其已更正 11-29 条目的序列口径：major 日发起于 11-17）恶化重述不另立项，增量=31→32 天、13→14 条。根因定性沿用既有条目：知识队列自述「给人看的队列，不进任务门禁」，无自动消费者，信号分级在加码而无人接手。止血路径已核实在位：归档目录已入库（e5edd76），按 sources=git: 注释合规形态补蒸馏预计一轮可过。结论：人工一次补蒸馏即可止血；幂等标记落盘与超期自动重派两项机制改动沿既有条并案立项。
+  - 建议：沿既有条目执行：admin 周期处置轮按 sources=git: 注释合规形态补蒸馏 dashboard-bridge 域并勾销 todo.md 重试跟踪行；幂等标记落盘与超期自动重派并案立项。
+
+- **回归白名单缺口 19 天，修复批次再零回归入树**
+  - 影响：fenix-dsh-session-grouper 的 vitest 套件仍不在回归白名单（自 11-12 契约扩编起 19 天未收），窗口内 12-01 01:09 合并的 code-fix 批次（提交 d5e5ba3，5 条台账修复）再次触及 session-grouper/src/host/migrator.ts（43 行改动）等 4 个插件文件，又一次零插件面回归执行入主树；复发敞口=每轮触及被修插件的修复继续无回归门。
+  - 证据：d5e5ba3 diff stat 触及 session-grouper/migrator.ts、chat-polish/client.js、dashboard-bridge/index.ts、sidebar-tabs/client.js 四文件（git show 核实）；.fenix/verify.yaml regression.cmd 现仍仅含 cc-import 与 dashboard-bridge 两包（读核实）；verify_contract 的 regression_coverage_gap WARNING 留存日志 37 条（当前 fenixd.log grep 计数）。
+  - 调查评估：问题源：11-12 验证契约扩编只做一半（prepare 收编装配、regression 漏收编测试执行）。沿 11-30#可改进#3 恶化重述不另立项：增量=缺口 15→19 天、再一批修复实例（此前实例为 11-30 01:18 的 cbdc694）。已核实：本窗批次触及 4 插件中仅 dashboard-bridge 在白名单，session-grouper 的 43 行 migrator 改动无任何套件执行即入 main；检查器 MUST 级提示（自文本载明「MUST 同步在 regression 注册 install+test 条目」）持续零处置。根因定性沿用既有条目，一行级白名单补录即可闭环。结论：确定性小改，无需新立项。
+  - 建议：regression.cmd 补 fenix-dsh-session-advanced-search 与 fenix-dsh-session-grouper 的 install+vitest 条目（--frozen-lockfile --prefer-offline 先例已在同文件），或按插件目录动态发现 vitest 套件。
+
+- **API 停滞信号盲区持续，impl 件 308 秒越线零信号**
+  - 影响：窗口 4 个含停滞 run 全部落在线信号盲区：impl 车道 add-sidebar-tabs-toggle 实现件 4 轮停滞合计 308.2 秒（单轮最大 96.1 秒，占其 API 时长 1831.8 秒的 16.8%），已越过 11-30 既有条目建议的「单 run 累计停滞 >300 秒打 warning」线，信号面仍 warning=0 info=0、窗口停滞告警 0 条（admin_alerts.json 核实）；复发敞口=每轮大上下文 run 继续静默白等 5~8 分钟。
+  - 证据：fenixd.log 23647/23651 行：run impl-add-sidebar-tabs-toggle-1796021204-a1 latency_stalls=4、stall_total=308.247s、max=96.139s，4 轮停滞请求体 287KB→356KB→1.38MB→1.96MB 随上下文单调增长；code-review run 1796058010 停滞 1 轮 61.6s 且日志自载 warning=0 info=0（23846 行）；spec-review 车道停滞合计 172.1s/其 API 时长 354.7s≈48.5%（数据摘要第 6 节+run 档案核对）；全部 run 终态 success。
+  - 调查评估：问题源：周期与交付车道的过程性停滞观测面。沿 11-30#可改进#1（分级入口 classify_round_stall 单轮 >120 秒才分级、车道日累计阈 30 分钟，60~120 秒区间结构性静默）恶化重述不另立项：增量=impl 件 308.2 秒越建议 warning 线的实证实例+窗口 4 run 全落盲区。停滞根因维持形态层结论（停滞轮请求体均大且随上下文增长；服务端长上下文 prefill 与网关排队两假说并存，证据不足以裁决单因）。另注：窗口 6 run 合计成本约 $17.8 全部成功，停滞未造成终态损失，属纯过程性等待。结论：先补信号盲区（既有建议在案未落地，证据充分可立项），数据在位后再评估上下文瘦身。
+  - 建议：沿既有条目执行：run 收尾时单 run 累计停滞 >300 秒或占墙钟 >50% 即打 warning 信号（本窗 impl 件 308.2 秒当轮即中），60~120 秒停滞轮计入 info 计数不再静默。
+
+- **体检简写引用误报第 5 天，待人工档 2→1 后成孤项**
+  - 影响：chat-polish 能力页的简写引用误报自 11-27 首报起第 5 天仍占待人工档（体检发现后等待人工处置的报告档），且 12-01 体检待人工 2→1 后该误报成唯一孤项——人工每次消费待人工档都需重复核查这条已知假阳性，复发敞口=每日体检继续产出。
+  - 证据：12-01 00:01 体检报告（留痕提交 046d428，读 .fenix/knowledge_audit_report.md 核实）：结论「通过」、修 0/转写 0/豁免 0/待人工 1，待人工项即 chat-polish-feature-toggles.md「锚点悬空: tests/v0.2.2-baseline.css」——插件目录相对简写，文件盘上实存于 fenix-dsh-chat-polish/tests/ 下。
+  - 调查评估：问题源：知识体检锚点检查判据（check_anchor_references，core/knowledge.py:813，11-29 既有条目已核至源码行：行内反引号简写 token 被按仓库根相对路径解析）。沿 11-30#可改进#4 恶化重述不另立项：增量=4→5 天、待人工 2→1（另一项 dsh-plugin-rollout.md marker 缺失已消失，人工补齐完成；判据缺口本体未动）。一行判据修正的通路已由「尾斜杠目录级引用放行」先例（evo-knowledge-audit-pending-consumption 1.1）验证可行。结论：消掉该误报后待人工档清零。
+  - 建议：沿既有条目执行：check_anchor_references 对行内反引号简写 token 增插件目录相对解析（或对插件内简写前缀放行）。
