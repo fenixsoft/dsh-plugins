@@ -214,6 +214,21 @@ MutationObserver 双通道维护（对齐 fenix-dsh-session-advanced-search 持�
 
 原始证据（快照/JSON/截图）存档：`.fenix/verify-evidence/add-sidebar-tabs-plugin/`。
 
+设置总开关走查（**2026-11-30 隔离 profile 实测通过**，dsh 0.2.2-rc.5 装机面，
+specs/sidebar-tabs 本 delta 全 Scenario，证据 `.fenix/verify-evidence/add-sidebar-tabs-toggle/`）：
+
+- 缺省启用与 0.1.0 一致（注入在位、缺省「工作区」、零存储写入）；第 7 行渲染于既有 6 行之后；
+- 开→关即时卸载（tab 栏与 style 消失、工作区回菜单下方、两容器内联 display 与
+  footArea 钉底 margin 全清、`fenix-dsh-sidebar-tabs.tab` 零新增写入）；关→开即时
+  重挂载（记忆 tab func/workspace 双向恢复实测）；关→开→关往复 2 轮零残留
+  （style 恒 1/0、`fdx-sbt-*` 节点归零、内联全清）；
+- 禁用态刷新零加载（DOM 零痕迹、无 style、记忆键不写入、console 零告警）；持久化跨刷新保持；
+- 门控容错真机实测：损坏 JSON / 非对象（`[]`）/ 非布尔（`"off"`）均按启用完整运行；
+- 宿主清单移除（loader 不装载）零加载零痕迹；sidebar-tabs 缺席时开关行死开关
+  降级无报错（关闭记录写盘、其余行不受影响）；
+- 共装回归（settings-dock / session-advanced-search / auth / 本插件新版 +
+  chat-polish 0.5.0）：既有 6 开关与快捷登录组在本开关往复前后互不破坏，dock 停靠在位。
+
 ## 已知限制
 
 - 官方若对 Workspaces 区做条件卸载/虚拟化，自愈重贴可能闪断一帧，属可接受视觉抖动；不阻塞官方渲染。

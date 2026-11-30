@@ -182,6 +182,12 @@ override（视同开启，console 提示一次，残留键在下次开关写入�
 - 不做跨标签页同步：其他标签页改开关不经 storage 事件联动本标签页，刷新后
   自然一致。
 
+联动真机回归（2026-11-30 隔离 profile，dsh 0.2.2-rc.5）：第 7 行渲染序与双语
+词条、开关即时生效、持久化只记关闭项、事件驱动卸载/重挂载（与
+fenix-dsh-sidebar-tabs 0.2.0 联动）、sidebar-tabs 缺席死开关降级、与既有 6 开关
+及快捷登录组互不破坏——均实测通过（证据
+`.fenix/verify-evidence/add-sidebar-tabs-toggle/`）。
+
 ### 插槽失配降级行为
 
 设置分区经官方 keyed 插槽 `settings.section` / `settings.section.icon` 注册；
