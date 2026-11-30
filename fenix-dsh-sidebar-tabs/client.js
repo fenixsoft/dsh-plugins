@@ -42,6 +42,12 @@
  *     缺失/非法值缺省 'workspace'；写入失败（存储禁用）不抛错、退化为会话内记忆；
  *   - 收起窄轨（root 带 collapsed 类）：tab 栏 display:none 不渲染、两容器恢复
  *     官方现状可见性、钉底 inline 清除；展开后恢复记忆 tab；
+ *   - 启用门控（0.2.0）：读 fenix-dsh-chat-polish 开关 store 的 sidebar-tabs 项
+ *     （缺省/解析失败/存储不可用一律视为启用，与 0.1.0 行为逐字一致）；禁用态
+ *     零注入（不注 tab 栏与 style、不启动 MutationObserver、不写任何 localStorage
+ *     键），侧栏与未装本插件一致；运行中经 window CustomEvent
+ *     'fenix-sidebar-tabs:enabled' 即时挂载/卸载（事件名常量与 chat-polish 侧
+ *     同名常量互指；卸载复用 dispose 式 teardown 恢复官方默认布局）；
  *   - 常显：新会话按钮（controls）与 Account/footArea 不在 display 切换目标内，
  *     两 tab 态天然常显、行为不变；footArea 仅作钉底参照软锚点（缺席只降级钉底，
  *     不触发失配回退）；
@@ -73,6 +79,15 @@
 			var STORAGE_KEY = 'fenix-dsh-sidebar-tabs.tab'
 			var TAB_FUNC = 'func'
 			var TAB_WORKSPACE = 'workspace'
+
+			/* —— 跨插件启用门控契约（0.2.0，design D2）：状态真相源 = fenix-dsh-chat-polish
+			 *    开关 store 的 sidebar-tabs 项（本插件只读不写）。事件名常量
+			 *    SIDEBAR_TABS_EVENT 与 fenix-dsh-chat-polish/client.js 顶部同名常量互指
+			 *    （跨插件契约：改任一侧必须同步另一侧——chat-polish tests 有字面一致性
+			 *    静态断言兜底）。 —— */
+			var SIDEBAR_TABS_EVENT = 'fenix-sidebar-tabs:enabled'
+			var CHAT_POLISH_TOGGLES_KEY = 'fenix-chat-polish.toggles'
+			var GATE_FEATURE_ID = 'sidebar-tabs'
 
 			/* —— tab 栏文案词典（zh/en 双列，键 <组件>.<语义>；zh 列与既有中文直出
 			 *    串逐字一致——README 与真机验收证据钉此形态）。按宿主语言档取列：
@@ -138,6 +153,23 @@
 				}
 			}
 
+			/* —— 启用门控读取（0.2.0，design D2）：`sidebar-tabs === false` 判禁用
+			 *    （严格布尔比较）；键缺失 / 值非 JSON 对象 / 无该键 / 值非布尔 /
+			 *    localStorage 读取抛错——任一情形一律视为启用（缺省开启，与 0.1.0
+			 *    无 chat-polish 时行为逐字一致，不构成反向硬依赖）。全路径
+			 *    try/catch，无异常冒泡。 —— */
+			function readGate() {
+				try {
+					var raw = window.localStorage.getItem(CHAT_POLISH_TOGGLES_KEY)
+					if (typeof raw !== 'string' || raw === '') return true
+					var parsed = JSON.parse(raw)
+					if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return true
+					return parsed[GATE_FEATURE_ID] !== false
+				} catch (e) {
+					return true
+				}
+			}
+
 			/* 窄轨检测：SidebarRoot 上 !wide 时附加的 <hash>_collapsed 类（键名子串匹配） */
 			function isRail(root) {
 				var classes = root.classList
@@ -150,6 +182,12 @@
 			return {
 				apply(ctx) {
 					var disposed = false
+					/* 启用门控（readGate 容错缺省开启）与挂载状态机标记（0.2.0） */
+					var enabled = readGate()
+					var mounted = false
+					/* 自愈观察器（0.2.0 起禁用态不创建：实例只由 activate() 装配） */
+					var treeObserver = null
+					var rootObserver = null
 					/* 会话内 tab 状态（storage 只是它的持久化镜像） */
 					var state = readStoredTab()
 					var styleTag = null
@@ -480,7 +518,7 @@
 					}
 
 					function ensure() {
-						if (disposed) return
+						if (disposed || !mounted) return
 						if (lastGood && maintenanceUpToDate(lastGood)) return
 						var col = document.querySelector(SEL.col)
 						if (!col) {
@@ -547,13 +585,12 @@
 
 					/* 官方重渲染（会话增删/布局切换/收起展开）后自愈：结构类变更走
 					 * documentElement 子树观察，root class 翻转（collapsed/quietBars）走
-					 * root 属性观察；一次 mutation burst 去抖为一次 ensure。 */
-					var treeObserver = new MutationObserver(scheduleEnsure)
-					var rootObserver = null
-					treeObserver.observe(document.documentElement, { childList: true, subtree: true })
+					 * root 属性观察；一次 mutation burst 去抖为一次 ensure。
+					 * （0.2.0：观察器实例的创建与 observe 移入 activate()——禁用态
+					 * 零观察器，treeObserver/rootObserver 声明上移至 var 块。） */
 
 					function scheduleEnsure() {
-						if (scheduled || disposed) return
+						if (scheduled || disposed || !mounted) return
 						scheduled = true
 						queueMicrotask(function () {
 							scheduled = false
@@ -561,27 +598,64 @@
 						})
 					}
 
-					ensure()
-					/* 语言跟随装配走运行时 inject（服务闸见 installLocaleFollow 注释）；
-					 * 回调返回的停止函数按 cordis 对象插件 apply 约定作 disposer，
-					 * 随本插件 fiber 卸载级联清理（dispose 内 localeStopped/定时器/
-					 * 退订三重兜底不变）。宿主 inject 缝缺失/调用抛错只降级语言
+					/* 语言跟随装配桥（0.1.0 的 apply 顶层 try/inject 体原样提入 activate
+					 * 调用链，语义逐字不变）：宿主 inject 缝缺失/调用抛错只降级语言
 					 * 跟随（tab 文案回落 zh），不牵连上方 tab 注入主链路（失配零
-					 * 异常契约收口；口径对齐 session-advanced-search hostFollow）。 */
-					try {
-						if (ctx !== null && ctx !== undefined && typeof ctx.inject === 'function') {
-							ctx.inject(['locale'], function (localeCtx) {
-								return installLocaleFollow(localeCtx)
-							})
+					 * 异常契约收口；口径对齐 session-advanced-search hostFollow）。
+					 * 重入（0.2.0 开关往复）先复位停止旗标与订阅/定时器句柄——重复
+					 * 注册的子 fiber disposer 随宿主 dispose 级联清理，量级=切换次数
+					 * （design D3 取舍已接受）。 */
+					function installLocaleFollowBridge() {
+						localeStopped = false
+						unsubLocale = null
+						localeTimer = null
+						try {
+							if (ctx !== null && ctx !== undefined && typeof ctx.inject === 'function') {
+								ctx.inject(['locale'], function (localeCtx) {
+									return installLocaleFollow(localeCtx)
+								})
+							}
+						} catch (e) {
+							console.warn(
+								'fenix-dsh-sidebar-tabs: 语言跟随 inject 装配失败（' + (e && e.message ? e.message : e) + '），放弃跟随宿主语言，tab 文案降级 zh',
+							)
 						}
-					} catch (e) {
-						console.warn(
-							'fenix-dsh-sidebar-tabs: 语言跟随 inject 装配失败（' + (e && e.message ? e.message : e) + '），放弃跟随宿主语言，tab 文案降级 zh',
-						)
 					}
 
-					return function dispose() {
-						disposed = true
+					/* 启用装配（0.2.0 design D3）：0.1.0 的 IIFE 顶层「观察器启动 →
+					 * ensure() → 语言跟随」装配体原样提为可重入 activate()——冷启动
+					 * 启用态与运行期启用事件共用同一路径，失配回退、15s 宽限、锚点
+					 * 限流语义逐字不变。入口复位装配瞬态：缺则禁用事件打断宽限期后再
+					 * 激活时，陈旧 missingColSince 时间戳会跳过 15s 宽限直接消耗失配
+					 * 限流（违反「启动瞬态不消耗限流」不变量，client.js 487-496 既有
+					 * 注释），teardown 后陈旧 lastGood 快照会误判维护已到位跳过重贴。
+					 * 已挂载幂等早退（同态重复启用事件无害）。 */
+					function activate() {
+						if (disposed || mounted) return
+						mounted = true
+						missingColSince = null
+						lastGood = null
+						if (graceTimer) {
+							clearTimeout(graceTimer)
+							graceTimer = null
+						}
+						/* 禁用期零观察器（禁用启动 MUST NOT 有 MutationObserver 运行）：
+						 * 实例只在启用装配时创建；去活 disconnect 后同实例可重观察 */
+						if (!treeObserver) treeObserver = new MutationObserver(scheduleEnsure)
+						treeObserver.observe(document.documentElement, { childList: true, subtree: true })
+						ensure()
+						installLocaleFollowBridge()
+					}
+
+					/* 禁用卸载（0.2.0 design D3）：与宿主 dispose 同源 teardown（树/根
+					 * 观察器断开、locale/grace 定时器清理、teardownDom、styleTag 摘除）
+					 * 但不置永久 disposed、不移除联动监听——再次启用可重新 activate()。
+					 * teardownDom 保证两容器内联 display 与 footArea 钉底 margin-top
+					 * 清空（官方默认布局零残留）；watchedRoot 复位使重挂载重新 watch
+					 * 官方根。已卸载幂等早退（同态重复禁用事件无害）。 */
+					function deactivate() {
+						if (disposed || !mounted) return
+						mounted = false
 						localeStopped = true
 						if (localeTimer) {
 							clearTimeout(localeTimer)
@@ -591,8 +665,9 @@
 							unsubLocale()
 							unsubLocale = null
 						}
-						treeObserver.disconnect()
+						if (treeObserver) treeObserver.disconnect()
 						if (rootObserver) rootObserver.disconnect()
+						watchedRoot = null
 						if (graceTimer) {
 							clearTimeout(graceTimer)
 							graceTimer = null
@@ -601,7 +676,48 @@
 						if (styleTag && styleTag.parentNode) styleTag.remove()
 						styleTag = null
 						tabbar = null
-						watchedRoot = null
+					}
+
+					/* 联动事件状态机（0.2.0 design D3/D4）：detail.enabled === true 且
+					 * 未挂载 → activate()（此刻锚点失配走既有零注入回退：静默宽限/
+					 * 按锚点名限流 warn，不抛错）；=== false 且已挂载 → deactivate()；
+					 * 同态重复事件幂等忽略；detail 形状漂移（缺 detail / enabled 非布尔）
+					 * 不动作。handler 全 try/catch：联动链路任何异常 MUST NOT 冒泡为
+					 * 未处理异常（开关切换永不产生页面报错；状态机异常卡死时刷新仍
+					 * 按持久化门控恢复）。 */
+					function handleGateEvent(event) {
+						try {
+							var detail = event && event.detail
+							if (!detail || typeof detail.enabled !== 'boolean') return
+							if (detail.enabled === true) {
+								if (!mounted) activate()
+							} else if (mounted) {
+								deactivate()
+							}
+						} catch (e) {
+							/* 联动异常不外抛 */
+						}
+					}
+
+					/* 联动监听装配期即挂（design D4：早于任何 DOM 等待，门控读取同步
+					 * 完成）。禁用启动态为轻常驻（零注入零观察器，仅此一 window
+					 * 监听器），宿主 dispose 时摘除。 */
+					window.addEventListener(SIDEBAR_TABS_EVENT, handleGateEvent)
+
+					/* 冷启动：门控启用走与运行期启用事件同源的 activate()；禁用态零
+					 * 注入（无观察器/无 style/无 tab 栏/无任何 localStorage 写入，
+					 * 侧栏与未装本插件一致），仅留联动监听等待运行期启用事件 */
+					if (enabled) activate()
+
+					return function dispose() {
+						/* 宿主卸载 = 永久全清（0.2.0：在既有全清之上额外摘除联动监听器） */
+						disposed = true
+						try {
+							window.removeEventListener(SIDEBAR_TABS_EVENT, handleGateEvent)
+						} catch (e) {
+							/* 摘除路径防御：disposed 后 handler 仍幂等早退，无泄漏风险 */
+						}
+						deactivate()
 					}
 				},
 			}

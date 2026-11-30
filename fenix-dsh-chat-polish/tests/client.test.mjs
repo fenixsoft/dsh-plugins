@@ -13,9 +13,13 @@
  *  - 设置分区：label「Fenix 插件」、注册项携 children 表声明私有嵌入槽
  *    fenix.auth.embed（fenix-dsh-auth 0.2.0 起注入该槽）、分组渲染（dsh-ui 组
  *    恒渲染；dsh-auth 组仅在 fenix-dsh-auth 的注册存在时出现并嵌入其组件——
- *    私槽与旧版 settings.section 注册两路探测）、6 个功能行（scrollbar/
- *    hero-row 两行已移除、settings-embed 0.3.0 新增、page-fill 0.4.0 新增）、
+ *    私槽与旧版 settings.section 注册两路探测）、7 个功能行（scrollbar/
+ *    hero-row 两行已移除、settings-embed 0.3.0 新增、page-fill 0.4.0 新增、
+ *    sidebar-tabs 0.5.0 新增——跨插件联动 fenix-dsh-sidebar-tabs 总开关）、
  *    开关点击写 store 即时生效；
+ *  - 跨插件联动发布端（0.5.0）：sidebar-tabs 项变更向 window 派发 CustomEvent
+ *    'fenix-sidebar-tabs:enabled'（detail.enabled，持久化落盘后派发、其余
+ *    featureId 不派发）、事件名与 localStorage 键两插件字面一致性静态断言；
  *  - 嵌入设置页面（settings-embed）：面板挂载经 MO 同步内联几何、开关关闭/
  *    面板卸载/锚点缺席还原官方模态、dispose 断开观察器；关闭态注入 EMBED_OFF
  *    反制样式表（抵消 fenix-dsh-settings-dock 的无条件停靠，恢复官方模态）。
@@ -124,6 +128,30 @@ function loadClient({ storage, initialEntries, documentOverrides } = {}) {
 			document: fakeDocument,
 			requestAnimationFrame(fn) { fn() },
 		}
+		/* window 事件面（0.5.0 跨插件联动契约的发布端测试锚）：dispatched 记录全部
+		 * 派发事件（含无 CustomEvent 构造器时的降级形对象），addEventListener/
+		 * removeEventListener/dispatchEvent 全链路可驱动 */
+		windowMock.dispatched = []
+		const windowListeners = new Map()
+		windowMock.addEventListener = function (type, fn) {
+			if (!windowListeners.has(type)) windowListeners.set(type, [])
+			windowListeners.get(type).push(fn)
+		}
+		windowMock.removeEventListener = function (type, fn) {
+			const list = windowListeners.get(type) || []
+			const idx = list.indexOf(fn)
+			if (idx >= 0) list.splice(idx, 1)
+		}
+		windowMock.dispatchEvent = function (event) {
+			windowMock.dispatched.push(event)
+			const list = windowListeners.get(event.type) || []
+			for (const fn of [...list]) fn(event)
+			return true
+		}
+		windowMock.CustomEvent = function CustomEvent(type, params) {
+			this.type = type
+			this.detail = params && params.detail
+		}
 		windowMock.window = windowMock
 		let loaded = null
 		windowMock.__ModuleLoader__ = { load(def) { loaded = def } }
@@ -175,6 +203,8 @@ function loadClient({ storage, initialEntries, documentOverrides } = {}) {
 			warns,
 			store,
 			dispose,
+			window: windowMock,
+			dispatched: windowMock.dispatched,
 		}
 	} finally {
 		console.warn = originalWarn
@@ -509,7 +539,7 @@ test('settings.section and settings.section.icon are registered with trailing or
 	)
 })
 
-test('polish section renders 6 feature rows with switches, all on by default', () => {
+test('polish section renders 7 feature rows with switches, all on by default', () => {
 	const env = loadClient()
 	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
 	const Section = section.component
@@ -522,10 +552,10 @@ test('polish section renders 6 feature rows with switches, all on by default', (
 	})
 	assert.deepEqual(
 		[...rows].sort(),
-		['composer-width', 'history-nav', 'markdown', 'page-fill', 'settings-embed', 'whitespace'].sort(),
-		'exactly 6 feature rows: scrollbar/hero-row removed, settings-embed 0.3.0, page-fill 0.4.0',
+		['composer-width', 'history-nav', 'markdown', 'page-fill', 'settings-embed', 'sidebar-tabs', 'whitespace'].sort(),
+		'exactly 7 feature rows: scrollbar/hero-row removed, settings-embed 0.3.0, page-fill 0.4.0, sidebar-tabs 0.5.0',
 	)
-	assert.equal(switches.length, 6, 'one switch control per row')
+	assert.equal(switches.length, 7, 'one switch control per row')
 	for (const sw of switches) {
 		assert.equal(sw.props.checked, true, `switch for ${sw.props.label} defaults to on`)
 		assert.equal(typeof sw.props.onChange, 'function')
@@ -586,7 +616,7 @@ test('polish section groups: dsh-ui always; dsh-auth only with fenix-auth instal
 	const uiCardRows = groupEls['dsh-ui'].children.flat(Infinity).filter(
 		(el) => el && el.props && el.props['data-fdx-polish-feature'],
 	)
-	assert.equal(uiCardRows.length, 6, 'all 6 feature rows live inside the dsh-ui card')
+	assert.equal(uiCardRows.length, 7, 'all 7 feature rows live inside the dsh-ui card')
 	assert.ok(
 		String(uiCardRows[0].props.style.borderBottom).includes('solid'),
 		'first row keeps its separator inside the card',
@@ -708,7 +738,7 @@ test('clicking a switch writes the store and the next render reflects the new st
 	walk(secondTree, (el) => {
 		if (el.type && el.type.name === 'Switch' && el.props.label !== '用户消息 Markdown 渲染') others.push(el.props.checked)
 	})
-	assert.deepEqual(others, [true, true, true, true, true], 'other 5 switches stay on')
+	assert.deepEqual(others, [true, true, true, true, true, true], 'other 6 switches stay on (incl. sidebar-tabs)')
 	/* 持久化只记录关闭项 */
 	assert.deepEqual(JSON.parse(env.store.dump()[STORAGE_KEY]), { markdown: false })
 	/* 再开回：键清除（全开后 removeItem 由 store 内部处理） */
@@ -763,8 +793,107 @@ test('fallback switch is used when host Switch export drifts away', () => {
 	walk(tree, (el) => {
 		if (el.type && el.type.name === 'FallbackSwitch') toggles.push(el)
 	})
-	assert.equal(toggles.length, 6, 'fallback switch renders for all 6 rows when host Switch is gone')
+	assert.equal(toggles.length, 7, 'fallback switch renders for all 7 rows when host Switch is gone')
 	assert.equal(toggles[0].props.checked, true, 'fallback switch reflects default-on state')
+})
+
+/* ── sidebar-tabs 开关行（0.5.0：跨插件联动发布端）── */
+
+test('sidebar-tabs row renders 7th with bilingual copy and the standard switch control', () => {
+	const env = loadClient()
+	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+	const tree = section.component()
+	/* 行序 = 渲染序：sidebar-tabs 在既有 6 行之后（第 7 位），既有行顺序不变 */
+	const rows = []
+	walk(tree, (el) => {
+		if (el.props && el.props['data-fdx-polish-feature']) rows.push(el)
+	})
+	assert.equal(rows.length, 7, 'seven feature rows render')
+	assert.deepEqual(
+		rows.map((el) => el.props['data-fdx-polish-feature']),
+		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'sidebar-tabs'],
+		'sidebar-tabs renders last, after the existing 6 rows in their established order',
+	)
+	/* 行结构（fake createElement 形态）：[文本列 [标题, 说明], 开关容器] */
+	const row = rows[rows.length - 1]
+	const textCol = row.children[0]
+	const title = textCol.children[0]
+	const desc = textCol.children[1]
+	assert.deepEqual(title.children, ['侧栏功能/工作区切换'], 'zh label entry renders')
+	assert.ok(String(desc.children[0]).includes('功能 / 工作区'), 'zh desc mentions the segmented tabs')
+	assert.ok(String(desc.children[0]).includes('官方默认布局'), 'zh desc mentions the fallback layout')
+	const switchHolder = row.children[1]
+	assert.equal(switchHolder.props['data-fdx-polish-switch'], 'sidebar-tabs', 'switch holder tagged for verification anchoring')
+	const sw = (switchHolder.children || []).find((c) => c && c.type && c.type.name === 'Switch')
+	assert.ok(sw && sw.props.checked === true, 'standard switch control (same as existing rows) defaults to on')
+})
+
+test('sidebar-tabs bilingual uiText entries exist (zh baseline + en column)', () => {
+	assert.ok(clientCode.includes("'features.sidebar-tabs.label'"), 'label key present in the dict')
+	assert.ok(clientCode.includes("'features.sidebar-tabs.desc'"), 'desc key present in the dict')
+	assert.ok(
+		clientCode.includes("['侧栏功能/工作区切换', 'Sidebar Function/Workspace tabs']"),
+		'bilingual label pair present (zh baseline pinned)',
+	)
+	assert.ok(clientCode.includes('恢复官方默认布局（工作区在菜单下方）'), 'zh desc pinned')
+	assert.ok(clientCode.includes('official default layout (Workspaces below the global nav)'), 'en desc pinned')
+})
+
+test('sidebar-tabs toggle dispatches the cross-plugin event after persistence, off-only recording', () => {
+	const env = loadClient()
+	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+	let holder = null
+	walk(section.component(), (el) => {
+		if (el.props && el.props['data-fdx-polish-switch'] === 'sidebar-tabs') holder = el
+	})
+	assert.ok(holder, 'sidebar-tabs switch holder rendered')
+	const sw = (holder.children || []).find((c) => c && c.type && c.type.name === 'Switch')
+	assert.ok(sw && typeof sw.props.onChange === 'function', 'switch control present')
+	/* 派发在持久化落盘之后（design D2）：联动监听器触发时读存储应已见写入值 */
+	let persistedAtDispatch
+	env.window.addEventListener('fenix-sidebar-tabs:enabled', function () {
+		persistedAtDispatch = env.store.dump()[STORAGE_KEY]
+	})
+	assert.equal(env.dispatched.length, 0, 'no event before any toggle')
+	sw.props.onChange(false)
+	assert.deepEqual(JSON.parse(persistedAtDispatch), { 'sidebar-tabs': false }, 'event fires after persist() landed the off value')
+	assert.equal(env.dispatched.length, 1, 'exactly one event per state change')
+	assert.equal(env.dispatched[0].type, 'fenix-sidebar-tabs:enabled', 'event name matches the cross-plugin contract')
+	assert.deepEqual(env.dispatched[0].detail, { enabled: false }, 'detail.enabled=false on disable')
+	/* 再开回：override 删除（默认开态不落盘），事件再次派发且 detail.enabled=true */
+	sw.props.onChange(true)
+	assert.equal(env.store.dump()[STORAGE_KEY], undefined, 'default-on state is not persisted')
+	assert.equal(env.dispatched.length, 2, 're-enable dispatches again')
+	assert.deepEqual(env.dispatched[1].detail, { enabled: true }, 'detail.enabled=true on re-enable')
+})
+
+test('other feature toggles never dispatch the cross-plugin event', () => {
+	const env = loadClient()
+	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+	for (const id of ['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed']) {
+		let holder = null
+		walk(section.component(), (el) => {
+			if (el.props && el.props['data-fdx-polish-switch'] === id) holder = el
+		})
+		assert.ok(holder, `${id} switch holder rendered`)
+		const sw = (holder.children || []).find((c) => c && c.type && c.type.name === 'Switch')
+		sw.props.onChange(false)
+	}
+	assert.equal(env.dispatched.length, 0, 'none of the 6 existing feature ids dispatches the cross-plugin event')
+})
+
+/* ── 跨插件契约字面一致性（0.5.0 design D2：两插件各自定义常量、注释互指，
+ *    静态断言两侧字面量一致防漂移）── */
+
+test('cross-plugin contract literals match fenix-dsh-sidebar-tabs (event name + storage key)', () => {
+	const sidebarCode = readFileSync(
+		fileURLToPath(new URL('../../fenix-dsh-sidebar-tabs/client.js', import.meta.url)),
+		'utf8',
+	)
+	for (const literal of ['fenix-sidebar-tabs:enabled', 'fenix-chat-polish.toggles', 'SIDEBAR_TABS_EVENT', "'sidebar-tabs'"]) {
+		assert.ok(clientCode.includes(literal), `chat-polish declares ${literal}`)
+		assert.ok(sidebarCode.includes(literal), `sidebar-tabs declares ${literal}`)
+	}
 })
 
 /* ── composer 宽度锚定修复（2026-11-24 发送态失配回归）── */
