@@ -1247,6 +1247,7 @@
   - 建议：周期盘点发现升级条目对应信号清单文件已全部入库或移除时，自动附「标的物已消解」注记并降级为已解待确认（附 commit hash 佐证）；至少每日自省摘要以「已解待确认」标注替代「未处理」。
 
 - **回归白名单缺口 20 天，修复批次再零回归入树**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：fenix-dsh-session-grouper 与 fenix-dsh-session-advanced-search 两插件的 vitest 套件仍不在回归白名单（自 11-12 契约扩编起 20 天未收），本窗 12-02 01:18 合并的 code-fix 批次（提交 a3b8b79，6 条台账修复）再触及 session-grouper/src/host/migrator.ts 76 行改动——又一次零插件面回归执行入主树；复发敞口=每轮触及被修插件的修复继续无回归门。
   - 证据：a3b8b79 diff stat 触及 brand-fenix/client.js、chat-polish/client.js、dashboard-bridge/src/client/index.ts（白名单内）、session-grouper/src/host/migrator.ts（白名单外 76 行）四文件（git show 核实）；.fenix/verify.yaml regression.cmd（57~65 行）现仍仅含 cc-import 与 dashboard-bridge 两包（读核实）；verify_contract（验证契约检查器）的 regression_coverage_gap（回归覆盖缺口）WARNING 本窗又两发（fenixd.log 12-01T17:09:44Z 与 18:01:07Z，即本地 12-02 01:09/02:01），留存日志 51 条（fenixd.log 39 + fenixd.log.1 12）。
   - 调查评估：问题源：2026-11-12 验证契约扩编只做一半（prepare 收编装配、regression 漏收编测试执行）。沿 12-01#可改进#4 恶化重述不另立项：增量=缺口 19→20 天、留存 WARNING 37→51 条、再一批修复实例（session-grouper migrator.ts 76 行零套件执行入 main；此前实例为 12-01 01:09 的 d5e5ba3 与 11-30 01:18 的 cbdc694）。已核实该插件 tests/ 目录 10 个测试文件在盘（ls 核实）、检查器 MUST 级提示（自文本载明「MUST 同步在 regression 注册 install+test 条目」）持续零处置。根因定性沿用既有条目，一行级白名单补录即可闭环。结论：确定性小改，无需新立项。
@@ -1260,18 +1261,21 @@
   - 建议：run 收尾时单 run 累计停滞 >300 秒或占墙钟 >50% 即打 warning 信号进 admin 信号面（本窗 code-review 件 356.3 秒/68.6% 当轮即中）；60~120 秒停滞轮计入 info 计数不再静默。
 
 - **蒸馏欠账滚至 33 天，major 催办零处置延续**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：dashboard-bridge 能力域知识页欠账自 10-30 登记起 33 天未补（32→33 天），窗口内新 major 催办 1 条、现存该型台账 10 条全 major 全部未处置；复发敞口=每欠账日再 +1 条 major 告警，涉及 dashboard-bridge 的新工作持续无知识页可查。
   - 证据：信号 fbf971a9112d（knowledge_distill_retry_stale，蒸馏重试台账欠账超期扫描信号，本地 12-02 00:02 major，现读 handled=False）description 自述「2026-10-30-add-dsh-dashboard-bridge（登记 2026-10-30，欠账 33 天）」；.fenix/todo.md 重试跟踪行仍未勾选（读核实）；admin_alerts.json 现存该型 10 条全部 major 且 handled=False。
   - 调查评估：问题源：knowledge-distill 车道（归档 SPEC 知识页自动蒸馏）对 10-30 归档件 add-dsh-dashboard-bridge 的重试欠账。沿 12-01#可改进#3 恶化重述不另立项：增量=欠账 32→33 天、现存 major 台账 10 条零处置（数据摘要第 3 节处置记录 0 条）。根因定性沿用既有条目链（11-16 起多窗核实）：知识队列自述「给人看的队列，不进任务门禁」，无自动消费者，信号分级在加码而无人接手；止血路径已核实在位（归档目录已入库 e5edd76，按 sources=git: 页首注释——知识页以 git 路径标注蒸馏来源的合规形态——补蒸馏预计一轮过）。结论：人工一次补蒸馏即断链，机制改动沿既有条并案。
   - 建议：admin 周期处置轮按 sources=git: 注释合规形态补蒸馏 dashboard-bridge 域并勾销 todo.md 重试跟踪行；幂等标记落盘与超期自动重派两项机制改动沿既有条并案立项。
 
 - **体检简写引用误报第 6 天，待人工孤项维持**
+  - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：chat-polish 能力页的简写引用误报自 11-27 首报起第 6 天仍占待人工档（体检发现后等待人工处置的报告档）唯一孤项，人工每次消费待人工档都需重复核查这条已知假阳性；复发敞口=每日体检继续产出同一条误报。
   - 证据：12-02 00:02 体检报告（读 .fenix/knowledge_audit_report.md 核实）：结论「通过」、修 0/转写 0/待人工 1，待人工项即 chat-polish-feature-toggles.md「锚点悬空: tests/v0.2.2-baseline.css」——插件目录相对简写，文件盘上实存于 fenix-dsh-chat-polish/tests/ 下；体检留痕提交 428924c（12-02 00:02）。
   - 调查评估：问题源：知识体检锚点检查判据（check_anchor_references，core/knowledge.py:813，11-29 既有条目已核至源码行：行内反引号简写 token 被按仓库根相对路径解析）。沿 12-01#可改进#6 恶化重述不另立项：增量=5→6 天、待人工维持 1（孤项即该误报，另一项 dsh-plugin-rollout.md marker 缺失已于早前人工补齐）、判据零改动。一行判据修正通路已由「尾斜杠目录级引用放行」先例验证可行。结论：消掉该误报后待人工档清零。
   - 建议：沿既有条目执行：check_anchor_references 对行内反引号简写 token 增插件目录相对解析（或对插件内简写前缀放行）。
 
 - **任务板锁文件第 7 份滞留 35 小时静默**
+  - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：复发敞口：每个新 SPEC 目录都会再生一份 .tasks.md.lock（tasks.md 写并发锁的伴生锁文件）且永不被回收——第 7 份（add-sidebar-tabs-toggle）自 11-30 15:21 产生已滞留约 35 小时，低于告警阈值故零告警静默滞留，持续污染每次 git status 状态面。
   - 证据：会话起始 gitStatus 快照唯一 untracked 散件即 spec/changes/add-sidebar-tabs-toggle/.tasks.md.lock；机制源码 fs_utils.py with_file_lock（177-222 行）建锁不 unlink、.gitignore 无该模式（12-01#可改进#2 已核至源码行，本窗快照复核仍在）。
   - 调查评估：问题源：spec/changes 任务板写点的锁原语（flock 互斥需要持久锁文件本体，释放后 unlink 有锁 inode 竞争风险，属正确形态）。沿 12-01#可改进#2 恶化重述不另立项：增量=滞留 10.5 小时→35 小时，机制面零变化——admin_monitor 已备 ignore_untracked_stray（追加 .gitignore 的 untracked 族裁决选项）且盘点对 ignored 路径有豁免口径，修复输入齐备只差一行规则。结论：一行 .gitignore 收口整个家族。
