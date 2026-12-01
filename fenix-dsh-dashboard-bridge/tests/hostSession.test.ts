@@ -191,6 +191,8 @@ describe('installDashboardSessionRequests：装配契约', () => {
   it('apply 装配源码钉：注册 installDashboardSessionRequests(ctx, prefix) + cleanup stop', () => {
     const src = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8')
     expect(src).toContain('installDashboardSessionRequests(ctx, prefix)')
-    expect(src).toContain('stopHostSessionRequests()')
+    // cleanup stop 已改为收口链逐段隔离形态（2026-12-02 review d1cf3bd6d5f9，
+    // guarded 段任一前置抛错不再中断后续收口），钉 guarded 段保钉意图。
+    expect(src).toContain("guarded('stopHostSessionRequests', stopHostSessionRequests)")
   })
 })

@@ -138,7 +138,8 @@ const OFFICIAL_PANEL_REORDER: readonly { readonly id: string; readonly order: nu
  * apply 都会在下一次条目变更后被捕获。id 漂移（升级改 id）时对应项静默缺席
  * （降级为官方排位），已到位项不受影响。
  *
- * @returns 退订函数（含未到位项的等待订阅；插件卸载统一收口）。
+ * @returns 收口函数（逐条 dispose 遮蔽注册 + 退订含未到位项的等待订阅；插件
+ *   卸载统一收口）。
  */
 export function reorderOfficialPanels(ctx: Context): () => void {
   // 形状漂移/测试桩自守：facade 缺 entriesOfSlot/subscribe（dsh 升级改名或桩
@@ -147,6 +148,12 @@ export function reorderOfficialPanels(ctx: Context): () => void {
     return () => {}
   }
   const done = new Set<string>()
+  // 遮蔽注册 disposer 逐条保存（2026-12-02 review 285fcb053b61）：与
+  // installOpsAlertBadge/installMenuLocaleRefresher 的 shadowDispose 纪律对齐
+  // ——卸载时只退订不清遮蔽注册，残留条目携带陈旧 order/组件引用，且重激活
+  // 以同 id 同 priority(-10) 再注册必撞 slots 冲突（e8a287ba1bee 契约），重排
+  // 沦为一次性 warn。
+  const disposers = new Map<string, () => void>()
   // unsubscribe 声明提前并给安全初值：attempt 末尾「全部到位即退订」引用本
   // 变量，而部分事件总线对已有状态做同步首播（subscribe 注册后即刻回调
   // attempt）——彼时若两个官方条目都已登场，const 后置声明会踩 TDZ 抛
@@ -164,15 +171,21 @@ export function reorderOfficialPanels(ctx: Context): () => void {
       const found = entries.find((entry) => entry.options.id === target.id)
       if (found === undefined) continue
       try {
-        ctx.slots.register(
-          {
-            name: 'sidebar.panellist',
-            id: target.id,
-            order: target.order,
-            priority: -10,
-            label: found.options.label,
-          },
-          found.component,
+        // set 置于 try 内：register 抛错（同 id 同 priority 恒定冲突等）时不落
+        // map——失败条目无 disposer，收口时自然跳过（installMenuLocaleRefresher
+        // 同款写法）。
+        disposers.set(
+          target.id,
+          ctx.slots.register(
+            {
+              name: 'sidebar.panellist',
+              id: target.id,
+              order: target.order,
+              priority: -10,
+              label: found.options.label,
+            },
+            found.component,
+          ),
         )
         done.add(target.id)
       } catch (error) {
@@ -189,7 +202,13 @@ export function reorderOfficialPanels(ctx: Context): () => void {
   }
   unsubscribe = ctx.slots.subscribe('sidebar.panellist', attempt)
   attempt() // 官方先于本插件注册时首轮即中
-  return unsubscribe
+  // 收口先逐条 dispose 遮蔽注册再退订订阅（285fcb053b61）：官方基注册（原
+  // order/priority）自然回胜，卸载不留陈旧遮蔽条目，重激活不再自撞 -10 位。
+  return () => {
+    for (const dispose of disposers.values()) dispose()
+    disposers.clear()
+    unsubscribe()
+  }
 }
 
 /**
@@ -344,7 +363,18 @@ function bootToNewSession(ctx: Context): () => void {
   let tries = 0
   const timer = setInterval(() => {
     tries += 1
-    const ui = ctx.uiWorkspace
+    // 失效上下文自守（2026-12-02 review d1cf3bd6d5f9）：ctx 是 cordis 代理，
+    // 插件卸载后属性读取恒抛 'in inactive context'——读取原本不在任何 try 内，
+    // 每 250ms 抛一次未捕获异常，且 40 次上限计数够不着（tries 自增后即抛，
+    // clearInterval 永远执行不到）。catch 即 clearInterval 止损：失效上下文是
+    // 恒定错误，重试无意义。
+    let ui: Context['uiWorkspace']
+    try {
+      ui = ctx.uiWorkspace
+    } catch {
+      clearInterval(timer)
+      return
+    }
     if (ui === undefined) {
       clearInterval(timer)
       return
@@ -1079,19 +1109,35 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
     // 收口序防线：先停轮询与面板注销（sync/disposeAll 持有唯一活动 interval 与
     // slots 注册表）。若放在后面，任一前置 stop 在失效上下文里抛错会中断本
     // disposer，interval 逃逸成 zombie（每 60s 重抛 inactive context 刷屏）。
-    stopSync()
-    sink.disposeAll()
-    stopLocateIcon()
-    stopLocateMenu()
-    stopRightTab()
-    stopWorkspaceNav()
-    stopHostSessionRequests()
-    stopDeepLink()
-    stopBootSwitch()
-    stopReorder()
-    stopAlertBadge()
-    stopThemeFollowRef.current() // 面板注销后再退订 theme/change + 清缓存（收口序，防悬空广播）
-    stopLocaleFollowRef.current() // 同收口序：退订 locale/change + 清缓存（i18n 宿主跟随轮）
-    stopMenuLocale() // 收菜单遮蔽注册 + 退订（label thunk 实时求值兜底保留）
+    // 逐段隔离（2026-12-02 review d1cf3bd6d5f9）：失效上下文中 ctx 代理调用恒抛
+    // 'in inactive context'（projectSync 自愈闸同款匹配），直调链任一段抛错即
+    // 中断其后全部收口——boot 轮询 250ms interval、window message/hashchange
+    // 监听与 deepLink 包装尽数残留。每段 try/catch warn 留痕后继续下一段（收口
+    // 自守写法同 installMenuLocaleRefresher），调用顺序不变。
+    const guarded = (name: string, stop: () => void): void => {
+      try {
+        stop()
+      } catch (error) {
+        console.warn(
+          `[fenix-dsh-dashboard-bridge] 收口段 ${name} 抛错已跳过：${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+      }
+    }
+    guarded('stopSync', stopSync)
+    guarded('sink.disposeAll', () => sink.disposeAll())
+    guarded('stopLocateIcon', stopLocateIcon)
+    guarded('stopLocateMenu', stopLocateMenu)
+    guarded('stopRightTab', stopRightTab)
+    guarded('stopWorkspaceNav', stopWorkspaceNav)
+    guarded('stopHostSessionRequests', stopHostSessionRequests)
+    guarded('stopDeepLink', stopDeepLink)
+    guarded('stopBootSwitch', stopBootSwitch)
+    guarded('stopReorder', stopReorder)
+    guarded('stopAlertBadge', stopAlertBadge)
+    guarded('stopThemeFollow', () => stopThemeFollowRef.current()) // 面板注销后再退订 theme/change + 清缓存（收口序，防悬空广播）
+    guarded('stopLocaleFollow', () => stopLocaleFollowRef.current()) // 同收口序：退订 locale/change + 清缓存（i18n 宿主跟随轮）
+    guarded('stopMenuLocale', stopMenuLocale) // 收菜单遮蔽注册 + 退订（label thunk 实时求值兜底保留）
   }
 }

@@ -8,18 +8,20 @@
  *   1. sidebar.brand.mark（size 24）——左上角图标：官方鲸鱼剪影 → Fenix 环结
  *      （取自 dashboard 顶栏 logo-64.png，data URI 内联，明暗主题同素材）。
  *   2. sidebar.brand.name（24px 高容器）——自绘 SVG lockup（2026-11-07 概念稿
- *      A 紧凑版起家；2026-11-30 用户定稿方案 1，对齐 dashboard 顶栏同款）：
- *      主行 FENIX = Montserrat 800 字形轮廓 path（12.5px、字距 1px）+ 黑胶囊
- *      徽章（贴顶 h=10.5 rx=3.5，HARNESS 白字 Montserrat 600 轮廓 8px、胶囊内
- *      水平居中）；副标「THE AI-NATIVE SDLC」Montserrat 500/9px/字距 2.2px
- *      基线 y=23（textLength 锁主行总宽 106.95 = FENIX 43.95 + 间距 7 + 徽章 56，
- *      lengthAdjust=spacing 与旧稿同做法）。文字均转 path（与 dsh 官方 wordmark
- *      同做法）：不依赖 @font-face 加载时序，Web/桌面像素级一致。配色走官方
+ *      A 紧凑版起家；2026-12-01 定稿 110×24 全 path 版，用户确认稿
+ *      native24-preview2，设计参数以实现区常量与定稿说明为准）：主行 FENIX =
+ *      Montserrat 800 字形轮廓 path（13px、基线 y=10、宽 45.55）+ 黑胶囊徽章
+ *      （x=53 贴顶 56×12 rx=4，HARNESS 白字 Montserrat 600 轮廓 8.5px、基线
+ *      y=9、胶囊内水平居中）；副标「THE AI-NATIVE SDLC」Montserrat 500/7.5px
+ *      /字距 1.7px 基线 y=21（行距收紧，自然宽 108.47≈主行 109，零
+ *      textLength 拉伸）。文字均转 path（fontTools 描线自
+ *      montserrat-800/600/500，逐字形整数网格取整，与 dsh 官方 wordmark 同
+ *      做法）：不依赖 @font-face 加载时序，Web/桌面像素级一致。配色走官方
  *      语义：FENIX/胶囊 = --dsw-alias-label-primary，HARNESS =
- *      --dsw-alias-label-primary-inverted（官方主题运行时两档 #ffffff/#353638）。
- *      画布 124×24 贴合宿主 24px 高 .brand 容器 overflow:hidden（2026-11-16
- *      收窄 38→24；本次胶囊贴顶 y=0，墨迹跨度 0..23，居中于裁剪窗内），
- *      SVG 定宽 124px + overflow visible。
+ *      --dsw-alias-label-primary-inverted，副标 = --dsw-alias-label-tertiary。
+ *      画布 110×24 原生尺寸与宿主 24px 高 .brand 容器 1:1（嵌入维持 24px
+ *      槽位契约，不放大、不注入宿主覆盖 CSS），SVG 定宽 110px + overflow
+ *      visible。
  *   3. conversation.hero.brand.mark（size 34）——新建会话界面的空会话品牌标：
  *      官方动画鱼 fallback → 同款 Fenix 环结。不透传宿主 className（fish 类在
  *      hover 时对 mark 施加游动动画，不适用位图）。
