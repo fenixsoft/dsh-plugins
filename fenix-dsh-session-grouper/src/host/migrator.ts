@@ -71,12 +71,13 @@ export interface MigrationLedgerEntry {
 
 /**
  * 迁移内回滚（rollbackPartialMigration）的处置口径：status 为处置结论（语义见
- * 该方法注释）；trashDir = 还原前挪入 trash 的原位残迹经判定含迁移后追加写入
- * （或无法判定/清退失败）而保守保留的残目录路径，随口径上交外层失败日志供人工
- * 核对（已清退则缺省）。
+ * 该方法注释）；trashDir = 保守保留待人工核对/复位的残目录路径，随口径上交外层
+ * 失败日志供人工核对——还原完成各 status 下为还原前挪入 trash 的原位残迹（含
+ * 迁移后追加写入或清退失败）；restore-interrupted 下为还原中断滞留 trash 的原
+ * 目录，待人工复位（已清退/不适用则缺省）。
  */
 type RollbackDisposition = {
-  readonly status: 'rolled-back' | 'no-backup' | 'restore-refused' | 'restore-done-cleanup-failed'
+  readonly status: 'rolled-back' | 'no-backup' | 'restore-refused' | 'restore-interrupted' | 'restore-done-cleanup-failed'
   readonly trashDir?: string
 }
 
@@ -251,6 +252,14 @@ export class Migrator {
     // 外层失败日志的处置口径（默认「备份前早期失败」）：仅当内层 catch 实际
     // 执行过回滚且备份还原成功才允许宣称「已回滚」，不得虚报。
     let rollbackResult: RollbackDisposition = { status: 'no-backup' }
+    // 数据步（备份/重写/删除，步骤 4 起）执行标记：尚未执行任何数据步的失败
+    // （含同位 attach-only 短路路径——该路径不经步骤 4 前的孤儿备份拒绝门）不得
+    // 触发回滚，否则磁盘上既往失败轮保留的孤儿备份可经回滚以陈旧内容覆盖当前
+    // 完好会话数据；此时按「早期失败、未改动数据」上报（rollbackResult 保持初值）。
+    let dataStepsStarted = false
+    // 本轮已晋升正式备份标记：供 rollbackPartialMigration 区分「本轮新备份（台账
+    // 行尚未落，还原安全）」与「非本轮产物（须台账在册方可还原，孤儿备份拒绝）」。
+    let backupPromotedThisRound = false
     // 释放写锁前打点（步骤 7 或内层 catch 释放前写入）：回滚原位 trash 残迹的
     // 清退判定阈值——该时刻前 flock 持有中不存在任何应用侧写入，此后原位写入
     // 均属释放窗口内活动进程的迁移后增量（详见 rollbackPartialMigration）。
@@ -308,6 +317,8 @@ export class Migrator {
           this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} 迁移被拒绝（备份现场待人工核查）：${detail}`)
           return { status: 'failed', sessionId, detail }
         }
+        // 自此进入数据步：其后失败按数据级失败回滚（见 dataStepsStarted 声明处）。
+        dataStepsStarted = true
         const srcLog = await this.requireCurrentLog(sessionId)
         const backupStaging = `${backupDir}.staging-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
         try {
@@ -323,6 +334,7 @@ export class Migrator {
           writeFileSync(backupManifestPath(backupStaging), JSON.stringify(collectManifest(backupStaging)), 'utf8')
           renameSync(backupManifestPath(backupStaging), backupManifestPath(backupDir))
           renameSync(backupStaging, backupDir)
+          backupPromotedThisRound = true
         } catch (error) {
           // 兜底清退全部四类可能残迹（force 对缺席路径是 no-op），绝不留下
           // 「正式备份目录存在但清单缺失」的滞留形态误导 rollbackPartialMigration
@@ -363,7 +375,13 @@ export class Migrator {
           releaseAtMs = Date.now()
           await this.closeHandle(handle, sessionId)
         }
-        rollbackResult = this.rollbackPartialMigration(sessionId, fromCwd, toCwd, releaseAtMs ?? Date.now())
+        // 未执行任何数据步（含 attach-only 短路路径）的失败不回滚：rollbackResult
+        // 保持初值 'no-backup'，外层按「早期失败、未改动数据」如实上报。否则既往
+        // 失败轮滞留的孤儿备份（本路径不经 discardBackup 拒绝门）会经回滚覆盖当前
+        // 完好会话数据。
+        if (dataStepsStarted) {
+          rollbackResult = this.rollbackPartialMigration(sessionId, fromCwd, toCwd, releaseAtMs ?? Date.now(), backupPromotedThisRound)
+        }
         throw error
       }
     } catch (error) {
@@ -372,12 +390,14 @@ export class Migrator {
       const detail = errorMessage(error)
       // 显式断言加宽后再比较：TS 跨嵌套 catch 再抛路径的 CFA 跟不到内层 catch
       // 的赋值，会把 rollbackResult 收窄成初值字面量并误判比较无交集（TS2367）；
-      // 运行时值域即此三者并集（内层 catch 实际写入），断言还原真实类型。
+      // 运行时值域即此四者并集（内层 catch 实际写入），断言还原真实类型。
       const result = rollbackResult as RollbackDisposition
       if (result.status === 'rolled-back') {
         this.log.error(`fenix-dsh-session-grouper: 会话 ${sessionId} 迁移失败已回滚${result.trashDir === undefined ? '' : `（原位残迹含迁移后追加的写入，保留于 ${result.trashDir} 待人工核对）`}：${detail}`)
       } else if (result.status === 'restore-refused') {
-        this.log.error(`fenix-dsh-session-grouper: 会话 ${sessionId} 迁移失败（备份不可信，未执行还原，现场保留，详见回滚告警）：${detail}`)
+        this.log.error(`fenix-dsh-session-grouper: 会话 ${sessionId} 迁移失败（备份不可信或还原前拒绝还原，现场保留，详见回滚告警）：${detail}`)
+      } else if (result.status === 'restore-interrupted') {
+        this.log.error(`fenix-dsh-session-grouper: 会话 ${sessionId} 迁移失败（还原中断：备份完整性核验已通过、原目录已挪入 trash 待人工复位${result.trashDir === undefined ? '' : `，残目录 ${result.trashDir}`}，备份滞留位置详见回滚告警）：${detail}`)
       } else if (result.status === 'restore-done-cleanup-failed') {
         this.log.error(`fenix-dsh-session-grouper: 会话 ${sessionId} 迁移失败（原目录已还原，仅目标残迹处置失败，残迹仍在目标位可人工找回，详见回滚告警）：${detail}`)
       } else {
@@ -662,19 +682,33 @@ export class Migrator {
   /**
    * 数据级失败回滚：以备份为准恢复原目录、清理半迁移目标目录。
    * 备份不存在（失败发生在备份前）时数据未动，仅告警。
+   * backupPromotedThisRound = 备份是否由本轮晋升：非本轮晋升的备份还须台账在册
+   * （hasLedgerRowForBackup，与 discardBackup 同门）方可还原——孤儿备份（既往
+   * 失败轮滞留、台账无行）一律拒绝还原保留现场，绝不以陈旧内容覆盖当前完好
+   * 会话数据。
    * 返回处置口径供外层失败日志如实措辞：status 'rolled-back' = 备份已还原就位；
    * 'no-backup' = 无备份、数据未改动；'restore-refused' = 备份不可信或还原前
-   * 拒绝/中断，拒绝/未能还原，现场保留（详见告警）；'restore-done-cleanup-failed' =
-   * 备份已还原就位（还原已完成），仅其后的目标残迹清理/处置失败。
-   * trashDir = 还原前挪入 trash 的原位残迹经判定含迁移后追加写入（或无法判定/
-   * 清退失败）而保守保留的残目录路径，供人工核对（已清退则缺省）。
+   * 拒绝，拒绝/未能还原，现场保留（详见告警）；'restore-interrupted' = 还原已
+   * 开始（原目录已挪入 trash）但备份未就位即中断，原目录滞留 trash 待人工复位
+   * （详见告警）；'restore-done-cleanup-failed' = 备份已还原就位（还原已完成），
+   * 仅其后的目标残迹清理/处置失败。
+   * trashDir = 保守保留待人工核对/复位的残目录路径：还原完成各 status 下为还原
+   * 前挪入 trash 的原位残迹（含迁移后追加写入或清退失败），供人工核对；
+   * 'restore-interrupted' 下为已挪入 trash 的原目录，供人工复位（其余缺省）。
    */
-  private rollbackPartialMigration(sessionId: SessionId, fromCwd: string, toCwd: string, disposeSinceMs: number): RollbackDisposition {
+  private rollbackPartialMigration(sessionId: SessionId, fromCwd: string, toCwd: string, disposeSinceMs: number, backupPromotedThisRound: boolean): RollbackDisposition {
     const root = this.lastKnownRoot
     const backupDir = backupDirFor(this.dshHome, sessionId)
     if (root === undefined || !existsSync(backupDir)) {
       this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} 失败发生于备份前（root=${String(root)}，backup=${existsSync(backupDir)}），数据未改动，无需回滚`)
       return { status: 'no-backup' }
+    }
+    // 台账在册门（与 discardBackup 同门）：备份既非本轮晋升、台账又无对应成功
+    // 迁移行 ⇒ 既往失败轮滞留的孤儿备份，还原会用陈旧内容覆盖当前完好会话
+    // 数据——拒绝还原保留现场，处置权交人工。
+    if (!backupPromotedThisRound && !this.hasLedgerRowForBackup(sessionId, backupDir)) {
+      this.log.error(`fenix-dsh-session-grouper: 会话 ${sessionId} 备份 ${backupDir} 非本轮晋升且台账无对应成功迁移行（孤儿备份，疑似既往失败轮保留的人工核查现场），拒绝还原以保留现场，请人工核查后处置`)
+      return { status: 'restore-refused' }
     }
     // 信任备份前先核验完整性：清单缺失/损坏/内容不符 ⇒ 备份不可信，拒绝还原
     // （保留现场供人工核查），绝不以残缺副本覆盖仍然完好的原目录。
@@ -686,12 +720,16 @@ export class Migrator {
     // originalDir（还原完成）。失败日志必须报告当下真实位置，排障者按提示才能
     // 找到备份；rename 原子完成即无 staging 残留（数据整体就位，无副本散落）。
     // originalDir/stagingDir 提至 try 外（纯路径计算不抛错）：catch 内按
-    // backupLocation 是否已推进到 originalDir 区分失败阶段——还原完成后的残迹
-    // 处置失败 ≠ 还原前拒绝，二者外层措辞必须区分（见 catch）。
+    // backupLocation 是否已推进到 originalDir、originalTrashDir 是否已赋值区分
+    // 失败阶段——还原完成后的残迹处置失败、还原中段失败 ≠ 还原前拒绝，三者
+    // 外层措辞必须区分（见 catch）。
     const originalDir = join(root, targetSessionDirKey(fromCwd, sessionId))
     const stagingDir = `${originalDir}.rollback-${Date.now().toString(36)}`
     let backupLocation = backupDir
     let retainedTrashDir: string | undefined
+    // 提至 try 外：catch 据其是否已赋值判断还原是否已开始改移现场（原目录已挪
+    // 入 trash 而备份未就位的中段失败，须与还原前拒绝区分口径并留痕 trash 路径）。
+    let originalTrashDir: string | undefined
     try {
       mkdirSync(dirname(originalDir), { recursive: true })
       // 先挪走半迁移残迹（若在），再把备份整目录就位（rename 原子）。原目录不得
@@ -701,7 +739,6 @@ export class Migrator {
       // trash 口径一致，先 rename 挪入 trash 残目录保留（原子搬移，判定或清退
       // 失败时增量滞留可人工找回，而非无声丢失），备份就位后再以释放写锁前打点
       // （disposeSinceMs）经 hasWritesAfter 同口径判定清退或保留。
-      let originalTrashDir: string | undefined
       if (existsSync(originalDir)) {
         originalTrashDir = `${originalDir}.trash-${Date.now().toString(36)}`
         try {
@@ -760,6 +797,15 @@ export class Migrator {
         // 已完成的还原事实矛盾（误导排障者寻找一个已不存在的备份），故区分口径。
         this.log.error(`fenix-dsh-session-grouper: 会话 ${sessionId} 已还原至 ${originalDir}，但目标残迹处置失败（残迹仍在目标位，可人工找回${retainedTrashDir === undefined ? '' : `；原位残迹保留于 ${retainedTrashDir} 待人工核对`}）：${errorMessage(error)}`)
         return { status: 'restore-done-cleanup-failed', ...(retainedTrashDir === undefined ? {} : { trashDir: retainedTrashDir }) }
+      }
+      if (originalTrashDir !== undefined) {
+        // 还原中段失败：原目录已挪入 trash、完整性核验已通过，仅备份两段 rename
+        // 未竟。若按 'restore-refused' 上报，外层会宣称「备份不可信，未执行还原」
+        // ——与事实矛盾（核验已通过、还原已尝试、原目录已挪位），故区分独立口径，
+        // 并把原位 trash 路径随 trashDir 上交留痕（否则人工核查只能靠目录列表
+        // 碰运气发现 `${originalDir}.trash-<ts>`）。
+        this.log.error(`fenix-dsh-session-grouper: 会话 ${sessionId} 回滚还原中断（原目录已挪入 trash 残目录 ${originalTrashDir} 待人工复位，备份滞留于 ${backupLocation}）：${errorMessage(error)}`)
+        return { status: 'restore-interrupted', trashDir: originalTrashDir }
       }
       this.log.error(`fenix-dsh-session-grouper: 会话 ${sessionId} 回滚自检失败（备份保留于 ${backupLocation}）：${errorMessage(error)}`)
       return { status: 'restore-refused' }

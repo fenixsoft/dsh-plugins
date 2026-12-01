@@ -175,18 +175,19 @@
 					 * 列为填充布局，右缘不受影响） */
 					'body:not(:has([class$="_embeddedBody"])) [data-conversation-scroll] [class$="_scroll"]{padding-left:14px;padding-right:24px}',
 					/* ChatView .column 解除 --dsh-chat-content-width 居中上限 */
-					'body:not(:has([class$="_embeddedBody"])) [data-conversation-scroll] [class$="_column"]{max-width:none;--dsh-chat-content-width:calc(100cqw - 48px)}',
+					'body:not(:has([class$="_embeddedBody"])) [data-conversation-scroll] [class$="_column"]{max-width:none;--dsh-chat-content-width:calc(100cqw - 38px)}',
 					/* 全宽变量随列下发（列=唯一后缀锚点）：md-table 对称出血公式、
 					 * toBottomSlot 等消费方继承全宽值；不补的话 lead 按 748px 默认求值，
 					 * margin-left:calc(-1*lead) 反转为正边距右推表格包装器 → 消息溢出链
 					 * （overflow-x:visible 一路到列根）→ 对话框横向滚动条（2026-11-07
 					 * 活站实证：wrapper 左缘 +130px、右缘 1070>940）。cqw 在消费元素处
-					 * 解析，减 48px 侧距恰为实际列宽，随窗口宽度自适应 */
+					 * 解析，减去左右侧距合计（2026-11-25 起左 14px + 右 24px = 38px）
+					 * 恰为实际列宽，随窗口宽度自适应 */
 					/* 用户气泡宽度公式钉回官方 fallback（userStack 消费 var(…,748px)）——列宽变量全宽化后不得波及气泡 */
 					'[data-conversation-scroll] [class$="_userStack"]{--dsh-chat-content-width:748px}',
-					/* wide 表 margin 右推夹紧：上行走变量同步后 lead 仍会余出 24px 正
-					 * margin（spare=(100cqw-内容宽)/2 的右出血项），把包装器相对正文
-					 * 右移 24px——公式退化路径，非设计意图。min(0px,…) 只夹右推、保留
+					/* wide 表 margin 右推夹紧：上行走变量同步后 lead 仍会余出 19px 正
+					 * margin（spare=(100cqw-内容宽)/2 = 侧距合计 38px 一半的右出血项），
+					 * 把包装器相对正文右移 19px——公式退化路径，非设计意图。min(0px,…) 只夹右推、保留
 					 * 向左负 margin（真正出血场景）。双类抬特异性压过核心同选择器规则。
 					 * 嵌入形态不豁免（有意）：官方 lead 正常（负出血）时 min(0px,…) 恒
 					 * 等不生效，仅退化回退时把横向溢出挡在 embed 容器外，与「维持官方
