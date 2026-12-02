@@ -12,3 +12,4 @@
 | plugin-rollout | 把本仓 dsh 插件装入真实 dsh web 实例并在真机上完成验收的能力聚类 |
 | sidebar-navigation | dsh web 侧栏内容组织与导航形态定制的能力聚类（功能/工作区分区直达等） |
 | chat-surface | dsh web 对话主区（消息列、输入框、hero 工作区）形态定制与用户级开关治理的能力聚类 |
+| dashboard-embed | fenix dashboard 以 iframe 嵌入 dsh web 的桥接能力聚类（面板挂载与宿主↔iframe 通道契约） |

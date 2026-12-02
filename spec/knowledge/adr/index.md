@@ -12,3 +12,4 @@
 | [ADR-008](ADR-008-web-ui-injection-dom-discipline.md) | accepted | dsh web 展示层注入纪律：CSS-modules 键名锚定、display 级重组禁 reparent、失配零注入退出 |
 | [ADR-009](ADR-009-plugin-toggles-client-self-contained.md) | accepted | 插件功能开关 client 半自持（localStorage 单键 pub/sub store），插槽注册常驻、组件内部分流 |
 | [ADR-010](ADR-010-cross-plugin-toggle-linkage-contract.md) | accepted | 跨插件功能开关联动：设置端持有 localStorage 真相源 + window CustomEvent 通知，受控插件只读缺省启用、可逆挂载/卸载零残留 |
+| [ADR-011](ADR-011-cross-repo-theme-follow-contract.md) | accepted | 跨帧主题跟随走双仓显式契约（URL 初始参数 + postMessage 广播，fenixd 侧钉死、桥接侧镜像），禁宿主 DOM 直读 |
