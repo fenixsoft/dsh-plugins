@@ -1018,7 +1018,7 @@
   - 建议：按告警指引给 arbiter/repair 两角色在 config 显式分配 provider 链（与主车道同源凭据即可），派发一次成功后探针转 healthy，确认升级告警自动关闭、WARNING 噪音归零；框架侧可另议「indeterminable 持续超 3 天」升级为明确配置提请的措辞（当前 recommended_action 以「无需人工处置」结尾与需人工配置的现实矛盾）。
 
 - **验证截图png落位无约定，两次告警指引未执行后被路过提交裹挟入库**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：立项失败 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：复发敞口：主树验证截图散件窗口内两次触发 info 告警（8 文件 885189 字节、9 文件 886143 字节两次盘点），告警建议的三归宿（挪 .fenix/verify-evidence/<spec>/、补 ignore、删除）均未执行，最终被无关主题的 bridge i18n 提交裹挟 tracked 进各插件 tests/ 目录——885KB 二进制证据永久进入主仓 git 历史；下次真机走查产生的截图将复现「滞留→告警→被路过提交裹挟」同循环。
   - 证据：两条告警（maintree_untracked_stray_stale，主树 untracked 散件超阈值滞留 info 级信号）evidence 含完整清单：指纹 156438dcfa143c5a（first_seen 2026-11-25T03:27:50Z，8 文件）与指纹 5192577ff9f09338（first_seen 2026-11-25T11:19:57Z，9 文件含 .ws-hook.js）；git log --diff-filter=A 核实 verify-*.png 均由提交 11705af（bridge i18n 宿主语言跟随轮，11-25 23:35 本地）首次入库；grep 核实这些 png 不被任何测试代码引用（纯人工核验证据）；.gitignore 无 png 类规则（本次读取核实）；当前 git status clean。
   - 调查评估：问题源是插件真机验证走查的证据资产落位约定缺失（跨 add-chat-polish/add-auth 等已归档插件的共性面）。已核实事实：verify-*.png 是人工核验证据而非测试夹具（零代码引用），入库非必需；告警指引的 .fenix/verify-evidence/<spec>/ 路径在框架侧已存在指引但项目侧无配套约定（无 ignore 规则、无落位习惯）。根因：约定缺位导致每次处置都靠临场决定，最终由语义无关的 i18n 提交顺手收编（收编动作本身符合知识域 maintree-stray-wip 规则 2 的「兄弟文件随收编」精神，但对零引用证据资产是次优归宿）。与存量关系：plugin-rollout 域（真机验收能力页）未约定证据落位，属该域能力页可增补一条的缺口，非重复立项。结论：约定成本一次、根治后续每轮验证的散件告警。
