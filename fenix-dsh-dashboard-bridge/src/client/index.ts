@@ -168,7 +168,10 @@ export function reorderOfficialPanels(ctx: Context): () => void {
     }
     for (const target of OFFICIAL_PANEL_REORDER) {
       if (done.has(target.id)) continue
-      const found = entries.find((entry) => entry.options.id === target.id)
+      // 单 entry 形状漂移自守（workspaceItemsFrom 同款逐项口径）：options 缺失/
+      // 非对象的畸形条目按「不命中」跳过，异常不沿 find 回调外溢（apply 调用
+      // 点与 subscribe 分发均无 try/catch，打断即整个插件激活失效）。
+      const found = entries.find((entry) => entry?.options?.id === target.id)
       if (found === undefined) continue
       try {
         // set 置于 try 内：register 抛错（同 id 同 priority 恒定冲突等）时不落

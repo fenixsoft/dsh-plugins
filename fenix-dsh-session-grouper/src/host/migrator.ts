@@ -589,6 +589,7 @@ export class Migrator {
       this.log.warn(`fenix-dsh-session-grouper: 会话 ${sessionId} ${pendingDetail}`)
     }
     try {
+      // registry.create 内部已 realpathNormalize 规范化（探针结论 src/types/dsh-runtime.d.ts:53-55），与上方 sessionPaths 的 toCwdCanonical 同口径；此处传原始 toCwd 仅取其末段作新建记录 title。
       const workspace: DshWorkspace = await this.registry.create(toCwd, basename(toCwd))
       await workspace.attachSession(sessionId)
     } catch (error) {

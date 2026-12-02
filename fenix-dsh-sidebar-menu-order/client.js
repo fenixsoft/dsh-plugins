@@ -234,10 +234,19 @@
 
 					function applyOrders(rows, idOf) {
 						var seq = visualSeq(rows)
+						/* 重复标识（icon:/label: 兜底锚同名异行）不作记忆寻址锚：
+						 * elById 只留首个会让同名异行张冠李戴——重复标识行与未收录
+						 * 行同待遇（按当前视觉序追加在已收录项之后），标识恢复唯一
+						 * （同名行被官方移除）后记忆槽位即恢复生效 */
+						var idCount = new Map()
+						for (var i = 0; i < rows.length; i++) {
+							var id = idOf.get(rows[i])
+							if (id !== null) idCount.set(id, (idCount.get(id) || 0) + 1)
+						}
 						var elById = new Map()
 						for (var i = 0; i < rows.length; i++) {
 							var id = idOf.get(rows[i])
-							if (id !== null && !elById.has(id)) elById.set(id, rows[i])
+							if (id !== null && idCount.get(id) === 1) elById.set(id, rows[i])
 						}
 						/* 目标序 = 记忆中在场的已收录行在前 + 未收录行按当前视觉序追加在后 */
 						var used = new Set()
@@ -378,6 +387,10 @@
 						var dragPos = ids.indexOf(srcId)
 						var targetPos = ids.indexOf(drop.id)
 						if (dragPos < 0 || targetPos < 0) return
+						/* 标识非全局唯一（icon:/label: 兜底锚同名异行）时 indexOf 只命中
+						 * 首个匹配，摘除/插入位置都会算错——与既有「无稳定标识无法
+						 * 可靠落位即放弃」同义，放弃本次落位、不写存储 */
+						if (ids.lastIndexOf(srcId) !== dragPos || ids.lastIndexOf(drop.id) !== targetPos) return
 						var without = ids.slice()
 						without.splice(dragPos, 1)
 						var t2 = without.indexOf(drop.id)
