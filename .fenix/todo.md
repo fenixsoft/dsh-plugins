@@ -1280,3 +1280,7 @@
   - 证据：会话起始 gitStatus 快照唯一 untracked 散件即 spec/changes/add-sidebar-tabs-toggle/.tasks.md.lock；机制源码 fs_utils.py with_file_lock（177-222 行）建锁不 unlink、.gitignore 无该模式（12-01#可改进#2 已核至源码行，本窗快照复核仍在）。
   - 调查评估：问题源：spec/changes 任务板写点的锁原语（flock 互斥需要持久锁文件本体，释放后 unlink 有锁 inode 竞争风险，属正确形态）。沿 12-01#可改进#2 恶化重述不另立项：增量=滞留 10.5 小时→35 小时，机制面零变化——admin_monitor 已备 ignore_untracked_stray（追加 .gitignore 的 untracked 族裁决选项）且盘点对 ignored 路径有豁免口径，修复输入齐备只差一行规则。结论：一行 .gitignore 收口整个家族。
   - 建议：.gitignore 增 spec/changes/*/.tasks.md.lock（盘点对 ignored 路径已有豁免口径，一行根治复发）；不得采用锁释放后 unlink 方案（引入锁 inode 竞争）。
+
+## 2026-12-03
+### 知识真相源
+- audit 待人工发现：spec/knowledge/domains/sidebar-navigation/sidebar-menu-order.md：锚点悬空: deepseek-ai/dsh-client-ui-sidebar
