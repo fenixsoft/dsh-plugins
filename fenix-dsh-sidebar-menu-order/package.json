@@ -1,0 +1,29 @@
+{
+  "name": "fenix-dsh-sidebar-menu-order",
+  "version": "0.1.0",
+  "description": "dsh web 侧栏功能菜单拖动排序：nav.panelList 面板入口行整行拖动（无独立把手）、光标上/下半判定 before/after 插入指示线（复刻官方工作区会话拖动视觉语言）、顺序写入 localStorage 键 fenix-dsh-sidebar-menu-order.order（损坏/非法回官方序、存储禁用降级会话内记忆）、显示层仅内联 CSS order 重排（零 reparent）、MutationObserver 自愈重贴 draggable/order、锚点失配零注入退出（warn 含失配锚点名按锚限流、15s 挂载宽限）；无设置开关（停用 = 清单 enabled=false），「更多」行恒末位不可拖不可落",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "dsh": ">=0.2.0-rc.0 <0.3"
+  },
+  "keywords": [
+    "deepseek",
+    "harness",
+    "dsh",
+    "dsh-plugin"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}
