@@ -85,13 +85,18 @@ CSS `order` 默认值为 0。若行元素贴正序 1..n，则未贴 order 的「
 | workspace 指示线哈希前缀 | `YDXeBa_`（`dropBefore` / `dropAfter`，仅作视觉参照不参与锚点） |
 | 指示线颜色 token | `var(--dsw-alias-state-business-primary)`；左右偏移沿用 `var(--dsh-sidebar-paint-inset)`（附 0px 兜底） |
 | 行标识实证 | React fiber `__reactFiber$` 键在 production bundle 在位（React 事件系统依赖）；PanelRow props = `{id, label, wide, ...}`；面板经 slot `sidebar.panellist` 注册 `{id, order}` |
+| 隔离实例实锚命中（2026-12-02） | `nav[class*="panelList"]` 命中 rc.5 平铺结构（`hHd-Xa_panelList`）；行集合 = nav 直子 `hHd-Xa_panelEntry(+Wide)`；「更多」行 = `hHd-Xa_moreAnchor > button[aria-haspopup="menu"]`；fiber 标识实测取得真实面板 id（`plugins`/`schedules`），aria-label 序列（插件/自动化任务/更多）与存储数组逐字对账 |
 | 验证日期 | 2026-12-02（隔离 profile 真机走查，见「真机验收口径」） |
 
 ### 失配演练（验证有效，2026-12-02 实测）
 
-把 `client.js` 内 `SEL.nav` 键名改写为不存在的键（如 `panelListX`）后加载页面：零注入（无 order 样式、无 draggable 属性、无 localStorage 键写入）、零异常，console 出现一条含 `panelList(nav[class*="panelListX"])` 的 warn（按锚限流只报一次），侧栏保持官方原生形态。恢复键名后自愈重注入。
+把 `client.js` 内 `SEL.nav` 键名改写为不存在的键（如 `panelListX`）后加载页面：零注入（无 order 样式、无 draggable 属性、无 localStorage 键写入、无插件 style 标签）、零异常，15s 静默宽限后 console 出现一条含 `panelList(nav[class*="panelListX"])` 的 warn（按锚限流只报一次——实测窗口内仅 1 条，15s 宽限期内零告警噪声），侧栏保持官方原生形态。恢复键名后自愈重注入（draggable/order/style 全部回到位，记忆顺序恢复渲染）。
 
-### 重钉步骤（dsh 升级后第一修缝点）
+> 演练注记：改写源码须重启隔离实例使组合 bundle 重算 rev；仅换 node_modules 符号链接不触发重算（profile package.json `link:` 路径才是解析源），会得到旧新两份并存的服务面——重钉演练时以「改源码 → 重启 → 走查 → git 还原 → 重启」为准绳。
+
+### 重钉步骤（dsh 升级后第一修缝点；2026-12-02 失配演练实测有效）
+
+演练中实际走了第 1 步（改键名 → 失配复现）与第 5 步（恢复键名 → 重启 → 重新生效），两向均按预期工作，证明该指引可作为升级修缝的操作口径。
 
 1. 对新安装版 bundle 复核 CSS-modules 键名映射：
    `grep -o '"[a-zA-Z_]*panel[A-Za-z]*"' /usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar/lib/client.js`
