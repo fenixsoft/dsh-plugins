@@ -1,7 +1,7 @@
 /**
  * themeFollow 单测（SPEC add-bridge-theme-channel 任务 1.3）：
  * - 注册表挂载注销对称（在册才送达；注销后不再送达；重复注销幂等）；
- * - 广播形状与白名单（{kind:'fenix-theme', theme} 逐字节；targetOrigin=宿主
+ * - 广播形状与白名单（{kind:'fenix-dashboard:theme', theme} 逐字节；targetOrigin=宿主
  *   window.location.origin）；
  * - 非法 colorScheme 不发（缓存维持 last-known-good）；
  * - 单窗口销毁不中断广播（抛错窗口跳过并摘除，其余窗口正常送达）；
@@ -56,7 +56,8 @@ describe('面板窗口注册表（挂载注销对称 + 广播闸）', () => {
     expect(() => unregisterPanelWindow(win)).not.toThrow() // 幂等
   })
 
-  it('广播形状与 targetOrigin：({kind:"fenix-theme", theme}, 宿主 origin) 逐字节', () => {
+  it('广播形状与 targetOrigin：({kind:"fenix-dashboard:theme", theme}, 宿主 origin) 逐字节', () => {
+    expect(FENIX_THEME_KIND).toBe('fenix-dashboard:theme') // 双仓镜像钉值（ADR-378，bd728fdd6724）
     const win = fakeWindow()
     registerPanelWindow(win)
     try {

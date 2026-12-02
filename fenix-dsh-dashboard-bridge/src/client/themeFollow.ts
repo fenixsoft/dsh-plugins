@@ -3,8 +3,8 @@
  * 宿主半——初始档注入（三挂载点经 currentThemeScheme 同步取模块级缓存，作
  * buildPanelSrc 第三参拼 `&theme=<档>`）+ 实时广播（订阅宿主
  * `ctx.on("theme/change")`，向全部在册 iframe contentWindow postMessage
- * `{kind:'fenix-theme', theme:'dark'|'light'}`，与 fenixd 仓
- * core/dashboard/static/src/utils/embedBridge.ts 的 iframe 侧契约逐字节镜像，
+ * `{kind:'fenix-dashboard:theme', theme:'dark'|'light'}`，与 fenixd 仓
+ * core/dashboard/static/src/utils/themeChannel.ts 的 iframe 侧契约逐字节镜像，
  * 消息形状双向对称 `{kind, theme}` 风格）。
  *
  * 形状（design D1/D2/D3）：
@@ -33,9 +33,11 @@ import { normalizeThemeScheme } from '../shared/config.js'
 import type { ThemeScheme } from '../shared/config.js'
 
 /** host→iframe 主题消息 kind 常量（dashboard 侧镜像值：fenixd 仓
- * core/dashboard/static/src/utils/embedBridge.ts 的 THEME_MESSAGE_KIND——
- * 双仓字面量必须逐字节一致，任一侧改动必改另一侧，两侧单测各自钉值）。 */
-export const FENIX_THEME_KIND = 'fenix-theme'
+ * core/dashboard/static/src/utils/themeChannel.ts 的 THEME_MESSAGE_KIND——
+ * 双仓字面量必须逐字节一致，任一侧改动必改另一侧，两侧单测各自钉值；
+ * code-review bd728fdd6724：原漂移值 'fenix-theme' 被 dashboard 侧 kind 白名单
+ * 静默忽略致实时跟随完全不生效，按 ADR-378 以 dashboard 侧为契约真源对齐）。 */
+export const FENIX_THEME_KIND = 'fenix-dashboard:theme'
 
 /** 宿主主题快照最小消费面（dsh-client-ui-theme ThemeSnapshot 子集；仅列本
  * 模块读取的键，形状漂移按 undefined 降级）。 */
@@ -107,7 +109,7 @@ export function broadcastOrigin(): string {
 
 /**
  * 向全部在册 iframe 窗口广播主题档：白名单映射（其它值不发）；消息形状
- * `{kind:'fenix-theme', theme:'dark'|'light'}`；仅发在册窗口（成员资格为
+ * `{kind:'fenix-dashboard:theme', theme:'dark'|'light'}`；仅发在册窗口（成员资格为
  * 唯一发送闸），单窗口 postMessage 抛错（已销毁）跳过并从注册表摘除，不
  * 中断其余广播、无未捕获异常。
  */
