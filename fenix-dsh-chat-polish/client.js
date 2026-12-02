@@ -5,7 +5,8 @@
  * 0.3.0 起每项功能在官方设置页「Fenix 插件」分区内带独立开关（默认全开 = 与
  * 0.2.2 无开关形态一致；关闭 = 该功能即时回退官方原生形态，无需刷新页面）：
  *
- * 1. 对话列左右留白固定 24px（开关 whitespace）。
+ * 1. 对话列留白左 14px / 右 24px 非对称（开关 whitespace；2026-11-25 起
+ *    左侧收窄至 14px，详见 whitespace 块注释）。
  *    官方布局把消息列锁在 --dsh-chat-content-width（clamp(680, 64%, 920)）居中，
  *    .scroll 侧距再叠加 composer-side-clearance + 16px，宽屏两侧留白巨大。本插件
  *    用 ui-chat/ui-conversation 构建产物的哈希类（版本钉扎，取自安装包 client.js
@@ -1678,13 +1679,11 @@
 			return {
 				inject: ['slots'],
 				apply(ctx) {
-					var failures = []
 					/* PolishSection 组内嵌入 auth 分区组件用（渲染期读取，dispose 置空） */
 					sectionSlotsRef = ctx.slots
 					var stage = function (name, err) {
 						var detail = err && err.stack ? err.stack : String(err)
 						console.warn('[fenix-dsh-chat-polish] activation stage "' + name + '" rejected: ' + detail)
-						failures.push(name)
 					}
 
 					/* 样式：插件自持生命周期（官方 client bundle 同款 data-plugin-css 约定）。
@@ -1848,9 +1847,9 @@
 						var removed = styleTag !== null && styleTag.parentNode !== null
 						if (removed) styleTag.remove()
 						/* 返回值口径对齐兄弟插件 fenix-dsh-brand-fenix（其 dispose 注释明示语义
-						 * 为「清理是否实际执行」，failures 仅为激活期状态）：本插件只以本地资源
-						 * 清理是否实际执行（style 标签摘除；监听器按同参 removeEventListener 恒
-						 * 成功）为返回值，激活期 failures 不参与判定 */
+						 * 为「清理是否实际执行」）：本插件只以本地资源清理是否实际执行（style
+						 * 标签摘除；监听器按同参 removeEventListener 恒成功）为返回值，激活期
+						 * 逐段降级（stage 内 console.warn 留痕）不参与判定 */
 						return removed
 					}
 				},
