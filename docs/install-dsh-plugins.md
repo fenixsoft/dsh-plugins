@@ -96,7 +96,8 @@ Node ≥ 24 / pnpm ≥ 10；制品路径用户**整段跳过**）：
 for p in cc-import fenix-dsh-auth fenix-dsh-brand-fenix fenix-dsh-chat-polish \
          fenix-dsh-clipboard-fallback fenix-dsh-dashboard-bridge fenix-dsh-rpc-guard \
          fenix-dsh-session-advanced-search fenix-dsh-session-grouper \
-         fenix-dsh-settings-dock fenix-dsh-sidebar-tabs fenix-skill-provider; do
+         fenix-dsh-settings-dock fenix-dsh-sidebar-menu-order fenix-dsh-sidebar-tabs \
+         fenix-skill-provider; do
   (cd <plugins>/$p && pnpm install && pnpm run --if-present build) || echo "BUILD FAIL: $p"
 done
 ```
@@ -109,11 +110,11 @@ done
 **bundle / plain 分流清单**（决定装载机制，§4 注册前先判别）：
 
 <!-- fenix:auto-plugin-list:catalog BEGIN（scripts/gen_plugin_docs.py 生成，勿手改） -->
-当前 `main` 共 **12 个插件**（bundle 7 + plain 5）：
+当前 `main` 共 **13 个插件**（bundle 8 + plain 5）：
 
 - 声明 `dsh.bundle`（→ 进 bundles 数组，宿主侧启动挂载）：fenix-dsh-auth、fenix-dsh-chat-polish、fenix-dsh-clipboard-fallback、
   fenix-dsh-rpc-guard、fenix-dsh-session-advanced-search、fenix-dsh-settings-dock、
-  fenix-dsh-sidebar-tabs；
+  fenix-dsh-sidebar-menu-order、fenix-dsh-sidebar-tabs；
 - 未声明（**只能**走 §5 loader insert，不得进 bundles）：cc-import、fenix-dsh-brand-fenix、fenix-dsh-dashboard-bridge、
   fenix-dsh-session-grouper、fenix-skill-provider。
 <!-- fenix:auto-plugin-list:catalog END -->
@@ -143,7 +144,8 @@ cd ~/.dsh/profiles/<P>
 for p in cc-import fenix-dsh-auth fenix-dsh-brand-fenix fenix-dsh-chat-polish \
          fenix-dsh-clipboard-fallback fenix-dsh-dashboard-bridge fenix-dsh-rpc-guard \
          fenix-dsh-session-advanced-search fenix-dsh-session-grouper \
-         fenix-dsh-settings-dock fenix-dsh-sidebar-tabs fenix-skill-provider; do
+         fenix-dsh-settings-dock fenix-dsh-sidebar-menu-order fenix-dsh-sidebar-tabs \
+         fenix-skill-provider; do
   dsh plugin --profile <P> add "link:<plugins绝对路径>/$p"
 done
 ```
@@ -241,6 +243,8 @@ autoInstallPeers: false
       name: fenix-dsh-session-grouper
     - id: fenix-dsh-settings-dock
       name: fenix-dsh-settings-dock
+    - id: fenix-dsh-sidebar-menu-order
+      name: fenix-dsh-sidebar-menu-order
     - id: fenix-dsh-sidebar-tabs
       name: fenix-dsh-sidebar-tabs
     - id: fenix-skill-provider
