@@ -63,14 +63,32 @@ def main() -> int:
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         args.append("--no-sandbox")
 
+    # 壳层 selector 双语兼容（admin 2026-12-03，spec=add-float-maximize-and-
+    # session-resume env 阻塞 3 连败根治）：官方 dsh web 模板升级把侧栏「概览」
+    # 按钮 aria-label 改英文 Overview（独立 playwright 探针取证：壳层 204KB
+    # 完整渲染、零 console 错误，仅 selector 永久失配——warmup 30s 必超时 →
+    # serve fail-fast kill 全组 → ready 探针 Connection refused）。CSS 逗号
+    # 分组任一命中即过，新旧官方版本都兼容；页面健康时秒级空过不变。
     steps = (
-        ("壳层", 'button[aria-label="概览"]', SHELL_TIMEOUT_MS),
-        ("账户区", 'button[aria-label="Account menu"]', ACCOUNT_TIMEOUT_MS),
+        ("壳层", 'button[aria-label="概览"], button[aria-label="Overview"]', SHELL_TIMEOUT_MS),
+        # 账户区按钮 label 双形态并列（admin 2026-12-03，rc.5 语言跟随实证）：
+        # dsh ≤0.2.2-rc.4 固定英文「Account menu」；rc.5 起随 locale 本地化，
+        # zh-CN 下为「账号菜单」（label_probe 实测全量按钮枚举）。CSS 逗号
+        # 并列任一命中即通过，新旧版本 dsh 均兼容，场景面无此依赖（7 个 web
+        # 场景断言全走插件自有 DOM 缝 data-dockkit-*，grep 实证零引用）。
+        ("账户区", 'button[aria-label="Account menu"],button[aria-label="账号菜单"]', ACCOUNT_TIMEOUT_MS),
     )
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, args=args)
         try:
-            context = browser.new_context()
+            # locale="zh-CN"（admin 2026-12-03，daemon_errors 277008b5 根治）：
+            # dsh 0.2.2-rc.5（11-26 升级）壳层 UI 语言改为跟随浏览器 locale
+            # （对照实验：en-US→Overview 英文壳层，zh-CN→概览 中文壳层）。
+            # 裸 new_context() 默认 en-US → 等中文「概览」按钮 30s 必超时 →
+            # 三轮「应用不可达 fail-fast」。镜像引擎 core/verify_engine/
+            # browser.py:685 同款 context 参数（本脚本「与引擎同款」设计意图
+            # 的 context 层补全）；场景浏览器经引擎同参渲染中文，断言文案不变。
+            context = browser.new_context(locale="zh-CN")
             page = context.new_page()
             t0 = time.monotonic()
             page.goto(URL, wait_until="domcontentloaded", timeout=SHELL_TIMEOUT_MS)
