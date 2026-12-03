@@ -30,8 +30,20 @@
  *     丢弃记录、按钮回到最大化形态。
  *   - 单实例互斥:内存 maximizedRef 记「当前最大化 pane」;最大化 B 前先
  *     还原 A(按 A 记录的矩形)。viewport resize 时最大化浮窗跟随铺满。
- *   - 清理:浮窗元素从文档移除(收回停靠/关闭都表现为 FloatLayer 不再渲染
- *     该 pane 的浮窗元素)时删除对应记录。
+ *   - 清理(延迟处置 + 触发时复核,2026-12-03 验证第 4 轮实证设计):扫描按
+ *     「可见浮窗普查(census)」判定失联——被跟踪浮窗不在普查中(元素断连、
+ *     dock-back 变身隐藏 cell、或被宿主隐藏)即调度延迟处置(700ms);定时器
+ *     触发时复核三个反证再落盘:pane 已重新在场(元素重建/瞬态)→ 取消;
+ *     会话容器已断连(页面拆连/会话侧栏卸载)→ 取消(记录留给刷新恢复);
+ *     pagehide 后 → 取消(卸载竞态)。三者皆否 = 容器在场而浮窗真消失
+ *     (收回停靠/关闭)→ 删记录。延迟是刚性的:reload 拆页时定时器随页面
+ *     死亡,记录天然幸存;真收回时 700ms 后必清,dock-back 后 UI 静默
+ *     (无后续 mutation 触发 scan)也必清——修复实证缺陷:旧实现依赖
+ *     「后续 mutation 触发的下一次 scan 才清理」,dock-back 后静默 UI 下
+ *     记录永久滞留(真机实证),刷新恢复与收回清理契约被同族竞态破坏。
+ *   - 接管判定同宽限:扫描期「记录在而矩形偏离铺满」(用户手动拖动/缩放,
+ *     或刷新重挂瞬态未及应用持久化矩形)只调度延迟复核,触发时矩形已回
+ *     铺满 → 保留记录(刷新重挂瞬态),仍偏离 → 确认接管、删记录。
  *   - 刷新后:dsh 按自身持久化布局把浮窗以铺满矩形恢复,插件扫描命中
  *     「记录存在 + 当前矩形 ≈ 铺满」→ 按钮呈还原形态,可正常还原。
  *
@@ -137,6 +149,35 @@
 	}
 
 	/**
+	 * 处置期丢弃复核(纯逻辑):延迟处置定时器触发时的最终裁决。
+	 * @param input {paneVisible, sessionAlive, unloading}
+	 *   paneVisible: 触发时该 (sessionId,paneId) 仍是可见浮窗(元素重建/普查瞬态)
+	 *   sessionAlive: 该会话容器([data-sidebar-right-session])仍连在文档中
+	 *   unloading: 页面正在卸载(pagehide 之后)
+	 * @returns {drop: boolean} 是否落盘删除该 pane 的还原记录。
+	 *   卸载中/pane 重新在场/会话容器已断连(页面拆连或会话侧栏整体卸载,
+	 *   浮窗将由宿主持久化布局恢复)三者任一 → 保留记录,把竞态窗内的误判
+	 *   (拆页、重建、瞬态隐藏)挡在落盘之前;其余即「容器在场而浮窗真消失」
+	 *   = 收回停靠/关闭 → drop。
+	 */
+	function planDisposeDrop(input) {
+		if (input.unloading) return { drop: false }
+		if (input.paneVisible) return { drop: false }
+		if (!input.sessionAlive) return { drop: false }
+		return { drop: true }
+	}
+
+	/**
+	 * 接管丢弃复核(纯逻辑):扫描期「记录在而矩形偏离铺满」的延迟裁决。
+	 * @param input {nowFilling} 触发时矩形是否已回到铺满。
+	 * @returns {drop: boolean} nowFilling(刷新重挂瞬态已收敛)→ 保留;
+	 *   仍偏离(用户接管:手动拖动/缩放,偏离持续超宽限)→ 丢弃。
+	 */
+	function planTakeOverDrop(input) {
+		return { drop: !input.nowFilling }
+	}
+
+	/**
 	 * 记录清理:从 byPane 映射中删除指定 pane 的记录(浮窗收回/关闭时)。
 	 * @returns 新映射(无该记录时返回原引用,调用方可据此跳过写盘)。
 	 */
@@ -191,6 +232,8 @@
 			planMaximizeClick: planMaximizeClick,
 			decideFloatState: decideFloatState,
 			planMutualRestore: planMutualRestore,
+			planDisposeDrop: planDisposeDrop,
+			planTakeOverDrop: planTakeOverDrop,
 			dropRecord: dropRecord,
 			encodeRecords: encodeRecords,
 			decodeRecords: decodeRecords,
@@ -274,6 +317,15 @@
 	var scheduled = false
 	/** 诊断日志已输出(全局一次,不刷屏)。 */
 	var diagnosed = false
+	/**
+	 * 延迟处置宽限(ms):失联浮窗的记录丢弃前等待期。下界=盖过刷新重挂的
+	 * 瞬态(拆连→重建在一帧内,负载下可能拉长到数百 ms);上界=远小于
+	 * dock-back 后经右键菜单重开浮窗的最短人手路径(≥3s),保证收回清理
+	 * 在重开前必然落盘。
+	 */
+	var DISPOSE_GRACE_MS = 700
+	/** 页面正在卸载(pagehide 后置位;bfcache 恢复时复位)。卸载竞态期禁止落盘删除。 */
+	var unloading = false
 	/** 当前最大化浮窗 {sessionId, paneId, rect, intents}(互斥与 resize 跟随锚点)。 */
 	var maximizedRef = null
 	/** section 元素 → 跟踪项。 */
@@ -343,6 +395,26 @@
 		} catch (_selectorFailed) {
 			return null
 		}
+	}
+
+	function findSessionContainer(sessionId) {
+		try {
+			return document.querySelector('[data-sidebar-right-session="' + cssEscape(sessionId) + '"]')
+		} catch (_selectorFailed) {
+			return null
+		}
+	}
+
+	/** 可见浮层判定(FloatLayer 产物:有 grip 头部、未被 hidden/aria-hidden 隐藏)。 */
+	function isVisibleFloat(sectionEl) {
+		return !!sectionEl.querySelector('header[data-dockkit-float-grip]') &&
+			!sectionEl.closest('[hidden],[aria-hidden="true"]')
+	}
+
+	/** 查该 (sessionId,paneId) 当前的可见浮窗 section;不存在/不可见返回 null。 */
+	function visibleFloatSection(sessionId, paneId) {
+		var section = findFloatSection(sessionId, paneId)
+		return section && isVisibleFloat(section) ? section : null
 	}
 
 	function cssEscape(value) {
@@ -481,9 +553,9 @@
 			topSlack: topSlackOf(sectionEl)
 		})
 		if (record !== null && decision.record === null) {
-			/* 用户接管:丢弃记录 */
-			var next = dropRecord(byPane, entry.paneId)
-			if (next !== byPane) saveRecords(entry.sessionId, next)
+			/* 疑似用户接管(或刷新重挂瞬态):延迟复核再落盘——700ms 后矩形
+			   已回铺满 = 重挂瞬态收敛,保留记录;仍偏离 = 确认接管,丢弃。 */
+			scheduleTakeOverDrop(entry)
 		}
 		if (decision.state === 'maximized') {
 			/* intents 沿用注入期捕获的引用(store 动作闭包与重渲染无关) */
@@ -499,13 +571,52 @@
 		if (entry.button) setButtonState(entry.button, decision.state)
 	}
 
-	function disposeTracked(sectionEl, entry) {
+	/**
+	 * 失联处置:断观察器、移出跟踪表、清互斥锚点;记录删除走延迟复核
+	 * (planDisposeDrop)——同步删除会把三类竞态误判落盘:reload 拆页
+	 * (定时器随页面死亡,记录天然幸存)、浮窗元素重建(触发时 pane 重新
+	 * 在场,取消)、会话侧栏整体卸载(容器断连,保留给宿主布局恢复)。
+	 * 收回停靠/关闭 = 容器在场而浮窗真消失,宽限期后必然落盘——不依赖
+	 * 「后续 mutation 再触发一次 scan」(真机实证:dock-back 后静默 UI 下
+	 * 旧实现的清理永不运行,还原记录永久滞留)。
+	 */
+	function detachTracked(sectionEl, entry) {
 		try { entry.attrObserver.disconnect() } catch (_alreadyDisconnected) { /* 忽略 */ }
 		tracked.delete(sectionEl)
-		var byPane = loadRecords(entry.sessionId)
-		var next = dropRecord(byPane, entry.paneId)
-		if (next !== byPane) saveRecords(entry.sessionId, next)
 		clearMaximizedRef(entry.sessionId, entry.paneId)
+		if (entry.disposeTimer) { window.clearTimeout(entry.disposeTimer) }
+		entry.disposeTimer = window.setTimeout(function () {
+			entry.disposeTimer = null
+			var container = findSessionContainer(entry.sessionId)
+			var decision = planDisposeDrop({
+				paneVisible: !!visibleFloatSection(entry.sessionId, entry.paneId),
+				sessionAlive: !!(container && container.isConnected),
+				unloading: unloading
+			})
+			if (!decision.drop) return
+			var byPane = loadRecords(entry.sessionId)
+			var next = dropRecord(byPane, entry.paneId)
+			if (next !== byPane) saveRecords(entry.sessionId, next)
+		}, DISPOSE_GRACE_MS)
+	}
+
+	/** 接管宽限复核:触发时重测矩形,已回铺满即保留记录(见 planTakeOverDrop)。 */
+	function scheduleTakeOverDrop(entry) {
+		if (entry.takeOverTimer) { window.clearTimeout(entry.takeOverTimer) }
+		entry.takeOverTimer = window.setTimeout(function () {
+			entry.takeOverTimer = null
+			if (unloading) return
+			var section = visibleFloatSection(entry.sessionId, entry.paneId)
+			if (!section) return /* 已失联:交由 detachTracked 的处置复核 */
+			var byPane = loadRecords(entry.sessionId)
+			if (!Object.prototype.hasOwnProperty.call(byPane, entry.paneId)) return
+			var decision = planTakeOverDrop({
+				nowFilling: isViewportFilling(measureRect(section), viewportNow(), { topSlack: topSlackOf(section) })
+			})
+			if (!decision.drop) return
+			var next = dropRecord(byPane, entry.paneId)
+			if (next !== byPane) saveRecords(entry.sessionId, next)
+		}, DISPOSE_GRACE_MS)
 	}
 
 	function ensureTracked(sectionEl, sessionId, paneId) {
@@ -514,7 +625,7 @@
 			syncState(sectionEl, entry)
 			return
 		}
-		if (entry) disposeTracked(sectionEl, entry)
+		if (entry) detachTracked(sectionEl, entry)
 		var button = ensureButton(sectionEl, sessionId, paneId)
 		var header = sectionEl.querySelector('header[data-dockkit-float-grip]')
 		var intents = header ? readIntents(header, paneId) : undefined
@@ -525,7 +636,7 @@
 		syncState(sectionEl, entry)
 	}
 
-	/** 全量扫描:跟踪可见浮窗、清理失联浮窗。rAF 合并 DOM 变更。 */
+	/** 全量扫描:按可见浮窗普查(census)跟踪与处置失联。rAF 合并 DOM 变更。 */
 	function scan() {
 		var containers
 		try {
@@ -543,17 +654,18 @@
 				var section = floats[j]
 				/* 仅跟踪可见浮层(FloatLayer 产物,唯一含 grip 头部);
 				   TabCell 的保留 cell(hidden/无头部)不跟踪 */
-				if (!section.querySelector('header[data-dockkit-float-grip]')) continue
-				if (section.closest('[hidden],[aria-hidden="true"]')) continue
+				if (!isVisibleFloat(section)) continue
 				var paneId = section.getAttribute('data-dockkit-float')
 				if (!paneId) continue
 				seen.add(section)
 				ensureTracked(section, sessionId, paneId)
 			}
 		}
-		/* 清理:元素已离开文档(收回停靠/关闭)→ 删记录、断观察器 */
+		/* 处置:被跟踪浮窗不在普查中(元素断连=收回停靠/关闭/拆页,或被宿主
+		   隐藏/变身保留 cell)→ 延迟复核处置。以普查而非仅 isConnected 判定:
+		   dock-back 可能原地变身元素而非移除,静默 UI 下不再有 mutation 兜底 */
 		tracked.forEach(function (entry, section) {
-			if (!section.isConnected) disposeTracked(section, entry)
+			if (!seen.has(section)) detachTracked(section, entry)
 		})
 	}
 
@@ -582,6 +694,13 @@
 		removalObserver = new MutationObserver(scheduleScan)
 		removalObserver.observe(document.body, { childList: true, subtree: true })
 		window.addEventListener('resize', onViewportResize)
+		/* 卸载竞态守卫:pagehide 起禁止延迟处置落盘删除(reload/关闭页签时
+		   记录留给刷新恢复);bfcache 恢复(pageshow persisted)复位。 */
+		window.addEventListener('pagehide', function () { unloading = true })
+		window.addEventListener('beforeunload', function () { unloading = true })
+		window.addEventListener('pageshow', function (event) {
+			if (event && event.persisted) unloading = false
+		})
 		scan()
 	}
 
