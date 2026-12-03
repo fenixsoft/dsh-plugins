@@ -84,6 +84,18 @@ export interface DshSessionController {
   resolveAgent(sessionId: SessionId): Promise<AgentResolution>
 }
 
+/**
+ * `ctx.agents` 服务缝的被消费面（前台活跃判定源）。
+ *
+ * 真相源：dsh-api-session-controller `lib/index.js:1013`（updateQueue 的
+ * `ctx.agents.get(sessionId)` 同款消费）；该服务在 sessionController 的
+ * static inject 名单内（同文件 3846-3860 行），dsh web 宿主确定存在。
+ * 冷会话返回 undefined（不拉起）——live 状态查询零副作用。
+ */
+export interface DshAgentsService {
+  get(sessionId: SessionId): { readonly status: ResumeAgent['status'] } | undefined
+}
+
 /** 扫描行：一次启动扫描中单个会话的待恢复判定产物（resumeScan 输出）。 */
 export interface ResumeScanItem {
   readonly sessionId: SessionId
