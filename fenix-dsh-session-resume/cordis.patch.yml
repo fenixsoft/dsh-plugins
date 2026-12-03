@@ -1,0 +1,14 @@
+# fenix-dsh-session-resume
+# dsh web host-side 会话自动恢复插件（dsh 进程重启后自动续接中断会话）。
+# 纯宿主插件，无 client 半；此处把本插件连同缺省配置插入 web profile 的
+# loader 清单。注意：必须用 insert 列表形式——裸 `- id:/name:` 是对既有条目
+# 的覆盖补丁，目标不存在时被 dsh 静默跳过（dsh-app-boot patchStructure:
+# 「Unknown targets … are warned and skipped」），插件不会装载。
+
+- insert:
+    - id: fenix-dsh-session-resume
+      name: fenix-dsh-session-resume
+      config:
+        enabled: true
+        settleDelayMs: 15000
+        staggerMs: 30000

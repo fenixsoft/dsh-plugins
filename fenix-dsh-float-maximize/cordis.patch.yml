@@ -1,0 +1,10 @@
+# fenix-dsh-float-maximize
+# dsh web 右侧栏浮窗标题栏最大化/还原按钮(纯客户端 DOM 缝注入)。
+# 全部逻辑位于 client.js;此处仅把本插件插入 web profile 的 loader 清单。
+# 注意:必须用 insert 列表形式——裸 `- id:/name:` 是对既有条目的覆盖补丁,
+# 目标不存在时被 dsh 静默跳过(dsh-app-boot patchStructure:Unknown targets
+# are warned and skipped),插件两个半区都不会装载。
+
+- insert:
+    - id: fenix-dsh-float-maximize
+      name: fenix-dsh-float-maximize

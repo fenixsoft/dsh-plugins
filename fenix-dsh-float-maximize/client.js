@@ -1,0 +1,531 @@
+/**
+ * fenix-dsh-float-maximize — dsh web 右侧栏浮窗标题栏最大化/还原按钮。
+ *
+ * 问题:文件右键「在悬浮窗打开」等入口打开的浮动面板,标题栏右上角只有
+ * 「侧边栏」(收回停靠,data-dockkit-float-dock)与「关闭」(data-dockkit-float-close)
+ * 两个按钮,调整大小只能拖拽边缘,大屏上无法一键铺满视口。
+ *
+ * 机制(design D1/D2/D3):
+ *   - DOM 缝注入:MutationObserver 跟随浮窗创建销毁;锚定浮窗头部既有
+ *     「侧边栏」按钮,cloneNode(true) 深拷贝后替换图标与提示,插入其左侧——
+ *     类名/主题变量/悬停态/深浅色与既有按钮逐字节一致,dsh 升级改样式时
+ *     克隆自动跟随。
+ *   - 最大化/还原走 dockkit 既有 store 动作:注入前沿 React fiber
+ *     (__reactProps$)校验浮窗头部 props.intents.resizeFloat 可取得,取不到
+ *     不注入(宁缺毋滥)+一条诊断日志;点击经 intents.resizeFloat(paneId, rect)
+ *     下发矩形——与宿主拖拽/缩放手势同一通道,操作自然进入宿主布局历史
+ *     与 localStorage 持久化(dsh.sidebar-right.v1.<sessionId>,插件不写)。
+ *   - 还原矩形持久化在插件自有键 dsh.float-maximize.v1.<sessionId>
+ *     (byPane: { [paneId]: { rect, maximizedAt } }),绝不写宿主布局键。
+ *   - 最大化判定 = 插件键存在记录 且 kit 当前矩形 ≈ 铺满矩形(epsilon 内;
+ *     topSlack 吸收 Windows 标题栏模式的 --dsh-dockkit-float-top 钳制)。
+ *     用户在最大化后手动拖动/缩放(kit 矩形偏离铺满超 epsilon)视为接管,
+ *     丢弃记录、按钮回到最大化形态。
+ *   - 单实例互斥:内存 maximizedRef 记「当前最大化 pane」;最大化 B 前先
+ *     还原 A(按 A 记录的矩形)。viewport resize 时最大化浮窗跟随铺满。
+ *   - 清理:浮窗元素从文档移除(收回停靠/关闭都表现为 FloatLayer 不再渲染
+ *     该 pane 的浮窗元素)时删除对应记录。
+ *   - 刷新后:dsh 按自身持久化布局把浮窗以铺满矩形恢复,插件扫描命中
+ *     「记录存在 + 当前矩形 ≈ 铺满」→ 按钮呈还原形态,可正常还原。
+ *
+ * DOM 锚点(0.2.x 前端 bundle 实证,均为宿主自有 data 属性,无类名依赖):
+ *   - 浮窗元素(可见浮层,唯一含 grip 头部):[data-dockkit-float="<paneId>"]
+ *     且内部含 header[data-dockkit-float-grip]
+ *   - 会话容器:[data-sidebar-right-session="<sessionId>"]
+ *   - 既有按钮:button[data-dockkit-float-dock](侧边栏/收回)、
+ *     button[data-dockkit-float-close](关闭)
+ *   坐标空间:浮窗元素 position:fixed(样式经 --dsh-dockkit-float-x/y/width/
+ *   height 注入),FloatRect 即视口坐标系,铺满矩形 = {0,0,innerWidth,innerHeight}
+ *   (宿主自身的钳制规则保持生效,插件不越界)。
+ *
+ * 降级:锚定失败(dsh 升级改版找不到既有按钮,连续多轮软失败)或 fiber 上
+ * 取不到 resizeFloat → 停止注入 + 一条诊断日志,页面无任何残留/可见异常。
+ *
+ * 纯逻辑(fillRect/isViewportFilling/planMaximizeClick/decideFloatState/
+ * dropRecord/encode/decodeRecords)挂 globalThis.__fenixFloatMaximizeLogic,
+ * tests/maximize-logic.test.mjs 在 Node 直跑。
+ */
+(function () {
+	'use strict'
+
+	/* ────────────────────────── 纯逻辑(无 DOM 依赖) ────────────────────────── */
+
+	/** 矩形相等判定 epsilon(px):吸收亚像素取整与宿主钳制的边缘误差。 */
+	var EPS_PX = 4
+
+	/** 铺满视口矩形(视口坐标系,与浮窗 position:fixed 一致)。 */
+	function fillRect(viewport) {
+		return { x: 0, y: 0, width: viewport.width, height: viewport.height }
+	}
+
+	/**
+	 * 最大化判定:矩形是否(近似)铺满视口。
+	 * @param rect 待判定矩形 {x,y,width,height}
+	 * @param viewport {width,height}
+	 * @param options {eps?, topSlack?} topSlack 吸收 Windows 标题栏模式宿主把
+	 *   top 钳到 --dsh-dockkit-float-top 的偏移(铺满矩形 y=0 被钳到 topSlack)。
+	 */
+	function isViewportFilling(rect, viewport, options) {
+		var eps = options && Number.isFinite(options.eps) ? options.eps : EPS_PX
+		var topSlack = options && Number.isFinite(options.topSlack) && options.topSlack > 0 ? options.topSlack : 0
+		if (!rect || !viewport) return false
+		return (
+			Number.isFinite(rect.x) && Number.isFinite(rect.y) &&
+			Number.isFinite(rect.width) && Number.isFinite(rect.height) &&
+			rect.width >= viewport.width - eps &&
+			rect.height >= viewport.height - eps &&
+			rect.x <= eps &&
+			rect.y <= topSlack + eps
+		)
+	}
+
+	/**
+	 * 最大化按钮点击决策。
+	 * @param input {record, currentRect, viewport, topSlack}
+	 *   record: 插件键中该 pane 的现有记录({rect,maximizedAt})或 null
+	 * @returns {action:'restore'|'maximize', preMaxRect}
+	 *   restore: 当前处于最大化态 → 还原到 record.rect(preMaxRect 携带它)
+	 *   maximize: 进入最大化 → 先记录 preMaxRect(当前矩形)再下发铺满
+	 */
+	function planMaximizeClick(input) {
+		var record = input.record
+		var filling = record !== null && record !== undefined &&
+			isViewportFilling(input.currentRect, input.viewport, { topSlack: input.topSlack })
+		if (filling) return { action: 'restore', preMaxRect: record.rect }
+		return { action: 'maximize', preMaxRect: input.currentRect }
+	}
+
+	/**
+	 * 扫描期状态判定(注入后每次同步调用)。
+	 * @returns {state:'idle'|'maximized', record}
+	 *   idle: 无记录(呈最大化按钮)或接管(记录被丢弃,呈最大化按钮)
+	 *   maximized: 记录存在且当前矩形 ≈ 铺满(呈还原按钮)
+	 */
+	function decideFloatState(input) {
+		var record = input.record
+		if (record === null || record === undefined) return { state: 'idle', record: null }
+		if (isViewportFilling(input.currentRect, input.viewport, { topSlack: input.topSlack })) {
+			return { state: 'maximized', record: record }
+		}
+		/* 记录存在但 kit 矩形偏离铺满 → 用户接管(手动拖动/缩放),丢弃记录 */
+		return { state: 'idle', record: null }
+	}
+
+	/**
+	 * 互斥决策:最大化 target 前是否需要先还原其它浮窗。
+	 * @returns 需要先还原时返回 true(target 已是最大化者时返回 false)。
+	 */
+	function planMutualRestore(maximizedRef, sessionId, paneId) {
+		if (!maximizedRef) return false
+		return maximizedRef.sessionId !== sessionId || maximizedRef.paneId !== paneId
+	}
+
+	/**
+	 * 记录清理:从 byPane 映射中删除指定 pane 的记录(浮窗收回/关闭时)。
+	 * @returns 新映射(无该记录时返回原引用,调用方可据此跳过写盘)。
+	 */
+	function dropRecord(byPane, paneId) {
+		if (!byPane || !(paneId in byPane)) return byPane
+		var next = {}
+		for (var key in byPane) if (key !== paneId) next[key] = byPane[key]
+		return next
+	}
+
+	/** 记录映射 → 持久化 JSON(形状恒定,便于排障与迁移)。 */
+	function encodeRecords(byPane) {
+		return JSON.stringify({ version: 1, byPane: byPane })
+	}
+
+	/** 持久化 JSON → 记录映射(损坏/形状漂移一律返回空映射,自愈)。 */
+	function decodeRecords(raw) {
+		var out = {}
+		if (typeof raw !== 'string') return out
+		try {
+			var parsed = JSON.parse(raw)
+			var byPane = parsed && typeof parsed === 'object' ? parsed.byPane : null
+			if (!byPane || typeof byPane !== 'object') return out
+			for (var paneId in byPane) {
+				var rec = byPane[paneId]
+				var rect = rec && typeof rec === 'object' ? rec.rect : null
+				if (
+					rect && typeof rect === 'object' &&
+					Number.isFinite(rect.x) && Number.isFinite(rect.y) &&
+					Number.isFinite(rect.width) && rect.width > 0 &&
+					Number.isFinite(rect.height) && rect.height > 0
+				) {
+					out[paneId] = {
+						rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+						maximizedAt: rec && Number.isFinite(rec.maximizedAt) ? rec.maximizedAt : 0
+					}
+				}
+			}
+			return out
+		} catch (_invalidJson) {
+			return out
+		}
+	}
+
+	/* 纯逻辑导出(Node 直跑测试入口);随后浏览器装载段再挂 DOM 逻辑。 */
+	if (typeof globalThis !== 'undefined') {
+		globalThis.__fenixFloatMaximizeLogic = {
+			EPS_PX: EPS_PX,
+			fillRect: fillRect,
+			isViewportFilling: isViewportFilling,
+			planMaximizeClick: planMaximizeClick,
+			decideFloatState: decideFloatState,
+			planMutualRestore: planMutualRestore,
+			dropRecord: dropRecord,
+			encodeRecords: encodeRecords,
+			decodeRecords: decodeRecords
+		}
+	}
+
+	/* ────────────────────────── 浏览器 DOM 缝(仅浏览器装载) ────────────────────────── */
+
+	if (typeof window === 'undefined' || !window.__ModuleLoader__) return
+
+	var PLUGIN_ID = 'fenix-dsh-float-maximize'
+	var STORAGE_PREFIX = 'dsh.float-maximize.v1.'
+	var BTN_ATTR = 'data-fenix-float-maximize'
+
+	/* 两态图标(描边风格,对齐宿主图标的 stroke 语义;克隆的 svg 保留其类名)。 */
+	var ICON_MAXIMIZE = '<rect x="4.5" y="4.5" width="15" height="15" rx="1.5"/>'
+	var ICON_RESTORE =
+		'<rect x="4.5" y="8.5" width="11" height="11" rx="1.5"/>' +
+		'<path d="M8.5 8.5V6A1.5 1.5 0 0 1 10 4.5h8A1.5 1.5 0 0 1 19.5 6v8a1.5 1.5 0 0 1-1.5 1.5h-2.5"/>'
+
+	var retired = false
+	var scheduled = false
+	/** 当前最大化浮窗 {sessionId, paneId, rect, intents}(互斥与 resize 跟随锚点)。 */
+	var maximizedRef = null
+	/** section 元素 → 跟踪项。 */
+	var tracked = new Map()
+	var removalObserver = null
+
+	function retireOnce(reason) {
+		if (retired) return
+		retired = true
+		try {
+			console.warn('[' + PLUGIN_ID + '] 停止注入:' + reason)
+		} catch (_consoleUnavailable) { /* 静默 */ }
+	}
+
+	function storageKey(sessionId) {
+		return STORAGE_PREFIX + sessionId
+	}
+
+	function loadRecords(sessionId) {
+		try {
+			var raw = window.localStorage.getItem(storageKey(sessionId))
+			return raw === null ? {} : decodeRecords(raw)
+		} catch (_storageUnavailable) {
+			return {}
+		}
+	}
+
+	function saveRecords(sessionId, byPane) {
+		try {
+			var empty = true
+			for (var _k in byPane) { empty = false; break }
+			if (empty) window.localStorage.removeItem(storageKey(sessionId))
+			else window.localStorage.setItem(storageKey(sessionId), encodeRecords(byPane))
+		} catch (_storageWriteFailed) { /* 配额/隐私模式:最大化仍当轮生效,仅不持久 */ }
+	}
+
+	/**
+	 * 沿 React fiber 取浮窗头部的 BoundActions(含 resizeFloat)。
+	 * @returns intents 或 undefined(props 缺失/形状漂移/无 resizeFloat)。
+	 */
+	function readIntents(headerEl) {
+		try {
+			var keys = Object.keys(headerEl)
+			for (var i = 0; i < keys.length; i++) {
+				if (keys[i].indexOf('__reactProps$') !== 0) continue
+				var props = headerEl[keys[i]]
+				var intents = props && props.intents
+				if (intents && typeof intents.resizeFloat === 'function' && typeof props.paneId === 'string') return intents
+				return undefined
+			}
+		} catch (_fiberUnavailable) { /* 保持 undefined */ }
+		return undefined
+	}
+
+	/** 测量浮窗当前矩形(position:fixed → 视口坐标系,含宿主钳制后的实际形态)。 */
+	function measureRect(sectionEl) {
+		var rect = sectionEl.getBoundingClientRect()
+		return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+	}
+
+	/** Windows 标题栏模式的宿主钳制偏移(--dsh-dockkit-float-top),非该模式为 0。 */
+	function topSlackOf(sectionEl) {
+		try {
+			var value = window.getComputedStyle(sectionEl).getPropertyValue('--dsh-dockkit-float-top')
+			var parsed = parseFloat(value)
+			return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+		} catch (_styleUnavailable) {
+			return 0
+		}
+	}
+
+	function viewportNow() {
+		return { width: window.innerWidth, height: window.innerHeight }
+	}
+
+	function findFloatSection(sessionId, paneId) {
+		try {
+			return document.querySelector(
+				'[data-sidebar-right-session="' + cssEscape(sessionId) + '"] [data-dockkit-float="' + cssEscape(paneId) + '"]'
+			)
+		} catch (_selectorFailed) {
+			return null
+		}
+	}
+
+	function cssEscape(value) {
+		return (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') ? CSS.escape(value) : String(value).replace(/"/g, '\\"')
+	}
+
+	/** 下发矩形(dockkit resizeFloat store 动作;与宿主缩放手势同一通道)。 */
+	function dispatchResize(intents, paneId, rect) {
+		try {
+			intents.resizeFloat(paneId, rect)
+		} catch (error) {
+			try {
+				console.warn('[' + PLUGIN_ID + '] resizeFloat 下发失败(pane ' + String(paneId) + '):' + String(error))
+			} catch (_consoleUnavailable) { /* 静默 */ }
+		}
+	}
+
+	function setIcon(button, state) {
+		var svg = button.tagName === 'svg' ? button : button.querySelector('svg')
+		if (!svg) return
+		var path = state === 'restore' ? ICON_RESTORE : ICON_MAXIMIZE
+		svg.setAttribute('viewBox', '0 0 24 24')
+		svg.innerHTML =
+			'<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
+			path +
+			'</g>'
+	}
+
+	function setButtonState(button, state) {
+		var maximized = state === 'maximized'
+		button.setAttribute(BTN_ATTR, maximized ? 'restore' : 'maximize')
+		button.setAttribute('aria-label', maximized ? '还原' : '最大化')
+		button.setAttribute('title', maximized ? '还原' : '最大化')
+		setIcon(button, maximized ? 'restore' : 'maximize')
+	}
+
+	/**
+	 * 注入最大化按钮:深拷贝「侧边栏」按钮(类名/主题/悬停态逐字节一致),
+	 * 换最大化图标与提示,插入其左侧。注入前先校验 fiber 可取得 resizeFloat。
+	 * @returns 注入的按钮,或 null(锚点缺失/fiber 不符,不注入)。
+	 */
+	function ensureButton(sectionEl, sessionId, paneId) {
+		var header = sectionEl.querySelector('header[data-dockkit-float-grip]')
+		var dockBtn = header ? header.querySelector('button[data-dockkit-float-dock]') : null
+		if (!header || !dockBtn) return null
+		var intents = readIntents(header)
+		if (!intents) {
+			retireOnce('浮窗头部 React fiber 上取不到含 resizeFloat 的 BoundActions(dockkit 内部结构变更?),不注入')
+			return null
+		}
+		var existing = header.querySelector('[' + BTN_ATTR + ']')
+		if (existing) return existing
+		var button = dockBtn.cloneNode(true)
+		button.removeAttribute('data-dockkit-float-dock')
+		/* React 受控属性清干净:克隆体归插件管,宿主更新不会误触 */
+		if (button.tagName === 'BUTTON') button.type = 'button'
+		setButtonState(button, 'idle')
+		button.addEventListener('pointerdown', function (event) { event.stopPropagation() })
+		button.addEventListener('click', function (event) {
+			event.stopPropagation()
+			onMaximizeClick(sectionEl, sessionId, paneId, button)
+		})
+		dockBtn.parentNode.insertBefore(button, dockBtn)
+		return button
+	}
+
+	function clearMaximizedRef(sessionId, paneId) {
+		if (maximizedRef && maximizedRef.sessionId === sessionId && maximizedRef.paneId === paneId) maximizedRef = null
+	}
+
+	/** 还原互斥锚点指向的浮窗(按其记录矩形;DOM 查找优先,失联退回捕获的 intents)。 */
+	function restoreMaximized(ref) {
+		var byPane = loadRecords(ref.sessionId)
+		var next = dropRecord(byPane, ref.paneId)
+		if (next !== byPane) saveRecords(ref.sessionId, next)
+		var section = findFloatSection(ref.sessionId, ref.paneId)
+		var intents = null
+		if (section) {
+			var header = section.querySelector('header[data-dockkit-float-grip]')
+			if (header) intents = readIntents(header)
+		}
+		if (!intents && ref.intents) intents = ref.intents
+		if (intents) dispatchResize(intents, ref.paneId, ref.rect)
+		maximizedRef = null
+	}
+
+	function onMaximizeClick(sectionEl, sessionId, paneId, button) {
+		if (retired) return
+		var header = sectionEl.querySelector('header[data-dockkit-float-grip]')
+		var intents = header ? readIntents(header) : undefined
+		if (!intents) {
+			retireOnce('点击时浮窗头部 fiber 不可达(intents/resizeFloat 缺失),停止注入')
+			return
+		}
+		var viewport = viewportNow()
+		var byPane = loadRecords(sessionId)
+		var record = Object.prototype.hasOwnProperty.call(byPane, paneId) ? byPane[paneId] : null
+		var plan = planMaximizeClick({
+			record: record,
+			currentRect: measureRect(sectionEl),
+			viewport: viewport,
+			topSlack: topSlackOf(sectionEl)
+		})
+		if (plan.action === 'restore') {
+			/* 先落记录再下发:style 变更观察器回读时记录已不在,零回环 */
+			var restored = dropRecord(byPane, paneId)
+			if (restored !== byPane) saveRecords(sessionId, restored)
+			clearMaximizedRef(sessionId, paneId)
+			setButtonState(button, 'idle')
+			dispatchResize(intents, paneId, plan.preMaxRect)
+			return
+		}
+		/* 单实例互斥:最大化 B 前先还原 A */
+		if (planMutualRestore(maximizedRef, sessionId, paneId)) restoreMaximized(maximizedRef)
+		byPane[paneId] = { rect: plan.preMaxRect, maximizedAt: Date.now() }
+		saveRecords(sessionId, byPane)
+		maximizedRef = { sessionId: sessionId, paneId: paneId, rect: plan.preMaxRect, intents: intents }
+		setButtonState(button, 'maximized')
+		dispatchResize(intents, paneId, fillRect(viewport))
+	}
+
+	/** 注入后每次同步:按「记录 + 当前矩形」刷新按钮形态,接管时丢弃记录。 */
+	function syncState(sectionEl, entry) {
+		var byPane = loadRecords(entry.sessionId)
+		var has = Object.prototype.hasOwnProperty.call(byPane, entry.paneId)
+		var record = has ? byPane[entry.paneId] : null
+		var decision = decideFloatState({
+			record: record,
+			currentRect: measureRect(sectionEl),
+			viewport: viewportNow(),
+			topSlack: topSlackOf(sectionEl)
+		})
+		if (record !== null && decision.record === null) {
+			/* 用户接管:丢弃记录 */
+			var next = dropRecord(byPane, entry.paneId)
+			if (next !== byPane) saveRecords(entry.sessionId, next)
+		}
+		if (decision.state === 'maximized') {
+			/* intents 沿用注入期捕获的引用(store 动作闭包与重渲染无关) */
+			maximizedRef = {
+				sessionId: entry.sessionId,
+				paneId: entry.paneId,
+				rect: decision.record.rect,
+				intents: entry.intents || undefined
+			}
+		} else {
+			clearMaximizedRef(entry.sessionId, entry.paneId)
+		}
+		if (entry.button) setButtonState(entry.button, decision.state)
+	}
+
+	function disposeTracked(sectionEl, entry) {
+		try { entry.attrObserver.disconnect() } catch (_alreadyDisconnected) { /* 忽略 */ }
+		tracked.delete(sectionEl)
+		var byPane = loadRecords(entry.sessionId)
+		var next = dropRecord(byPane, entry.paneId)
+		if (next !== byPane) saveRecords(entry.sessionId, next)
+		clearMaximizedRef(entry.sessionId, entry.paneId)
+	}
+
+	function ensureTracked(sectionEl, sessionId, paneId) {
+		var entry = tracked.get(sectionEl)
+		if (entry && entry.paneId === paneId) {
+			syncState(sectionEl, entry)
+			return
+		}
+		if (entry) disposeTracked(sectionEl, entry)
+		var button = ensureButton(sectionEl, sessionId, paneId)
+		var header = sectionEl.querySelector('header[data-dockkit-float-grip]')
+		var intents = header ? readIntents(header) : undefined
+		var attrObserver = new MutationObserver(function () { scheduleScan() })
+		attrObserver.observe(sectionEl, { attributes: true, attributeFilter: ['style', 'data-dockkit-float'] })
+		entry = { sessionId: sessionId, paneId: paneId, button: button, intents: intents, attrObserver: attrObserver }
+		tracked.set(sectionEl, entry)
+		syncState(sectionEl, entry)
+	}
+
+	/** 全量扫描:跟踪可见浮窗、清理失联浮窗。rAF 合并 DOM 变更。 */
+	function scan() {
+		if (retired) return
+		var containers
+		try {
+			containers = document.querySelectorAll('[data-sidebar-right-session]')
+		} catch (_selectorFailed) {
+			return
+		}
+		var seen = new Set()
+		for (var i = 0; i < containers.length; i++) {
+			var container = containers[i]
+			var sessionId = container.getAttribute('data-sidebar-right-session')
+			if (!sessionId) continue
+			var floats = container.querySelectorAll('[data-dockkit-float]')
+			for (var j = 0; j < floats.length; j++) {
+				var section = floats[j]
+				/* 仅跟踪可见浮层(FloatLayer 产物,唯一含 grip 头部);
+				   TabCell 的保留 cell(hidden/无头部)不跟踪 */
+				if (!section.querySelector('header[data-dockkit-float-grip]')) continue
+				if (section.closest('[hidden],[aria-hidden="true"]')) continue
+				var paneId = section.getAttribute('data-dockkit-float')
+				if (!paneId) continue
+				seen.add(section)
+				ensureTracked(section, sessionId, paneId)
+			}
+		}
+		/* 清理:元素已离开文档(收回停靠/关闭)→ 删记录、断观察器 */
+		tracked.forEach(function (entry, section) {
+			if (!section.isConnected) disposeTracked(section, entry)
+		})
+	}
+
+	function scheduleScan() {
+		if (scheduled || retired) return
+		scheduled = true
+		window.requestAnimationFrame(function () {
+			scheduled = false
+			scan()
+		})
+	}
+
+	/** 视口尺寸变化:最大化浮窗跟随铺满新视口。 */
+	function onViewportResize() {
+		if (retired || !maximizedRef) return
+		var ref = maximizedRef
+		var section = findFloatSection(ref.sessionId, ref.paneId)
+		if (!section) return
+		var header = section.querySelector('header[data-dockkit-float-grip]')
+		var intents = header ? readIntents(header) : undefined
+		if (!intents) return
+		dispatchResize(intents, ref.paneId, fillRect(viewportNow()))
+	}
+
+	function start() {
+		if (retired) return
+		removalObserver = new MutationObserver(scheduleScan)
+		removalObserver.observe(document.body, { childList: true, subtree: true })
+		window.addEventListener('resize', onViewportResize)
+		scan()
+	}
+
+	window.__ModuleLoader__.load({
+		id: PLUGIN_ID,
+		factory: function () {
+			if (document.body) start()
+			else document.addEventListener('DOMContentLoaded', start, { once: true })
+			/* client 模块本身也是 cordis 插件:loader 要求 factory 返回含 apply 的
+			   对象(对齐 clipboard-fallback 先例);全部逻辑已在监听器就位。 */
+			return { apply: function () {} }
+		}
+	})
+})()
