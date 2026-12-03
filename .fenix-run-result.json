@@ -1,32 +1,32 @@
 {
- "status": "success",
- "spec": "add-float-maximize-and-session-resume",
- "summary": "验证修复轮完成。R1 复核：8 个失败场景断言（exit_code/BUNDLE-OK/PROFILE-REG-OK/BOOT-CLEAN-OK/web DOM 断言）均为健康实例正确期望，web-boot.log 堆栈（FenixSessionResume.isActiveImpl←isActiveSession←runOne←Timeout._onTimeout）坐实 BUG-01 为真实产品缺陷，零场景缺陷。R2 修复：isActiveImpl 闭包在 setTimeout 调度链（无 inject 作用域）解引用 ctx.agents 触发 cordis without-inject 宿主 fatal——改为 ctx.inject(['agents']) 作用域内解析并捕获普通引用（bindLiveAgents/liveAgentsRef），调度链只触捕获引用与 static inject 服务；agents 未装载时预检降级为发送前 agent.status 校验（resolveAgent 运行中会话返回 live agent，跳过语义不丢）；补 cordis 语义忠实替身（白名单外属性读取必抛 without inject）回归守卫 5 用例、旧缺陷形态证伪红 2 用例；vitest 62 绿(+5)、typecheck 0、maximize 29 绿、patch 脚本 10 绿。R3 真机探针：修复后 lib 装验证实例双 boot 零 fatal、装配四断言（组合 bundle 含 float-maximize client.js/profile 双 insert 条目/node_modules 链接可解析/boot 日志零 disabling row）全过、恢复链真机执行（fsas0003 合成「继续」user 消息 @11:00:27、fsas0004 @+30.0s 恰 staggerMs=30000 节奏、fsas0005 非可继续失败码被正确跳过）、崩溃点 runOne→isActiveSession 无抛出宿主存活 45s+；探针签名=clean boot+恢复链 functioning，与派单指纹（fatal load failure/exit 1/502）不一致。证据 .fenix/verify-evidence/add-float-maximize-and-session-resume/repair-probe-summary.json。全量 18 场景重验由验证链承担。风险提示供裁决：7 个 fm-web-* 浮窗场景的「Files 页签」前置步骤（click [data-conversation-tabs] tab has-text Files）在本轮真机探针中不可复现——会话页签条仅 [Chat,Trajectory]、右栏面板切换器仅 [Start]、会话打开零 workspace-files API 请求、dsh-client-ui-sidebar-files 虽在组合 bundle 但 files 视图需经 guide/command 入口触发；上轮 web 场景因后端 502 从未真机绿跑过该步骤（dist 读码推断），若下轮验证该步骤报元素不存在属场景步骤与真实 UI 入口的偏差，非本修复引入（client.js 本轮零改动）。",
- "completed_tasks": [
-  "1.1",
-  "1.2",
-  "1.3",
-  "1.4",
-  "1.5",
-  "2.1",
-  "2.2",
-  "2.3",
-  "2.4",
-  "3.1",
-  "3.2",
-  "3.3",
-  "3.4",
-  "3.5",
-  "3.6",
-  "3.7",
-  "4.1",
-  "4.2"
- ],
- "verification": {
-  "repair_probe": {
-   "scenario_id": "fm-instance-assembly-checks",
-   "fingerprint": "probe=clean-boot-x2-zero-fatal+assembly-4-assertions-pass+resume-chain-live-executed(fsas0003@11:00:27,fsas0004@+30.0s)+crash-site-runOne→isActiveSession-no-throw; dispatch-was=fatal load failure cannot get property agents without inject/exit 1/INDEX-CODE:502",
-   "matches_dispatch": false
+  "status": "success",
+  "spec": "add-float-maximize-and-session-resume",
+  "summary": "验证修复轮（原地打回第 2 轮）完成。R1 复核：judge 第 3 轮 7 个失败 web 场景断言均为健康实例正确期望（场景文件已被 judge 原地修复），确属真实产品缺陷——client.js readIntents 直读 header __reactProps$（宿主 r$ pane 组件渲染 grip header 时 intents/paneId 不进 DOM props，只挂其 fiber.return depth=1 的 memoizedProps），取不到即 retireOnce 全局永久停机、最大化按钮永不注入。R2 修复（commit f6740b6）：readIntents 改 __reactFiber$→fiber.return 有界上行（深度上限 6、resizeFloat 函数+paneId 严格匹配防跨 pane 误配、近者优先）；retireOnce 改 diagnoseOnce 逐浮窗降级；syncState 补失联按钮重注入守卫；readIntentsFromFiber 纯对象化入单测——maximize 39(+10) + patch 10 + vitest 62 全绿、typecheck 0。R3 真机探针（修复后产物装隔离实例）：按钮注入/铺满 1280×800/还原逐像素回矩形/dockback 清理/1440×900 第二视口全过，boot 零 fatal、console 零错误零降级警告；探针另证 mutex 旧点击序纯指针不可达（最大化即激活置顶铺满遮蔽第二浮窗，互斥决策保持单测覆盖）与 refresh 场景 reload 后激活会话漂移，两场景文件原地修正（18 条目数不变、形状校验过）。全量 18 场景重验由验证链承担。",
+  "completed_tasks": [
+    "1.1",
+    "1.2",
+    "1.3",
+    "1.4",
+    "1.5",
+    "2.1",
+    "2.2",
+    "2.3",
+    "2.4",
+    "3.1",
+    "3.2",
+    "3.3",
+    "3.4",
+    "3.5",
+    "3.6",
+    "3.7",
+    "4.1",
+    "4.2"
+  ],
+  "verification": {
+    "repair_probe": {
+      "scenario_id": "fm-web-float-open-button-injection",
+      "fingerprint": "probe=max-button-injected(grip[最大化|收回到侧边栏|关闭])+fill-1280x800-exact-vars+restore-exact-rect(160,120,380,300)+dockback-cleanup-maximize-form+alt-viewport-1440x900-pass+boot-zero-fatal+console-zero-error-zero-plugin-warning; dispatch-round3-was=max-button-never-injected(retireOnce global stop, console warn fiber 取不到 resizeFloat)/7-scenario-chain-fail; dispatch-round1-was=fatal load failure cannot get property agents without inject/exit 1/INDEX-CODE:502",
+      "matches_dispatch": false
+    }
   }
- }
 }
