@@ -5,7 +5,7 @@ dsh web 右侧栏浮窗标题栏最大化/还原按钮：文件右键「在悬�
 ## 机制
 
 - **注入**：MutationObserver 跟随浮窗创建销毁；锚定浮窗头部既有「侧边栏」按钮（`button[data-dockkit-float-dock]`），`cloneNode(true)` 深拷贝后换最大化/还原两态图标与提示，插入其左侧——最终标题栏从左到右为：最大化、侧边栏、关闭，样式（类名、主题变量、悬停态、深浅色）与既有按钮逐字节一致。
-- **最大化/还原**：点击经浮窗头部 React fiber（`__reactProps$`）取得 dockkit 既有 `resizeFloat` store 动作，下发铺满视口矩形 `{0, 0, innerWidth, innerHeight}`。这是宿主拖拽/缩放手势走的同一通道，操作自然进入宿主布局历史与持久化，行为与手动拖出的矩形完全一致；插件不直接改 DOM 几何，不写宿主布局键。
+- **最大化/还原**：点击经浮窗头部 React fiber 取得 dockkit 既有 `resizeFloat` store 动作（从头部元素 `__reactFiber$` 沿 `fiber.return` 上行取宿主浮窗 pane 组件的 `intents`——intents/paneId 不在 header 的 DOM props 上，0.2.x dist 实证契约），下发铺满视口矩形 `{0, 0, innerWidth, innerHeight}`。这是宿主拖拽/缩放手势走的同一通道，操作自然进入宿主布局历史与持久化，行为与手动拖出的矩形完全一致；插件不直接改 DOM 几何，不写宿主布局键。
 - **还原矩形**：存插件自有键 `dsh.float-maximize.v1.<sessionId>`（`byPane: { [paneId]: { rect, maximizedAt } }`），与宿主 `dsh.sidebar-right.v1.*` 完全隔离。
 - **单实例互斥**：同一时刻至多一个浮窗最大化；最大化 B 前先还原 A（各自恢复记录的矩形）。
 - **视口跟随**：最大化状态下浏览器视口尺寸变化，浮窗重新铺满新视口；还原记录不受影响。
@@ -15,7 +15,7 @@ dsh web 右侧栏浮窗标题栏最大化/还原按钮：文件右键「在悬�
 
 ## 降级
 
-- 锚定失败（dsh 升级改版找不到既有按钮）或 fiber 上取不到 `resizeFloat`：插件停止注入并在控制台输出一条诊断日志，页面无任何残留与可见异常。升级 dsh 后可跑下方冒烟清单确认。
+- 锚定失败（dsh 升级改版找不到既有按钮）或 fiber 上取不到 `resizeFloat`：该浮窗不注入并在控制台输出一条诊断日志（全局只记一次，后续浮窗继续尝试、不做全局永久停机），页面无任何残留与可见异常。升级 dsh 后可跑下方冒烟清单确认。
 
 ## 安装
 

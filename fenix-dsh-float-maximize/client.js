@@ -10,10 +10,17 @@
  *     「侧边栏」按钮,cloneNode(true) 深拷贝后替换图标与提示,插入其左侧——
  *     类名/主题变量/悬停态/深浅色与既有按钮逐字节一致,dsh 升级改样式时
  *     克隆自动跟随。
- *   - 最大化/还原走 dockkit 既有 store 动作:注入前沿 React fiber
- *     (__reactProps$)校验浮窗头部 props.intents.resizeFloat 可取得,取不到
- *     不注入(宁缺毋滥)+一条诊断日志;点击经 intents.resizeFloat(paneId, rect)
- *     下发矩形——与宿主拖拽/缩放手势同一通道,操作自然进入宿主布局历史
+ *   - 最大化/还原走 dockkit 既有 store 动作:注入前沿 React fiber 校验可取
+ *     得 intents.resizeFloat,取不到不注入(宁缺毋滥)。fiber 契约(0.2.x
+ *     dist 实证,2026-12-03 验证轮 judge/admin 双取证):宿主
+ *     r$({paneId,tab,labels,intents,...}) 渲染 <header data-dockkit-float-grip>
+ *     时 intents/paneId 不进 DOM props(header 的 __reactProps$ 仅
+ *     className、data 属性、onPointerDown、children,外层 div[data-dockkit-float]
+ *     同样无 intents),只挂在该组件 fiber 的 memoizedProps——即 header 元素
+ *     fiber 的 .return(depth=1)。故从 __reactFiber$ 起沿 .return 有界上行,
+ *     严格校验(resizeFloat 函数 + paneId 与 data-dockkit-float 一致,近者
+ *     优先)后取 BoundActions。点击经 intents.resizeFloat(paneId, rect) 下发
+ *     矩形——与宿主拖拽/缩放手势同一通道,操作自然进入宿主布局历史
  *     与 localStorage 持久化(dsh.sidebar-right.v1.<sessionId>,插件不写)。
  *   - 还原矩形持久化在插件自有键 dsh.float-maximize.v1.<sessionId>
  *     (byPane: { [paneId]: { rect, maximizedAt } }),绝不写宿主布局键。
@@ -38,8 +45,10 @@
  *   height 注入),FloatRect 即视口坐标系,铺满矩形 = {0,0,innerWidth,innerHeight}
  *   (宿主自身的钳制规则保持生效,插件不越界)。
  *
- * 降级:锚定失败(dsh 升级改版找不到既有按钮,连续多轮软失败)或 fiber 上
- * 取不到 resizeFloat → 停止注入 + 一条诊断日志,页面无任何残留/可见异常。
+ * 降级:锚定失败(dsh 升级改版找不到既有按钮)或 fiber 上取不到 resizeFloat
+ * → 仅该浮窗不注入 + 一条诊断日志(全局只记一次),页面无任何残留/可见异常,
+ * 后续浮窗继续尝试——不做全局永久停机(2026-12-03 验证轮实证:首浮窗缝失配
+ * 即全局停机会把单点失配放大成整插件 dead-on-arrival)。
  *
  * 纯逻辑(fillRect/isViewportFilling/planMaximizeClick/decideFloatState/
  * dropRecord/encode/decodeRecords)挂 globalThis.__fenixFloatMaximizeLogic,
@@ -52,6 +61,13 @@
 
 	/** 矩形相等判定 epsilon(px):吸收亚像素取整与宿主钳制的边缘误差。 */
 	var EPS_PX = 4
+
+	/**
+	 * readIntents 沿 fiber.return 上行的深度上限。depth=1 即宿主 r$ 浮窗
+	 * pane 组件(0.2.x dist 实证契约);上限只作防御(链异常拉长/环引用时
+	 * 有界终止),严格形状校验保证命中者必为 intents 携带者。
+	 */
+	var FIBER_WALK_MAX_DEPTH = 6
 
 	/** 铺满视口矩形(视口坐标系,与浮窗 position:fixed 一致)。 */
 	function fillRect(viewport) {
@@ -169,6 +185,7 @@
 	if (typeof globalThis !== 'undefined') {
 		globalThis.__fenixFloatMaximizeLogic = {
 			EPS_PX: EPS_PX,
+			FIBER_WALK_MAX_DEPTH: FIBER_WALK_MAX_DEPTH,
 			fillRect: fillRect,
 			isViewportFilling: isViewportFilling,
 			planMaximizeClick: planMaximizeClick,
@@ -176,8 +193,68 @@
 			planMutualRestore: planMutualRestore,
 			dropRecord: dropRecord,
 			encodeRecords: encodeRecords,
-			decodeRecords: decodeRecords
+			decodeRecords: decodeRecords,
+			readIntentsFromFiber: readIntentsFromFiber,
+			readIntents: readIntents
 		}
+	}
+
+	/* ────────────────────────── fiber 锚定(纯对象操作,Node 可测) ────────────────────────── */
+
+	/**
+	 * 沿 React fiber 有界上行取浮窗 pane 组件的 BoundActions(含 resizeFloat)。
+	 *
+	 * 宿主契约(0.2.x dist 实证,2026-12-03 验证轮 judge/admin 双取证):
+	 * r$({paneId,tab,labels,intents,...}) 渲染 grip header 时 intents/paneId
+	 * 不进 DOM props,只挂在该组件 fiber 的 memoizedProps——即 header 元素
+	 * fiber 的 .return(depth=1)。对命中 props 严格校验形状(resizeFloat 函数
+	 * + paneId 字符串且与 data-dockkit-float 属性一致),近者优先,杜绝把
+	 * 其它层级的同名结构或邻近浮窗的 intents 误配给本浮窗。
+	 *
+	 * @param fiber 起点 fiber(元素自身;depth=0 即 DOM props,合法地无 intents,
+	 *   校验不过自然继续上行)
+	 * @param expectedPaneId 期望 paneId(取自 data-dockkit-float 属性;缺省时
+	 *   仅做形状校验)
+	 * @returns intents 或 undefined(链断/超限/形状不符)。
+	 */
+	function readIntentsFromFiber(fiber, expectedPaneId) {
+		var depth = 0
+		while (fiber && depth <= FIBER_WALK_MAX_DEPTH) {
+			var props = fiber.memoizedProps
+			if (props && typeof props === 'object') {
+				var intents = props.intents
+				if (
+					intents && typeof intents.resizeFloat === 'function' &&
+					typeof props.paneId === 'string' &&
+					(expectedPaneId === undefined || props.paneId === expectedPaneId)
+				) return intents
+			}
+			fiber = fiber.return
+			depth++
+		}
+		return undefined
+	}
+
+	/**
+	 * 沿 React fiber 取浮窗头部的 BoundActions(含 resizeFloat)。
+	 * 从 headerEl 的 __reactFiber$ 起沿 .return 上行——header 自身
+	 * __reactProps$ 无 intents(旧实现即栽在直读 __reactProps$:首浮窗即判
+	 * 失配、retireOnce 全局停机,最大化按钮永不注入,2026-12-03 验证轮实证)。
+	 * @param headerEl grip header 元素
+	 * @param expectedPaneId 期望 paneId(data-dockkit-float 属性值)
+	 * @returns intents 或 undefined(无 fiber key/形状漂移/无 resizeFloat)。
+	 */
+	function readIntents(headerEl, expectedPaneId) {
+		try {
+			if (!headerEl || typeof headerEl !== 'object') return undefined
+			var keys = Object.keys(headerEl)
+			for (var i = 0; i < keys.length; i++) {
+				if (keys[i].indexOf('__reactFiber$') !== 0) continue
+				var intents = readIntentsFromFiber(headerEl[keys[i]], expectedPaneId)
+				if (intents) return intents
+			}
+		} catch (_fiberUnavailable) { /* 保持 undefined */ }
+		return undefined
 	}
 
 	/* ────────────────────────── 浏览器 DOM 缝(仅浏览器装载) ────────────────────────── */
@@ -194,19 +271,24 @@
 		'<rect x="4.5" y="8.5" width="11" height="11" rx="1.5"/>' +
 		'<path d="M8.5 8.5V6A1.5 1.5 0 0 1 10 4.5h8A1.5 1.5 0 0 1 19.5 6v8a1.5 1.5 0 0 1-1.5 1.5h-2.5"/>'
 
-	var retired = false
 	var scheduled = false
+	/** 诊断日志已输出(全局一次,不刷屏)。 */
+	var diagnosed = false
 	/** 当前最大化浮窗 {sessionId, paneId, rect, intents}(互斥与 resize 跟随锚点)。 */
 	var maximizedRef = null
 	/** section 元素 → 跟踪项。 */
 	var tracked = new Map()
 	var removalObserver = null
 
-	function retireOnce(reason) {
-		if (retired) return
-		retired = true
+	/**
+	 * 缝失配诊断:全局只记一次。仅该浮窗不注入,后续浮窗继续尝试——
+	 * 不做全局永久停机(见文件头「降级」段)。
+	 */
+	function diagnoseOnce(reason) {
+		if (diagnosed) return
+		diagnosed = true
 		try {
-			console.warn('[' + PLUGIN_ID + '] 停止注入:' + reason)
+			console.warn('[' + PLUGIN_ID + '] ' + reason)
 		} catch (_consoleUnavailable) { /* 静默 */ }
 	}
 
@@ -230,24 +312,6 @@
 			if (empty) window.localStorage.removeItem(storageKey(sessionId))
 			else window.localStorage.setItem(storageKey(sessionId), encodeRecords(byPane))
 		} catch (_storageWriteFailed) { /* 配额/隐私模式:最大化仍当轮生效,仅不持久 */ }
-	}
-
-	/**
-	 * 沿 React fiber 取浮窗头部的 BoundActions(含 resizeFloat)。
-	 * @returns intents 或 undefined(props 缺失/形状漂移/无 resizeFloat)。
-	 */
-	function readIntents(headerEl) {
-		try {
-			var keys = Object.keys(headerEl)
-			for (var i = 0; i < keys.length; i++) {
-				if (keys[i].indexOf('__reactProps$') !== 0) continue
-				var props = headerEl[keys[i]]
-				var intents = props && props.intents
-				if (intents && typeof intents.resizeFloat === 'function' && typeof props.paneId === 'string') return intents
-				return undefined
-			}
-		} catch (_fiberUnavailable) { /* 保持 undefined */ }
-		return undefined
 	}
 
 	/** 测量浮窗当前矩形(position:fixed → 视口坐标系,含宿主钳制后的实际形态)。 */
@@ -324,9 +388,9 @@
 		var header = sectionEl.querySelector('header[data-dockkit-float-grip]')
 		var dockBtn = header ? header.querySelector('button[data-dockkit-float-dock]') : null
 		if (!header || !dockBtn) return null
-		var intents = readIntents(header)
+		var intents = readIntents(header, paneId)
 		if (!intents) {
-			retireOnce('浮窗头部 React fiber 上取不到含 resizeFloat 的 BoundActions(dockkit 内部结构变更?),不注入')
+			diagnoseOnce('浮窗头部 React fiber 上取不到含 resizeFloat 的 BoundActions(dockkit 内部结构变更?),本浮窗不注入')
 			return null
 		}
 		var existing = header.querySelector('[' + BTN_ATTR + ']')
@@ -358,7 +422,7 @@
 		var intents = null
 		if (section) {
 			var header = section.querySelector('header[data-dockkit-float-grip]')
-			if (header) intents = readIntents(header)
+			if (header) intents = readIntents(header, ref.paneId)
 		}
 		if (!intents && ref.intents) intents = ref.intents
 		if (intents) dispatchResize(intents, ref.paneId, ref.rect)
@@ -366,11 +430,10 @@
 	}
 
 	function onMaximizeClick(sectionEl, sessionId, paneId, button) {
-		if (retired) return
 		var header = sectionEl.querySelector('header[data-dockkit-float-grip]')
-		var intents = header ? readIntents(header) : undefined
+		var intents = header ? readIntents(header, paneId) : undefined
 		if (!intents) {
-			retireOnce('点击时浮窗头部 fiber 不可达(intents/resizeFloat 缺失),停止注入')
+			diagnoseOnce('点击时浮窗头部 fiber 不可达(intents/resizeFloat 缺失),本次点击不动作')
 			return
 		}
 		var viewport = viewportNow()
@@ -402,6 +465,12 @@
 
 	/** 注入后每次同步:按「记录 + 当前矩形」刷新按钮形态,接管时丢弃记录。 */
 	function syncState(sectionEl, entry) {
+		/* React 重渲染可能移除插件注入的外来按钮:失联即重注入(ensureButton
+		   幂等——先查 header 内已有注入钮再克隆,零重复)。 */
+		if (!entry.button || !entry.button.isConnected) {
+			entry.button = ensureButton(sectionEl, entry.sessionId, entry.paneId)
+			if (!entry.button) return
+		}
 		var byPane = loadRecords(entry.sessionId)
 		var has = Object.prototype.hasOwnProperty.call(byPane, entry.paneId)
 		var record = has ? byPane[entry.paneId] : null
@@ -448,7 +517,7 @@
 		if (entry) disposeTracked(sectionEl, entry)
 		var button = ensureButton(sectionEl, sessionId, paneId)
 		var header = sectionEl.querySelector('header[data-dockkit-float-grip]')
-		var intents = header ? readIntents(header) : undefined
+		var intents = header ? readIntents(header, paneId) : undefined
 		var attrObserver = new MutationObserver(function () { scheduleScan() })
 		attrObserver.observe(sectionEl, { attributes: true, attributeFilter: ['style', 'data-dockkit-float'] })
 		entry = { sessionId: sessionId, paneId: paneId, button: button, intents: intents, attrObserver: attrObserver }
@@ -458,7 +527,6 @@
 
 	/** 全量扫描:跟踪可见浮窗、清理失联浮窗。rAF 合并 DOM 变更。 */
 	function scan() {
-		if (retired) return
 		var containers
 		try {
 			containers = document.querySelectorAll('[data-sidebar-right-session]')
@@ -490,7 +558,7 @@
 	}
 
 	function scheduleScan() {
-		if (scheduled || retired) return
+		if (scheduled) return
 		scheduled = true
 		window.requestAnimationFrame(function () {
 			scheduled = false
@@ -500,18 +568,17 @@
 
 	/** 视口尺寸变化:最大化浮窗跟随铺满新视口。 */
 	function onViewportResize() {
-		if (retired || !maximizedRef) return
+		if (!maximizedRef) return
 		var ref = maximizedRef
 		var section = findFloatSection(ref.sessionId, ref.paneId)
 		if (!section) return
 		var header = section.querySelector('header[data-dockkit-float-grip]')
-		var intents = header ? readIntents(header) : undefined
+		var intents = header ? readIntents(header, ref.paneId) : undefined
 		if (!intents) return
 		dispatchResize(intents, ref.paneId, fillRect(viewportNow()))
 	}
 
 	function start() {
-		if (retired) return
 		removalObserver = new MutationObserver(scheduleScan)
 		removalObserver.observe(document.body, { childList: true, subtree: true })
 		window.addEventListener('resize', onViewportResize)
