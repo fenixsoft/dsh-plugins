@@ -1,42 +1,32 @@
 {
-  "status": "success",
-  "spec": "add-float-maximize-and-session-resume",
-  "summary": "三个能力全部实现并全绿：1) fenix-dsh-float-maximize 纯客户端插件——浮窗标题栏最大化/还原按钮，DOM 缝注入（锚定 data-dockkit-float-dock/close 克隆宿主按钮）、经 React fiber 取 dockkit resizeFloat store 动作下发铺满矩形、还原矩形存插件自有键 dsh.float-maximize.v1、单实例互斥/视口跟随/接管检测/清理/刷新恢复，纯逻辑单测 29 绿；2) scripts/patch-retry-policy.py——bigmodel-cn 写入 retryPolicy(mode always, backoff 5000/600000/0.1) 的幂等文本级补丁脚本，默认 dry-run，四态单测 10 绿，真实 live profile 只读 dry-run 冒烟通过（diff 精确、文件逐字节未变），apply 与重启为文档化人工步骤；3) fenix-dsh-session-resume 宿主插件——dsh 重启后稳定 15s 扫描全部会话日志尾，三判据（回合中断/可继续失败 RATE_LIMIT 等六码/未消费排队用户消息）白名单识别，排除归档/审批挂起门/无用户工作/干净空闲，经 sessionController.resolveAgent + createUserMessage(source user) + agent.followup 控制器同款准入错峰发送固定模板「继续」，每会话每次启动至多一次，vitest 57 绿 + typecheck 0 + tsdown 构建通过；4) 部署文档 docs/help/ 两篇（retry 机制/应用/验证/回滚 + 插件安装/验证清单/回滚）。缝探针修正一处 design 记载：agents cordis 服务无 resolveAgent，恢复通道实际经官方 dsh-schedule 同款 ctx.inject(['sessionController']) 晚绑（控制器 prompt 同一入口），static inject 仍按任务书保持 ['workspaceRegistry','sessionPersistence']。",
-  "completed_tasks": [
-    "1.1",
-    "1.2",
-    "1.3",
-    "1.4",
-    "1.5",
-    "2.1",
-    "2.2",
-    "2.3",
-    "2.4",
-    "3.1",
-    "3.2",
-    "3.3",
-    "3.4",
-    "3.5",
-    "3.6",
-    "3.7",
-    "4.1",
-    "4.2"
-  ],
-  "findings": [
-    {
-      "type": "deliverable-dispute",
-      "element": "fenix-dsh-session-resume/cordis.patch.yml 语境下的「agents 服务解析 Agent」（tasks 3.4 / design D5 表述）",
-      "current": "缝探针实证：cordis 'agents' 服务（dsh-agent）只有 create/resume/register/get/list，无 resolveAgent；带 resume 语义的 resolveAgent 在 dsh-api-session-controller 的 'sessionController' 服务上（控制器 Remote prompt 第一行同一入口），官方 dsh-schedule 插件即以 ctx.inject(['sessionController']) 消费",
-      "suggestion": "实现按真实缝落地：static inject 保持任务书字面 ['workspaceRegistry','sessionPersistence']，sessionController 经 ctx.inject 可用性回调晚绑（官方先例同款姿势）；spec「经注入的 agents 服务」按「控制器同款准入入口」的实质语义达成，验收基准不变"
-    }
-  ],
-  "verification": {
-    "tests": {
-      "maximize-logic": "node fenix-dsh-float-maximize/tests/maximize-logic.test.mjs → 29 passed, 0 failed",
-      "patch-retry-policy": "python3 scripts/tests/test_patch_retry_policy.py → 10 passed, 0 failed",
-      "session-resume": "pnpm vitest run（fenix-dsh-session-resume）→ 57 passed (57), typecheck exit 0, tsdown build OK"
-    },
-    "live_dryrun_smoke": "scripts/patch-retry-policy.py 对 /root/.dsh/profiles/web/cordis.patch.yml 只读 dry-run：diff 精确锚定 bigmodel-cn 块尾 6 行，sha256 前后一致（9b318a50…），零写入；--apply 与 dsh web 重启为安装文档人工步骤",
-    "evidence": ".fenix/verify-evidence/add-float-maximize-and-session-resume/impl-run-tests.md（主树根基准相对路径）"
+ "status": "success",
+ "spec": "add-float-maximize-and-session-resume",
+ "summary": "验证修复轮完成。R1 复核：8 个失败场景断言（exit_code/BUNDLE-OK/PROFILE-REG-OK/BOOT-CLEAN-OK/web DOM 断言）均为健康实例正确期望，web-boot.log 堆栈（FenixSessionResume.isActiveImpl←isActiveSession←runOne←Timeout._onTimeout）坐实 BUG-01 为真实产品缺陷，零场景缺陷。R2 修复：isActiveImpl 闭包在 setTimeout 调度链（无 inject 作用域）解引用 ctx.agents 触发 cordis without-inject 宿主 fatal——改为 ctx.inject(['agents']) 作用域内解析并捕获普通引用（bindLiveAgents/liveAgentsRef），调度链只触捕获引用与 static inject 服务；agents 未装载时预检降级为发送前 agent.status 校验（resolveAgent 运行中会话返回 live agent，跳过语义不丢）；补 cordis 语义忠实替身（白名单外属性读取必抛 without inject）回归守卫 5 用例、旧缺陷形态证伪红 2 用例；vitest 62 绿(+5)、typecheck 0、maximize 29 绿、patch 脚本 10 绿。R3 真机探针：修复后 lib 装验证实例双 boot 零 fatal、装配四断言（组合 bundle 含 float-maximize client.js/profile 双 insert 条目/node_modules 链接可解析/boot 日志零 disabling row）全过、恢复链真机执行（fsas0003 合成「继续」user 消息 @11:00:27、fsas0004 @+30.0s 恰 staggerMs=30000 节奏、fsas0005 非可继续失败码被正确跳过）、崩溃点 runOne→isActiveSession 无抛出宿主存活 45s+；探针签名=clean boot+恢复链 functioning，与派单指纹（fatal load failure/exit 1/502）不一致。证据 .fenix/verify-evidence/add-float-maximize-and-session-resume/repair-probe-summary.json。全量 18 场景重验由验证链承担。风险提示供裁决：7 个 fm-web-* 浮窗场景的「Files 页签」前置步骤（click [data-conversation-tabs] tab has-text Files）在本轮真机探针中不可复现——会话页签条仅 [Chat,Trajectory]、右栏面板切换器仅 [Start]、会话打开零 workspace-files API 请求、dsh-client-ui-sidebar-files 虽在组合 bundle 但 files 视图需经 guide/command 入口触发；上轮 web 场景因后端 502 从未真机绿跑过该步骤（dist 读码推断），若下轮验证该步骤报元素不存在属场景步骤与真实 UI 入口的偏差，非本修复引入（client.js 本轮零改动）。",
+ "completed_tasks": [
+  "1.1",
+  "1.2",
+  "1.3",
+  "1.4",
+  "1.5",
+  "2.1",
+  "2.2",
+  "2.3",
+  "2.4",
+  "3.1",
+  "3.2",
+  "3.3",
+  "3.4",
+  "3.5",
+  "3.6",
+  "3.7",
+  "4.1",
+  "4.2"
+ ],
+ "verification": {
+  "repair_probe": {
+   "scenario_id": "fm-instance-assembly-checks",
+   "fingerprint": "probe=clean-boot-x2-zero-fatal+assembly-4-assertions-pass+resume-chain-live-executed(fsas0003@11:00:27,fsas0004@+30.0s)+crash-site-runOne→isActiveSession-no-throw; dispatch-was=fatal load failure cannot get property agents without inject/exit 1/INDEX-CODE:502",
+   "matches_dispatch": false
   }
+ }
 }
