@@ -1,0 +1,233 @@
+/**
+ * fenix-dsh-session-resume Host 半：dsh 重启后会话自动恢复插件（纯 host）。
+ *
+ * - 插件形态：默认导出 cordis 插件服务类（对齐 fenix-dsh-session-grouper
+ *   先例），loader 条目按包名装载，config 键 `enabled` / `settleDelayMs` /
+ *   `staggerMs` 可省略（缺省见 resolveSettings）。
+ * - `static inject = ['workspaceRegistry', 'sessionPersistence']`：真机装载
+ *   缝（缺声明时插件 fiber 的 store 链上服务未在位，cordis 代理构造期即抛
+ *   cannot get property … without inject → loader「1 entry did not activate」，
+ *   grouper 0.2.0-rc.2 实锤）。恢复通道消费的 `sessionController` 不进
+ *   static inject——经 `ctx.inject(['sessionController'], cb)` 可用性回调
+ *   晚绑（官方 dsh-schedule 插件同款姿势 lib/index.js:2117）：sessionController
+ *   与本插件的装载顺序无保证，晚绑才不产生装载环。
+ * - `enabled=false`：完全不扫描不恢复（仅记一条关闭日志）。
+ * - 启动后 `settleDelayMs` 执行一次启动扫描（scanPendingResumes）→ 待恢复
+ *   清单按活跃新→旧错峰恢复（startResumeSchedule，间隔 staggerMs）。
+ * - 服务缝漂移（workspaceRegistry/sessionPersistence 缺失或形态不符）→
+ *   显式错误停用（不启动扫描），MUST NOT 静默降级。
+ * - 返回/卸载语义：构造内挂 ctx.effect 停止调度；`stop()` 供测试显式停止。
+ */
+import { Service } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
+import type {
+  DshSessionController,
+  DshSessionPersistence,
+  DshWorkspaceRegistry,
+  ResumeAgent,
+  ResumeScanItem,
+  SessionId,
+} from '../types/seam.js'
+import { createDefaultResumeMessage, scanPendingResumes } from './resumeScan.js'
+import type { ScanLogger } from './resumeScan.js'
+import { startResumeSchedule } from './resume.js'
+import type { ResumeScheduleHandle } from './resume.js'
+
+/** 本插件注册为 cordis 服务的名字（诊断/日志定位用）。 */
+export const SERVICE_NAME = 'fenix-dsh-session-resume'
+
+/** 配置输入（loader config 原始形态）。 */
+export interface ResumeConfigInput {
+  readonly enabled?: boolean
+  readonly settleDelayMs?: number
+  readonly staggerMs?: number
+}
+
+export interface ResumeSettings {
+  readonly enabled: boolean
+  readonly settleDelayMs: number
+  readonly staggerMs: number
+}
+
+export const DEFAULT_SETTLE_DELAY_MS = 15_000
+export const DEFAULT_STAGGER_MS = 30_000
+
+/** 配置解析（宽松缺省 + 形状防御；非法输入落缺省）。 */
+export function resolveSettings(config: ResumeConfigInput | null | undefined): ResumeSettings {
+  const enabled = typeof config?.enabled === 'boolean' ? config.enabled : true
+  const settleDelayMs =
+    typeof config?.settleDelayMs === 'number' && Number.isFinite(config.settleDelayMs) && config.settleDelayMs >= 0
+      ? config.settleDelayMs
+      : DEFAULT_SETTLE_DELAY_MS
+  const staggerMs =
+    typeof config?.staggerMs === 'number' && Number.isFinite(config.staggerMs) && config.staggerMs >= 0
+      ? config.staggerMs
+      : DEFAULT_STAGGER_MS
+  return { enabled, settleDelayMs, staggerMs }
+}
+
+/**
+ * Host 插件：装载即校验服务缝与配置，稳定延迟后执行一次启动扫描与错峰恢复。
+ */
+export default class FenixSessionResume extends Service {
+  /**
+   * cordis 依赖注入声明（真机装载契约；理由见文件头注释与
+   * tests/resumeContract.test.ts 守卫）。
+   */
+  static readonly inject = ['workspaceRegistry', 'sessionPersistence']
+
+  private scheduleHandle: ResumeScheduleHandle | undefined
+  private settleTimer: ReturnType<typeof setTimeout> | undefined
+  private stopped = false
+  private readonly settings: ResumeSettings
+  /** 每次启动的恢复记账（每会话至多一次；插件生命周期 = 一次 dsh 启动）。 */
+  private readonly resumedThisBoot = new Set<SessionId>()
+  /** 晚绑的恢复通道（sessionController 可用性回调装配；缺失时显式失败）。 */
+  private resolveAgentImpl: ((sessionId: SessionId) => Promise<ResumeAgent>) | undefined
+  private isActiveImpl: ((sessionId: SessionId) => boolean) | undefined
+
+  constructor(ctx: Context, config?: ResumeConfigInput | null) {
+    super(ctx, SERVICE_NAME)
+    this.settings = resolveSettings(config)
+    this.bindSessionController()
+
+    if (!this.settings.enabled) {
+      this.logInfo('fenix-dsh-session-resume: enabled=false，停用（零扫描、零发送）')
+      return
+    }
+    const seam = this.checkServiceSeam()
+    if (!seam.ok) {
+      this.logError(`fenix-dsh-session-resume: 服务缝校验失败，显式停用扫描：${seam.reason}`)
+      return
+    }
+    // 插件卸载（loader 条目移除 / fiber 卸载）时停止稳定延迟与错峰调度。
+    this.ctx.effect(() => () => this.stop(), `${SERVICE_NAME}: resume schedule`)
+    this.scheduleSettle(this.settings.settleDelayMs)
+  }
+
+  /** 晚绑 sessionController 恢复通道（官方 dsh-schedule 同款 ctx.inject 姿势）。 */
+  private bindSessionController(): void {
+    try {
+      this.ctx.inject(['sessionController'], (webCtx: Context) => {
+        const controller = (webCtx as Context & { sessionController?: DshSessionController }).sessionController
+        if (controller === undefined || typeof controller.resolveAgent !== 'function') {
+          this.logWarn('fenix-dsh-session-resume: sessionController 缺少 resolveAgent 通道，恢复发送将失败（缝漂移？）')
+          return
+        }
+        this.resolveAgentImpl = async (sessionId) => {
+          const resolved = await controller.resolveAgent(sessionId)
+          if ('error' in resolved) {
+            throw resolved.error instanceof Error ? resolved.error : new Error(String(resolved.error))
+          }
+          return resolved.agent
+        }
+        // 前台活跃判定：Agent 已被其它入口拉起（live）且运行中。控制器
+        // resolveAgent 会把冷会话拉起（idle），只有真正运行中的回合才是
+        // 「前台活跃」——恢复发送前由调度器再校验一次 agent.status。
+        this.isActiveImpl = (sessionId) => {
+          const agents = (this.ctx as Context & { agents?: { get?: (id: SessionId) => ResumeAgent | undefined } }).agents
+          const live = agents?.get?.(sessionId)
+          return live !== undefined && live.status === 'running'
+        }
+      })
+    } catch (error) {
+      this.logWarn(`fenix-dsh-session-resume: sessionController 晚绑失败（恢复通道不可用）：${String(error)}`)
+    }
+  }
+
+  /** 服务缝存在性与形态校验（list/open 通道必须可用）。 */
+  private checkServiceSeam(): { ok: true } | { ok: false; reason: string } {
+    const registry: DshWorkspaceRegistry | undefined = this.ctx.workspaceRegistry
+    if (registry === undefined || typeof registry.list !== 'function') {
+      return { ok: false, reason: 'ctx.workspaceRegistry 缺失或形态不符（dsh-workspace 服务缝漂移？）' }
+    }
+    const persistence: DshSessionPersistence | undefined = this.ctx.sessionPersistence
+    if (persistence === undefined || typeof persistence.list !== 'function' || typeof persistence.open !== 'function') {
+      return { ok: false, reason: 'ctx.sessionPersistence 缺失或形态不符（dsh-session-persistence 服务缝漂移？）' }
+    }
+    return { ok: true }
+  }
+
+  /** 稳定延迟后执行一次启动扫描 + 错峰恢复（setTimeout 单发；stop 可打断）。 */
+  private scheduleSettle(settleDelayMs: number): void {
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = undefined
+      void this.runStartupResume()
+    }, settleDelayMs)
+    this.settleTimer?.unref?.()
+  }
+
+  /** 单次启动恢复：扫描 → 调度。整轮失败告警即止（单发，无下一轮）。 */
+  async runStartupResume(): Promise<void> {
+    if (this.stopped) return
+    try {
+      const registry = this.ctx.workspaceRegistry as DshWorkspaceRegistry
+      const persistence = this.ctx.sessionPersistence as DshSessionPersistence
+      const result = await scanPendingResumes({ registry, persistence, log: this.logFacade() })
+      this.logInfo(
+        `session-resume: 启动扫描完成 会话=${result.evaluated} 待恢复=${result.items.length} 读取失败=${result.readFailures}`
+      )
+      if (result.items.length === 0) return
+      this.scheduleHandle = startResumeSchedule({
+        items: result.items as readonly ResumeScanItem[],
+        staggerMs: this.settings.staggerMs,
+        resumedThisBoot: this.resumedThisBoot,
+        isActiveSession: (sessionId) => this.isActiveImpl?.(sessionId) ?? false,
+        resolveAgent: (sessionId) => this.resolveResumeAgent(sessionId),
+        createResumeMessage: () => createDefaultResumeMessage(),
+        log: this.logFacade(),
+      })
+    } catch (error) {
+      this.logError(
+        `session-resume: 启动扫描失败（本轮放弃，不自动重试）：${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+  }
+
+  /** 恢复通道未就绪（sessionController 未装载）时的显式失败路径。 */
+  private resolveResumeAgent(sessionId: SessionId): Promise<ResumeAgent> {
+    if (this.resolveAgentImpl === undefined) {
+      return Promise.reject(new Error('sessionController 恢复通道未就绪（ctx.inject 回调未到达或缝漂移）'))
+    }
+    return this.resolveAgentImpl(sessionId)
+  }
+
+  /** 停止稳定延迟与错峰调度（卸载 effect 与测试显式停止共用）。 */
+  stop(): void {
+    this.stopped = true
+    if (this.settleTimer !== undefined) {
+      clearTimeout(this.settleTimer)
+      this.settleTimer = undefined
+    }
+    this.scheduleHandle?.stop()
+    this.scheduleHandle = undefined
+  }
+
+  private logFacade(): ScanLogger {
+    return { info: (m) => this.logInfo(m), warn: (m) => this.logWarn(m) }
+  }
+
+  private logWarn(message: string): void {
+    try {
+      this.ctx.logger.warn('%s', message)
+    } catch {
+      console.warn(message)
+    }
+  }
+
+  private logError(message: string): void {
+    try {
+      this.ctx.logger.error('%s', message)
+    } catch {
+      console.error(message)
+    }
+  }
+
+  private logInfo(message: string): void {
+    try {
+      this.ctx.logger.info('%s', message)
+    } catch {
+      console.info(message)
+    }
+  }
+}
