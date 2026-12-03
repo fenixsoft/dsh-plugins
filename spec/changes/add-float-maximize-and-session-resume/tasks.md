@@ -82,3 +82,18 @@
 
 - [x] 4.1 编写 docs/help/float-maximize-and-session-resume-install.md：两个插件 symlink 进 live profile + cordis.patch.yml insert 条目登记、重试策略 dry-run/--apply、重启 dsh web（人工步骤，注明重启会中断当时在跑的会话需择时）、合并后验证清单、回滚步骤
 - [x] 4.2 全量测试通过：node fenix-dsh-float-maximize/tests/maximize-logic.test.mjs、python3 scripts/tests/test_patch_retry_policy.py、fenix-dsh-session-resume 下 pnpm vitest run 全绿，输出汇总
+
+## 验证修复（原地打回第 1 轮）
+
+### 上轮实现结论（自动携带，来自上一轮 implementer 收工结论）
+
+三个能力全部实现并全绿：1) fenix-dsh-float-maximize 纯客户端插件——浮窗标题栏最大化/还原按钮，DOM 缝注入（锚定 data-dockkit-float-dock/close 克隆宿主按钮）、经 React fiber 取 dockkit resizeFloat store 动作下发铺满矩形、还原矩形存插件自有键 dsh.float-maximize.v1、单实例互斥/视口跟随/接管检测/清理/刷新恢复，纯逻辑单测 29 绿；2) scripts/patch-retry-policy.py——bigmodel-cn 写入 retryPolicy(mode always, backoff 5000/600000/0.1) 的幂等文本级补丁脚本，默认 dry-run，四态单测 10 绿，真实 live profile 只读 dry-run 冒烟通过（diff 精确、文件逐字节未变），apply 与重启为文档化人工步骤；3) fenix-dsh-session-resume 宿主插件——dsh 重启后稳定 15s 扫描全部会话日志尾，三判据（回合中断/可继续失败 RATE_LIMIT 等六码/未消费排队用户消息）白名单识别，排除归档/审批挂起门/无用户工作/干净空闲，经 sessionController.resolveAgent + createUserMessage(source user) + agent.followup 控制器同款准入错峰发送固定模板「继续」，每会话每次启动至多一次，vitest 57 绿 + typecheck 0 + tsdown 构建通过；4) 部署文档 docs/help/ 两篇（retry 机制/应用/验证/回滚 + 插件安装/验证清单/回滚）。缝探针修正一处 design 记载：agents cordis 服务无
+
+上轮登记的 findings：
+- deliverable-dispute: fenix-dsh-session-resume/cordis.patch.yml 语境下的「agents 服务解析 Agent」（tasks 3.4 / design D5 表述） — 实现按真实缝落地：static inject 保持任务书字面 ['workspaceRegistry','sessionPersistence']，sessionCont…
+
+- [ ] 先复核失败有效性：逐条核对 `spec/changes/add-float-maximize-and-session-resume/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
+- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
+- [ ] 修复后重跑验证确认通过
+- 派单失败指纹（受理比对基线）：fm-instance-assembly-checks=d8e07005e859、fm-web-float-open-button-injection=fc16f4fafe00、fm-web-maximize-fills-viewport=7f6dc81b4672、fm-web-restore-returns-rect=1a607d52cbf1 等共8项
+- 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
