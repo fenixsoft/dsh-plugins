@@ -1,0 +1,29 @@
+{
+  "name": "fenix-dsh-float-maximize",
+  "version": "0.1.0",
+  "description": "dsh web 右侧栏浮窗标题栏最大化/还原按钮:文件右键「在悬浮窗打开」等入口打开的浮动面板右上角只有侧边栏与关闭两个按钮,大屏上无法一键铺满;本插件经 DOM 缝注入在两按钮左侧插入最大化按钮(样式克隆自宿主按钮),点击经 React fiber 取 dockkit 既有 resizeFloat store 动作下发铺满视口矩形(操作进入宿主布局历史与持久化,与手动拖拽语义一致),还原矩形按会话+浮窗存插件自有 localStorage 键,单实例互斥、视口跟随、收回/关闭清理",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "dsh": ">=0.2.0-rc.0 <0.3"
+  },
+  "keywords": [
+    "deepseek",
+    "harness",
+    "dsh",
+    "dsh-plugin"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}
