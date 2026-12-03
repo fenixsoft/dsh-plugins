@@ -247,6 +247,87 @@ test('缺 maximizedAt 解码补 0', () => {
 	assert(decoded.float1 && decoded.float1.maximizedAt === 0, 'maximizedAt 缺省为 0')
 })
 
+/* ── readIntents:fiber 锚定(宿主 r$ depth=1 契约,2026-12-03 验证修复轮) ── */
+
+const { readIntents, readIntentsFromFiber, FIBER_WALK_MAX_DEPTH } = logic
+
+/** 构造 fiber 节点替身。 */
+function makeFiber(props, parentReturn) {
+	return { memoizedProps: props, return: parentReturn || null }
+}
+
+/** 构造宿主 grip header 元素替身:DOM props(__reactProps$)无 intents。 */
+function makeHeaderEl(fiber) {
+	return {
+		'__reactFiber$abc123': fiber,
+		'__reactProps$abc123': { className: 'grip', 'data-dockkit-float-grip': '', onPointerDown: () => {} }
+	}
+}
+
+const BOUND = { resizeFloat: () => {}, moveFloat: () => {} }
+
+test('readIntents:depth=1 契约——intents 在 fiber.return 的 r$ memoizedProps 上命中', () => {
+	const intents = { resizeFloat: () => {} }
+	const paneFiber = makeFiber({ paneId: 'float5', tab: {}, labels: {}, intents })
+	const headerFiber = makeFiber(
+		{ className: 'grip', 'data-dockkit-float-grip': '', onPointerDown: () => {} },
+		paneFiber
+	)
+	assert(readIntents(makeHeaderEl(headerFiber), 'float5') === intents, 'depth=1 命中 r$ 的 intents')
+})
+
+test('readIntents:旧缺陷形态(仅 __reactProps$ 带 intents)必败——回归守卫', () => {
+	const legacy = { '__reactProps$abc123': { paneId: 'float5', intents: { resizeFloat: () => {} } } }
+	assert(readIntents(legacy, 'float5') === undefined, '直读 __reactProps$ 的旧锚定必须失效(2026-12-03 缺陷形态)')
+})
+
+test('readIntents:无 __reactFiber$ key → undefined', () => {
+	assert(readIntents({ '__reactProps$x': { intents: BOUND } }, 'p') === undefined, '无 fiber key 返回 undefined')
+})
+
+test('readIntents:非对象元素/null → undefined 不抛错', () => {
+	assert(readIntents(null, 'p') === undefined, 'null 安全')
+	assert(readIntents(undefined, 'p') === undefined, 'undefined 安全')
+})
+
+test('readIntents:fiber 链断(.return 缺失)且本层无 intents → undefined', () => {
+	assert(readIntents(makeHeaderEl(makeFiber({ className: '' })), 'p') === undefined, '链断返回 undefined')
+})
+
+test('readIntents:paneId 与浮窗 data-dockkit-float 不一致 → 拒配(跨 pane 防误配)', () => {
+	const paneFiber = makeFiber({ paneId: 'float-other', intents: { resizeFloat: () => {} } })
+	const headerFiber = makeFiber({ className: '' }, paneFiber)
+	assert(readIntents(makeHeaderEl(headerFiber), 'float-mine') === undefined, '跨 pane intents 拒配')
+})
+
+test('readIntentsFromFiber:上限内(depth=2 包装层)仍可取得(防御面)', () => {
+	const target = makeFiber({ paneId: 'p2', intents: BOUND })
+	const w1 = makeFiber({}, target)
+	const w0 = makeFiber({ className: '' }, w1)
+	assert(readIntentsFromFiber(w0, 'p2') === BOUND, 'depth=2 命中')
+})
+
+test('readIntentsFromFiber:超出深度上限不可达(有界终止)', () => {
+	const target = makeFiber({ paneId: 'p', intents: BOUND })
+	let above = target
+	for (let i = 0; i <= FIBER_WALK_MAX_DEPTH; i++) above = { memoizedProps: { i }, return: above }
+	assert(readIntentsFromFiber(above, 'p') === undefined, '超限返回 undefined')
+})
+
+test('readIntentsFromFiber:fiber.return 自引用环有界终止(不死循环)', () => {
+	const cyc = makeFiber({ className: '' })
+	cyc.return = cyc
+	const t0 = Date.now()
+	assert(readIntentsFromFiber(cyc, 'p') === undefined, '环返回 undefined')
+	assert(Date.now() - t0 < 500, '有界终止不挂起')
+})
+
+test('readIntentsFromFiber:本层形状不符(resizeFloat 缺失)继续上行,上层命中', () => {
+	const target = makeFiber({ paneId: 'p', intents: BOUND })
+	const mid = makeFiber({ intents: { moveFloat: () => {} } }, target)
+	assert(readIntentsFromFiber(mid, 'p') === BOUND, '跳过不符层,上层命中')
+})
+
 /* ── 汇总 ── */
 
 console.log(`\n${passed} passed, ${failed} failed`)
