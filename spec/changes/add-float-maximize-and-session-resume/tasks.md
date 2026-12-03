@@ -73,7 +73,7 @@
 - [ ] 3.1 按 fenix-dsh-session-grouper 先例创建脚手架：package.json、pnpm-workspace.yaml、tsconfig.json、tsdown.config.ts、vitest.config.ts、cordis.patch.yml（insert 条目 + config 块 enabled/settleDelayMs/staggerMs）、src/types/dsh-runtime.d.ts 运行时类型声明
 - [ ] 3.2 实现 src/shared/resumeRules.ts 纯识别规则：输入会话事件尾切片，输出判定结果（命中三判据之一：回合中断无干净 turn/end 且有已受理用户工作 / turn end 可继续失败码 RATE_LIMIT|SERVER|TIMEOUT|TRANSPORT|EMPTY_RESPONSE|STREAM_CLOSED / 存在未消费排队消息；排除：干净空闲、审批权限等挂起门、无用户工作、已归档，各带排除原因）
 - [ ] 3.3 实现 src/host/resumeScan.ts：经 workspaceRegistry 枚举全部工作区、sessionPersistence 读各会话日志尾，聚合待恢复清单（按最近活跃新→旧排序），每会话输出一条结构化决策日志（判据命中或排除原因）
-- [ ] 3.4 实现 src/host/resume.ts 调度器：settleDelayMs 稳定延迟后启动扫描；待恢复会话逐个发送空内容重试 prompt（经会话控制器既有 prompt 通道，来源记为 retry，不重放用户原文），相邻间隔 staggerMs；内存 Set 保证每会话每次 dsh 启动至多恢复一次；已在前台活跃的会话跳过；恢复后回合再失败不追加
+- [ ] 3.4 实现 src/host/resume.ts 调度器：settleDelayMs 稳定延迟后启动扫描；待恢复会话逐个发送固定模板短文本的非空合成续接消息（经注入 agents 服务解析 Agent，createUserMessage + agent.followup 准入，来源 user，不重放用户原文；发送前校验 Agent 非运行态，发送异常如会话已归档/Agent 已释放时捕获并记结构化原因、不中断后续会话的错峰调度），相邻间隔 staggerMs；内存 Set 保证每会话每次 dsh 启动至多恢复一次；已在前台活跃的会话跳过；恢复后回合再失败不追加
 - [ ] 3.5 实现 src/host/index.ts 装配：static inject = ['workspaceRegistry', 'sessionPersistence'] 契约声明，配置读取（enabled 默认 true，false 时零扫描零发送仅记一条关闭日志）
 - [ ] 3.6 编写 tests：resumeRules.test.ts 覆盖识别与排除各分支 fixture；scheduler.test.ts 用 fake timers 验证错峰节奏、单次上限、enabled 关闭零动作、活跃会话跳过；resumeContract.test.ts 守卫 static inject 声明契约
 - [ ] 3.7 编写 README.zh.md：机制、配置项、决策日志说明、与 429 重试策略的分工（provider 层兜底 429，本插件只做重启后一次恢复）
