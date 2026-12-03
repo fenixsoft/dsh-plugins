@@ -11,6 +11,12 @@
  *   static inject——经 `ctx.inject(['sessionController'], cb)` 可用性回调
  *   晚绑（官方 dsh-schedule 插件同款姿势 lib/index.js:2117）：sessionController
  *   与本插件的装载顺序无保证，晚绑才不产生装载环。
+ * - 前台活跃判定消费的 `agents` 服务同样不进 static inject，且 MUST 在
+ *   `ctx.inject(['agents'], cb)` 作用域内解析并把服务对象（普通引用）捕获进
+ *   实例字段（bindLiveAgents）：调度器回调链（settle/错峰 setTimeout）执行时
+ *   无 inject 作用域，届时再解引用 `ctx.<非 static inject 属性>` 会被 cordis
+ *   代理抛 cannot get property … without inject → 宿主 fatal load failure
+ *   （0.2.2-rc.5 验证实例 BUG-01 实证）。
  * - `enabled=false`：完全不扫描不恢复（仅记一条关闭日志）。
  * - 启动后 `settleDelayMs` 执行一次启动扫描（scanPendingResumes）→ 待恢复
  *   清单按活跃新→旧错峰恢复（startResumeSchedule，间隔 staggerMs）。
@@ -21,6 +27,7 @@
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
+  DshAgentsService,
   DshSessionController,
   DshSessionPersistence,
   DshWorkspaceRegistry,
@@ -84,12 +91,18 @@ export default class FenixSessionResume extends Service {
   private readonly resumedThisBoot = new Set<SessionId>()
   /** 晚绑的恢复通道（sessionController 可用性回调装配；缺失时显式失败）。 */
   private resolveAgentImpl: ((sessionId: SessionId) => Promise<ResumeAgent>) | undefined
+  /**
+   * agents 服务普通引用（inject 作用域内捕获；MUST NOT 在定时器回调链里
+   * 解引用 ctx 代理——BUG-01 根因，见 bindLiveAgents 注释）。
+   */
+  private liveAgentsRef: DshAgentsService | undefined
   private isActiveImpl: ((sessionId: SessionId) => boolean) | undefined
 
   constructor(ctx: Context, config?: ResumeConfigInput | null) {
     super(ctx, SERVICE_NAME)
     this.settings = resolveSettings(config)
     this.bindSessionController()
+    this.bindLiveAgents()
 
     if (!this.settings.enabled) {
       this.logInfo('fenix-dsh-session-resume: enabled=false，停用（零扫描、零发送）')
@@ -121,17 +134,54 @@ export default class FenixSessionResume extends Service {
           }
           return resolved.agent
         }
+        // 注意：此处 MUST NOT 解引用 ctx 上 static inject 之外的任何服务
+        // （含闭包内延迟读取）——本回调产出的闭包在定时器回调链里执行
+        // （无 inject 作用域），见 bindLiveAgents 注释。
+      })
+    } catch (error) {
+      this.logWarn(`fenix-dsh-session-resume: sessionController 晚绑失败（恢复通道不可用）：${String(error)}`)
+    }
+  }
+
+  /**
+   * 前台活跃判定源晚绑：`agents` 服务在 inject 作用域内解析并把服务对象
+   * （普通引用）捕获进 `liveAgentsRef`。
+   *
+   * 为什么 MUST 捕获引用而不是回调内/回调外读 ctx：本插件调度链
+   * （settle setTimeout → runStartupResume → 错峰 timer → runOne →
+   * isActiveSession）全部运行在无 inject 作用域的定时器回调里，届时对
+   * cordis ctx 代理解引用非 static inject 属性会抛
+   * `cannot get property "agents" without inject`——dsh 把该异常按 fatal
+   * load failure 处理、整进程退出（0.2.2-rc.5 验证实例 BUG-01 实证，
+   * 8 场景连锁失败根因；cordis ReflectService.handler.get 只放行
+   * static inject 名单与 inject 回调作用域）。捕获的是服务对象本身，
+   * 之后 `liveAgentsRef.get(sessionId)` 不再触 ctx 代理。
+   *
+   * 降级语义：`agents` 未装载（晚绑未到达）或形态漂移（无 get 通道）时
+   * `isActiveImpl` 保持 undefined → 调度器 isActiveSession 恒 false，
+   * 前台活跃预检降级为 runOne 发送前 agent.status 校验（resolveAgent 对
+   * 运行中会话返回 live agent——控制器并发 resume 去重，lib/index.js:200-201
+   * `const live = this.liveAgent(sessionId)`，跳过语义不丢）。
+   */
+  private bindLiveAgents(): void {
+    try {
+      this.ctx.inject(['agents'], (agentsCtx: Context) => {
+        const agents = (agentsCtx as Context & { agents?: DshAgentsService }).agents
+        if (agents === undefined || typeof agents.get !== 'function') {
+          this.logWarn('fenix-dsh-session-resume: agents 服务形态不符（无 get 通道），前台活跃预检降级为发送前 status 校验')
+          return
+        }
+        this.liveAgentsRef = agents
         // 前台活跃判定：Agent 已被其它入口拉起（live）且运行中。控制器
         // resolveAgent 会把冷会话拉起（idle），只有真正运行中的回合才是
         // 「前台活跃」——恢复发送前由调度器再校验一次 agent.status。
         this.isActiveImpl = (sessionId) => {
-          const agents = (this.ctx as Context & { agents?: { get?: (id: SessionId) => ResumeAgent | undefined } }).agents
-          const live = agents?.get?.(sessionId)
+          const live = this.liveAgentsRef?.get(sessionId)
           return live !== undefined && live.status === 'running'
         }
       })
     } catch (error) {
-      this.logWarn(`fenix-dsh-session-resume: sessionController 晚绑失败（恢复通道不可用）：${String(error)}`)
+      this.logWarn(`fenix-dsh-session-resume: agents 晚绑失败（前台活跃预检降级）：${String(error)}`)
     }
   }
 

@@ -61,6 +61,17 @@
  *      文本无意义的 Remote 校验层（非空校验/图片模态/文件回执）。
  *    - `agent.status`：'idle' | 'running'（dsh-agent-loop lib/index.js:568）；
  *      发送前校验非 running 态（前台活跃会话跳过）。
+ *    - `ctx.agents` 服务（前台活跃判定源；0.2.2-rc.5 探针补记，2026-12-03
+ *      验证轮 BUG-01）：sessionController 的 static inject 含 'agents'
+ *      （dsh-api-session-controller lib/index.js:3846-3860），dsh web 宿主
+ *      确定存在该 cordis 服务；消费形态 `agents.get(sessionId)` → live
+ *      Agent | undefined（同文件 lib/index.js:1013 updateQueue 同款），冷
+ *      会话返回 undefined 不拉起。插件侧 MUST 经 `ctx.inject(['agents'])`
+ *      在作用域内解析并捕获普通引用（bindLiveAgents）——调度器回调链
+ *      （setTimeout）无 inject 作用域，届时解引用 `ctx.agents` 必抛
+ *      cannot get property "agents" without inject → 宿主 fatal load
+ *      failure（BUG-01 实证：isActiveImpl 闭包在 Timeout._onTimeout 里读
+ *      ctx.agents，8 场景连锁失败根因）。
  *    - 已归档会话：`ctx.workspaceRegistry.archivedSessionIds` 数组
  *      （dsh-schedule lib/index.js:1340-1342 同款消费）。
  *
@@ -96,6 +107,11 @@ declare module '@deepseek-ai/cordis' {
     readonly workspaceRegistry?: import('./seam.js').DshWorkspaceRegistry
     /** 会话控制器服务缝（dsh-api-session-controller 提供；恢复通道，晚绑消费）。 */
     readonly sessionController?: import('./seam.js').DshSessionController
+    // 注意：`agents` 服务（DshAgentsService）有意不在此声明——读取本缝的
+    // 唯一合法姿势是 ctx.inject(['agents']) 作用域内捕获普通引用
+    // （bindLiveAgents）；在 ctx 代理上直接解引用会抛 without inject
+    // （定时器回调链无 inject 作用域，BUG-01 实证）， ambient 声明缺席
+    // 正是让该姿势过不了类型检查。
   }
   /** 插件服务基类（loader 按包名装载；构造绑定 ctx 与服务名）。 */
   export class Service<T = unknown> {
