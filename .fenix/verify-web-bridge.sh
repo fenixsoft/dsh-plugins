@@ -9,6 +9,13 @@
 # 从未进 profile → API 三端点 404 / web 入口无从注入，13 场景整轮 env。
 # 现按同构形态增补第二被测插件的产物守卫 / plugin add / loader insert 条目 /
 # 装配自检；新 SPEC 插件进验证须在此登记，与 verify.yaml prepare 构建步成对。）
+# 增补：Administrator 2026-12-03（spec=add-float-maximize-and-session-resume
+# 验证环境阻塞：fm-instance-assembly-checks 场景明示装配前提——两新插件
+# fenix-dsh-float-maximize（纯客户端，bundle.patch 自动并入 + 显式 insert 满足
+# 场景 cordis.patch.yml 断言）与 fenix-dsh-session-resume（纯宿主 tsdown 构建，
+# 无 bundle 声明须显式 insert 带缺省 config）进实例 profile，6 个 fm-web-*
+# 浮窗场景依赖 float-maximize 装载。按 SAS 先例同构扩入产物守卫 / plugin add /
+# insert 条目 / serve 在场守卫四件套。）
 #
 # 设计（对齐 docs/help/fenix-dashboard-bridge-install.md 人工步骤，验证隔离化）：
 # - 隔离 DSH_HOME=/root/.fenix-verify/dsh-web-home：与生产 /root/.dsh（生产
@@ -37,6 +44,16 @@ PLUGIN_DIR="$ROOT/fenix-dsh-dashboard-bridge"
 # patch 条目（实证 dump-config 出现 # == fenix-dsh-session-advanced-search 段），
 # 故 SAS 仅需链接、无需显式 insert（显式重写会与其自动条目重复）。
 SAS_PLUGIN_DIR="$ROOT/fenix-dsh-session-advanced-search"
+# 2026-12-03 扩展（admin，spec=add-float-maximize-and-session-resume）：装配链
+# 再扩「+ float-maximize + session-resume」。float-maximize 声明
+# dsh.bundle.patch: ./cordis.patch.yml（同 SAS 自动并入），但
+# fm-instance-assembly-checks 场景断言 profile cordis.patch.yml 文件含其字样
+# （与 SAS 断言面不同——场景只查运行时并入者不查文件），故除 add 外仍显式
+# 写 insert 条目（bundle.patch 自动条目与显式 insert 的共存由 dump-config
+# / boot 日志实证裁决，见 prepare 3c 注释）。session-resume 纯宿主 tsdown
+# 构建、无 bundle 声明（同 bridge 形态），须显式 insert 且带缺省 config。
+FM_PLUGIN_DIR="$ROOT/fenix-dsh-float-maximize"
+RESUME_PLUGIN_DIR="$ROOT/fenix-dsh-session-resume"
 VHOME="/root/.fenix-verify/dsh-web-home"
 
 cmd="${1:-}"
@@ -96,6 +113,16 @@ PY
       echo "[verify-web-bridge] session-advanced-search lib/ 缺失：先跑 pnpm --dir fenix-dsh-session-advanced-search install && pnpm --dir fenix-dsh-session-advanced-search run build" >&2
       exit 1
     fi
+    # 2026-12-03 扩展：float-maximize 源文件即交付（纯客户端，无构建步骤）；
+    # session-resume 为 tsdown 构建产物（verify.yaml prepare 构建步成对）
+    if [ ! -f "$FM_PLUGIN_DIR/client.js" ]; then
+      echo "[verify-web-bridge] float-maximize client.js 缺失（源文件即交付物，不应缺失）" >&2
+      exit 1
+    fi
+    if [ ! -f "$RESUME_PLUGIN_DIR/lib/index.js" ]; then
+      echo "[verify-web-bridge] session-resume lib/ 缺失：先跑 pnpm --dir fenix-dsh-session-resume install && pnpm --dir fenix-dsh-session-resume run build" >&2
+      exit 1
+    fi
     # 1) 官方 web 模板初始化隔离 profile（幂等：profile 已在则直接复用）
     DSH_HOME="$VHOME" dsh --profile web --dump-config >/dev/null 2>&1
     # 2) 链接插件包进 profile workspace（幂等；插件无 prod 依赖，离线秒级）
@@ -103,6 +130,25 @@ PY
     # 2b) 链接 session-advanced-search（其 dsh.bundle.patch 由 add 自动并入组合
     #     tree，无需也不应再显式写 insert——见文件头 2026-11-12 扩展注释）
     DSH_HOME="$VHOME" dsh plugin --profile web add "$SAS_PLUGIN_DIR" >/dev/null
+    # 2c-0) session-resume 精确版本豁免（admin 2026-12-03，同 spec）：其
+    #     peerDependencies 声明 dsh 组件精确版本 0.2.0-rc.2（bridge/SAS/
+    #     float-maximize 均无此形态），被隔离实例 dsh runtime 0.2.2-rc.5
+    #     fail-closed 拒装（「installation rejected: incompatible」——prepare
+    #     实证）。产品依赖声明的宽化属产品开发范畴不在处置边界内；验证隔离
+    #     实例（无生产数据、场景层 resumeContract 静态契约守卫兜底）走 dsh
+    #     官方风险接受机制放行。--dsh-version 动态取当前 runtime 版本（dsh
+    #     升级后无需改脚本重豁免；allow-version 已激活时幂等）。
+    DSH_VER="$(DSH_HOME="$VHOME" dsh --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[^ ]*' | head -1)"
+    DSH_HOME="$VHOME" dsh plugin --profile web allow-version \
+      "fenix-dsh-session-resume@$(python3 -c "import json,sys;print(json.load(open('$RESUME_PLUGIN_DIR/package.json'))['version'])")" \
+      --dsh-version "$DSH_VER" --accept-risk >/dev/null
+    # 2c) 链接 float-maximize + session-resume（admin 2026-12-03，spec=
+    #     add-float-maximize-and-session-resume）：两新插件 node_modules 链接
+    #     （fm-instance-assembly-checks 场景断言可解析）。float-maximize 虽声明
+    #     bundle.patch（同 SAS 自动并入组合 tree），但场景另断言 profile
+    #     cordis.patch.yml 文件含其字样——由 3c 的显式 insert 满足。
+    DSH_HOME="$VHOME" dsh plugin --profile web add "$FM_PLUGIN_DIR" >/dev/null
+    DSH_HOME="$VHOME" dsh plugin --profile web add "$RESUME_PLUGIN_DIR" >/dev/null
     # 3) loader insert 条目（确定性覆写：隔离 profile 是验证生成物，无人工层；
     #    插件未声明 dsh.bundle，须显式 insert 才会被装载——cordis-plugin-include
     #    语义：顶层非 insert 形态是「改已有条目」，会 warn entry not found）
@@ -143,6 +189,22 @@ PY
 - insert:
     - id: fenix-dsh-dashboard-bridge
       name: fenix-dsh-dashboard-bridge
+    # 3c) 2026-12-03 扩展（spec=add-float-maximize-and-session-resume）：
+    #     float-maximize 显式 insert 满足 fm-instance-assembly-checks 场景对
+    #     profile cordis.patch.yml 文件含其字样的断言（其 bundle.patch 自动
+    #     条目与显式 insert 同 id——insert 语义幂等，boot 后以 dump-config
+    #     恰一插件段 + web-boot.log 无 disabling 行实证单装载）；
+    #     session-resume 纯宿主无 bundle 声明（同 bridge 形态），显式 insert
+    #     并按其包内 cordis.patch.yml 带缺省 config（enabled/settleDelayMs/
+    #     staggerMs——resume 调度在验证实例上不触发恢复动作：无中断会话可续）。
+    - id: fenix-dsh-float-maximize
+      name: fenix-dsh-float-maximize
+    - id: fenix-dsh-session-resume
+      name: fenix-dsh-session-resume
+      config:
+        enabled: true
+        settleDelayMs: 15000
+        staggerMs: 30000
 PATCH
     # 3b) open-in-app vscode 桌面集成夹具（admin 2026-11-13，spec=add-session-
     #     advanced-search 验证环境阻塞根治）：官方 host 插件 open-in-app 的 vscode
@@ -205,10 +267,15 @@ PNG
       exit 1
     fi
     # 装配在场守卫（跳过 prepare 直接 serve 时 fail-fast，而非裸启动无插件实例）：
-    # bridge 走 profile cordis.patch.yml 显式 insert；SAS 走 bundle patch 自动
-    # 并入（不落 profile 文件），以 node_modules 链接为在场凭证
+    # bridge/float-maximize/session-resume 走 profile cordis.patch.yml 显式
+    # insert；SAS 走 bundle patch 自动并入（不落 profile 文件），以
+    # node_modules 链接为在场凭证（2026-12-03 扩为四插件全查）
     if ! grep -q "fenix-dsh-dashboard-bridge" "$VHOME/profiles/web/cordis.patch.yml" 2>/dev/null \
-       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-session-advanced-search" ]; then
+       || ! grep -q "fenix-dsh-float-maximize" "$VHOME/profiles/web/cordis.patch.yml" 2>/dev/null \
+       || ! grep -q "fenix-dsh-session-resume" "$VHOME/profiles/web/cordis.patch.yml" 2>/dev/null \
+       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-session-advanced-search" ] \
+       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-float-maximize" ] \
+       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-session-resume" ]; then
       echo "[verify-web-bridge] 隔离 profile 未装配（先执行 $0 prepare）" >&2
       exit 1
     fi

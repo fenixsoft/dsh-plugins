@@ -39,6 +39,14 @@ prepare:
   - run: |
       pnpm --dir fenix-dsh-session-advanced-search install --frozen-lockfile --prefer-offline
       pnpm --dir fenix-dsh-session-advanced-search run build
+  # 2026-12-03 admin（spec=add-float-maximize-and-session-resume env 阻塞）：
+  # 被测集新增 fenix-dsh-session-resume（纯宿主 tsdown 构建，lib/index.js 为
+  # 装配凭证——verify-web-bridge.sh 产物守卫与 fm-instance-assembly-checks
+  # 场景均断言之）；float-maximize 源文件即交付、无构建步骤，仅需 prepare
+  # 装配链 add（已在 verify-web-bridge.sh 2026-12-03 扩展注释登记）。
+  - run: |
+      pnpm --dir fenix-dsh-session-resume install --frozen-lockfile --prefer-offline
+      pnpm --dir fenix-dsh-session-resume run build
   - run: bash .fenix/verify-web-bridge.sh prepare
 
 serve:
