@@ -1,390 +1,42 @@
 {
   "status": "success",
-  "spec": "add-sidebar-menu-drag-order",
-  "mode": "fast-track",
-  "summary": "零构建 client 插件 fenix-dsh-sidebar-menu-order 全部 11 个任务完成并提交：侧栏功能菜单整行拖动排序（nav 容器 capture 事件委托、rowHalf 上/下半 before/after 指示线逐字复刻官方 workspace 视觉、更多恒末位）、负序 CSS order 零 reparent 重排、localStorage 持久化+损坏/禁用降级、MutationObserver 自愈、失配零注入回退（按锚限流+15s 宽限）、README 签名字证与重钉指引。隔离 profile（DSH_HOME 临时实例 127.0.0.1:34522，复刻 live 关键面）13 个场景真机走查全部通过、零 product-bug、零 console error；收尾已清理浏览器会话/隔离进程/临时目录，live 实例未触碰。证据存于 .fenix/verify-evidence/add-sidebar-menu-drag-order/。 实现注记：「更多」恒末位以负序 order 实现（design D4 正序表述与 CSS order 默认值 0 语义矛盾，SPEC 优先，README 已记）；advanced-search 在无会话隔离 profile 按其自身失配语义零注入，共装回归以装/不装一致口径校验通过。",
+  "spec": "add-float-maximize-and-session-resume",
+  "summary": "三个能力全部实现并全绿：1) fenix-dsh-float-maximize 纯客户端插件——浮窗标题栏最大化/还原按钮，DOM 缝注入（锚定 data-dockkit-float-dock/close 克隆宿主按钮）、经 React fiber 取 dockkit resizeFloat store 动作下发铺满矩形、还原矩形存插件自有键 dsh.float-maximize.v1、单实例互斥/视口跟随/接管检测/清理/刷新恢复，纯逻辑单测 29 绿；2) scripts/patch-retry-policy.py——bigmodel-cn 写入 retryPolicy(mode always, backoff 5000/600000/0.1) 的幂等文本级补丁脚本，默认 dry-run，四态单测 10 绿，真实 live profile 只读 dry-run 冒烟通过（diff 精确、文件逐字节未变），apply 与重启为文档化人工步骤；3) fenix-dsh-session-resume 宿主插件——dsh 重启后稳定 15s 扫描全部会话日志尾，三判据（回合中断/可继续失败 RATE_LIMIT 等六码/未消费排队用户消息）白名单识别，排除归档/审批挂起门/无用户工作/干净空闲，经 sessionController.resolveAgent + createUserMessage(source user) + agent.followup 控制器同款准入错峰发送固定模板「继续」，每会话每次启动至多一次，vitest 57 绿 + typecheck 0 + tsdown 构建通过；4) 部署文档 docs/help/ 两篇（retry 机制/应用/验证/回滚 + 插件安装/验证清单/回滚）。缝探针修正一处 design 记载：agents cordis 服务无 resolveAgent，恢复通道实际经官方 dsh-schedule 同款 ctx.inject(['sessionController']) 晚绑（控制器 prompt 同一入口），static inject 仍按任务书保持 ['workspaceRegistry','sessionPersistence']。",
   "completed_tasks": [
     "1.1",
     "1.2",
     "1.3",
     "1.4",
     "1.5",
-    "1.6",
-    "1.7",
     "2.1",
     "2.2",
+    "2.3",
+    "2.4",
     "3.1",
-    "3.2"
+    "3.2",
+    "3.3",
+    "3.4",
+    "3.5",
+    "3.6",
+    "3.7",
+    "4.1",
+    "4.2"
   ],
-  "implementation": {
-    "deliverables": [
-      "fenix-dsh-sidebar-menu-order/package.json",
-      "fenix-dsh-sidebar-menu-order/index.js",
-      "fenix-dsh-sidebar-menu-order/client.js",
-      "fenix-dsh-sidebar-menu-order/cordis.patch.yml",
-      "fenix-dsh-sidebar-menu-order/README.zh.md"
-    ]
-  },
+  "findings": [
+    {
+      "type": "deliverable-dispute",
+      "element": "fenix-dsh-session-resume/cordis.patch.yml 语境下的「agents 服务解析 Agent」（tasks 3.4 / design D5 表述）",
+      "current": "缝探针实证：cordis 'agents' 服务（dsh-agent）只有 create/resume/register/get/list，无 resolveAgent；带 resume 语义的 resolveAgent 在 dsh-api-session-controller 的 'sessionController' 服务上（控制器 Remote prompt 第一行同一入口），官方 dsh-schedule 插件即以 ctx.inject(['sessionController']) 消费",
+      "suggestion": "实现按真实缝落地：static inject 保持任务书字面 ['workspaceRegistry','sessionPersistence']，sessionController 经 ctx.inject 可用性回调晚绑（官方先例同款姿势）；spec「经注入的 agents 服务」按「控制器同款准入入口」的实质语义达成，验收基准不变"
+    }
+  ],
   "verification": {
-    "scenarios": [
-      {
-        "scenario_id": "drag-after-half-drop-order",
-        "kind": "web",
-        "description": "拖入口行 A 到 B 下半：dropAfter 指示线（类+55deg 渐变伪元素生效、::before 为 none）、落位 B 之后、不触发面板打开",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "合成 dragstart+dragover(75% 高度)→目标行类含 fdx-smo-dropAfter、getComputedStyle(::after).content 非空、背景为官方 55deg 渐变 token"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "drop 后 CSS order 落位（-2/-1 负序）、视觉序 A→B 之后、storage 写入 fiber 真实 id [schedules,plugins]"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "active 行前后一致（无面板打开）、指示线类清理干净、console 0 error"
-          }
-        ],
-        "screenshots": [
-          ".fenix/verify-evidence/add-sidebar-menu-drag-order/ev-s1-indicator.png"
-        ],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "drag-before-half-drop-order",
-        "kind": "web",
-        "description": "拖入口行 A 到 B 上半：dropBefore 指示线、落位 B 之前",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "合成 dragover(25% 高度)→fdx-smo-dropBefore 类 + ::before content 非空"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "drop 后视觉序 [自动化任务|插件]、storage [schedules,plugins]"
-          }
-        ],
-        "screenshots": [],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "more-row-immovable-last",
-        "kind": "web",
-        "description": "「更多」恒末位：无 draggable、悬停上/下半零指示线、释放零变化",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "更多行 draggable=null（不可拖）、恒 nav 末子"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "上/下半 dragover 均零 fdx-smo-drop 类、drop 顺序不变、零存储写入"
-          }
-        ],
-        "screenshots": [],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "order-persist-reload",
-        "kind": "web",
-        "description": "拖动后刷新顺序保持，localStorage 可读有序数组",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "reload 后 order 样式 -1/-2 复原、视觉序与拖动结果一致"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "键值 [\"plugins\",\"schedules\"] 为合法 JSON 字符串数组（fiber 面板 id）"
-          }
-        ],
-        "screenshots": [],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "corrupt-memory-fallback",
-        "kind": "web",
-        "description": "损坏 JSON 回官方序零异常，下次拖动覆写",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "seed '\"[{broken\"' 后加载：视觉序=官方默认、全部行 order 内联为空（零样式残留）、console 0 error"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "随后拖动覆写为合法数组 [plugins,schedules]"
-          }
-        ],
-        "screenshots": [],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "storage-disabled-session-memory",
-        "kind": "web",
-        "description": "setItem 抛错降级会话内记忆：会话内保持、键不写、零异常、刷新回退",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "Storage.prototype.setItem 注入 throw 后真实换位拖动：会话内视觉序即时更新并保持"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "键未被覆写（保持旧值）、抛错被静默吞掉（console 0 error）"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "reload 后按旧键序渲染（非拖动结果序）——降级语义精确"
-          }
-        ],
-        "screenshots": [],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "official-rerender-keeps-order",
-        "kind": "web",
-        "description": "官方重渲染（新会话/面板切换/收起展开）后顺序与拖动能力保持、无残留错乱",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "新会话按钮→composer 出现（官方行为正常），order/draggable 全保持"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "面板切换（active 迁移）后顺序保持、draggable=true"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "负序 -N..-1 单调无错乱"
-          }
-        ],
-        "screenshots": [],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "pin-unpin-order-converge",
-        "kind": "web",
-        "description": "unpin 进更多菜单（记忆槽位保留），pin 回记忆位置",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "unpin 后行离 nav（仅剩插件行）、storage 保留 [plugins,schedules]、更多仍末位"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "更多菜单内「将自动化任务固定到侧边栏」pin 回：新 DOM 节点被自愈重贴 draggable/order，视觉序回记忆位 [插件|自动化任务]"
-          }
-        ],
-        "screenshots": [
-          ".fenix/verify-evidence/add-sidebar-menu-drag-order/ev-s8-pinback.png"
-        ],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "click-vs-drag-official-behavior",
-        "kind": "web",
-        "description": "点击开面板、拖动不误触、Account/新会话/Tooltip/unpin 官方行为不变",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "普通点击→panelEntryActive+aria-current=page（面板打开）"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "playwright 真实 HTML5 拖拽（CLI drag）→落位成功且 active 行不变（拖的是另一行、未开面板）"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "Account 菜单 [设置,意见反馈,登录] 正常弹出；新会话 composer 打开；窄轨 Tooltip hover 后显示「插件」"
-          }
-        ],
-        "screenshots": [],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "collapsed-rail-drag-expand",
-        "kind": "web",
-        "description": "窄轨图标行拖动生效写同一记忆，展开后按该序渲染",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "collapsed 类确认、rail 行 draggable 在位"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "rail 拖动 dropBefore 指示线+落位、写同一键 [schedules,plugins]"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "展开后视觉序=窄轨拖动结果（matchesRailDrag=true）"
-          }
-        ],
-        "screenshots": [
-          ".fenix/verify-evidence/add-sidebar-menu-drag-order/ev-s10-rail.png"
-        ],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "anchor-mismatch-zero-inject",
-        "kind": "web",
-        "description": "锚点改写演练：零注入零样式零存储零异常，15s 宽限后含锚点名 warn 恰一条，恢复后重注入",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "SEL.nav→panelListX 重启后：行 draggable=null、order 空、插件 style 标签缺席、console 0 error"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "预清存储键后加载→键保持 null（零写入）"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "15s 宽限后 warn 恰 1 条且含 panelList(nav[class*=panelListX]) 锚点名（首查 3 条系测试 harness 叠加 initScript 包装器伪影，已溯源排除）"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "git 还原+重启：draggable/order/style 全恢复、健康加载零插件告警"
-          }
-        ],
-        "screenshots": [
-          ".fenix/verify-evidence/add-sidebar-menu-drag-order/ev-s11-mismatch.png"
-        ],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "coexist-sidebar-tabs-roundtrip",
-        "kind": "web",
-        "description": "与 sidebar-tabs 共装：tab 往返记忆一致、nav 显隐正确、往返后拖动正常",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "功能 tab 拖出非官方序→工作区 tab：nav display:none（拖动天然不可达）、tab 记忆 workspace"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "回功能 tab：nav flex、tab 记忆 func、顺序与切换前一致、draggable 在位"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "往返后真实 CLI 拖拽落位成功"
-          }
-        ],
-        "screenshots": [
-          ".fenix/verify-evidence/add-sidebar-menu-drag-order/ev-s13-coexist.png"
-        ],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      },
-      {
-        "scenario_id": "coexist-dock-advanced-search",
-        "kind": "web",
-        "description": "与 settings-dock、advanced-search 共装互不破坏",
-        "status": "pass",
-        "assertion_results": [
-          {
-            "type": "step",
-            "pass": true,
-            "message": "设置坞 [data-side=sidebar] 元素（x276 全高 8px 停靠条）拖动前后 rect 逐字节相同、保持 attached"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "advanced-search 环境基线：隔离 profile 无会话→其搜索框锚点自身失配零注入（装/不装本插件行为一致，非本插件破坏）"
-          },
-          {
-            "type": "step",
-            "pass": true,
-            "message": "拖动排序与两插件共存零 console error"
-          }
-        ],
-        "screenshots": [
-          ".fenix/verify-evidence/add-sidebar-menu-drag-order/ev-s13-coexist.png"
-        ],
-        "evidence": {
-          "failed_assertions": []
-        },
-        "classification": "pass"
-      }
-    ],
-    "verdict": "verified",
-    "bugs": []
+    "tests": {
+      "maximize-logic": "node fenix-dsh-float-maximize/tests/maximize-logic.test.mjs → 29 passed, 0 failed",
+      "patch-retry-policy": "python3 scripts/tests/test_patch_retry_policy.py → 10 passed, 0 failed",
+      "session-resume": "pnpm vitest run（fenix-dsh-session-resume）→ 57 passed (57), typecheck exit 0, tsdown build OK"
+    },
+    "live_dryrun_smoke": "scripts/patch-retry-policy.py 对 /root/.dsh/profiles/web/cordis.patch.yml 只读 dry-run：diff 精确锚定 bigmodel-cn 块尾 6 行，sha256 前后一致（9b318a50…），零写入；--apply 与 dsh web 重启为安装文档人工步骤",
+    "evidence": ".fenix/verify-evidence/add-float-maximize-and-session-resume/impl-run-tests.md（主树根基准相对路径）"
   }
 }
