@@ -1,7 +1,7 @@
 {
   "status": "success",
   "spec": "add-float-maximize-and-session-resume",
-  "summary": "验证修复轮（原地打回第 2 轮）完成。R1 复核：judge 第 3 轮 7 个失败 web 场景断言均为健康实例正确期望（场景文件已被 judge 原地修复），确属真实产品缺陷——client.js readIntents 直读 header __reactProps$（宿主 r$ pane 组件渲染 grip header 时 intents/paneId 不进 DOM props，只挂其 fiber.return depth=1 的 memoizedProps），取不到即 retireOnce 全局永久停机、最大化按钮永不注入。R2 修复（commit f6740b6）：readIntents 改 __reactFiber$→fiber.return 有界上行（深度上限 6、resizeFloat 函数+paneId 严格匹配防跨 pane 误配、近者优先）；retireOnce 改 diagnoseOnce 逐浮窗降级；syncState 补失联按钮重注入守卫；readIntentsFromFiber 纯对象化入单测——maximize 39(+10) + patch 10 + vitest 62 全绿、typecheck 0。R3 真机探针（修复后产物装隔离实例）：按钮注入/铺满 1280×800/还原逐像素回矩形/dockback 清理/1440×900 第二视口全过，boot 零 fatal、console 零错误零降级警告；探针另证 mutex 旧点击序纯指针不可达（最大化即激活置顶铺满遮蔽第二浮窗，互斥决策保持单测覆盖）与 refresh 场景 reload 后激活会话漂移，两场景文件原地修正（18 条目数不变、形状校验过）。全量 18 场景重验由验证链承担。",
+  "summary": "验证修复轮（原地打回第 4 轮）完成。R1 复核三失败：mutex=断言时序错置 test-defect（judge 第3次已原地改写断言 0/1，现文件核对一致）；refresh=当前已提交产物 engine 同参探针 6/6 全过（含 24 核满载 3 轮），localStorage 日志器全程零 REMOVE，判验证快照与已提交产物偏差（快照已回收不可 diff），但代码审计证实同族清理竞态真实存在；dockback=「右栏无恢复入口」证伪——Files 页签头 [role=tab]（zh「文件」/en Files）在场可点、点击后条目 0→10 恢复（engine 同参 zh-CN 探针实证），场景缺恢复步骤属场景缺陷；另实证同族真实产品缺陷：dock-back 后还原记录在静默 UI 下永久滞留（旧清理依赖后续 mutation 触发 scan 且仅判 isConnected）。R2 修复：dockback 场景在收回后插入点击 Files 页签步骤（断言零改动零弱化，18 条目数不变形状校验过）；client.js 清理改 census 延迟处置(700ms)+触发时复核（planDisposeDrop: pane 重建/会话容器断连/卸载中均保留）+接管宽限（planTakeOverDrop: 刷新重挂瞬态不误删）+pagehide 卸载旗标（commit b61a318），单测 46(+7) 全绿。R3 修复后产物隔离实例 engine 同参 zh-CN 探针 12/12 全过（注入/铺满 1280×800/还原逐像素/还原即清/dock-back 静默 UI 1.8s 记录必清 rec=0/Files 页签恢复/重开最大化形态/refresh 记录幸存+还原形态/console 零错误），三套测试 46+10+62 全绿；全量 18 场景重验由验证链承担。",
   "completed_tasks": [
     "1.1",
     "1.2",
@@ -24,8 +24,8 @@
   ],
   "verification": {
     "repair_probe": {
-      "scenario_id": "fm-web-float-open-button-injection",
-      "fingerprint": "probe=max-button-injected(grip[最大化|收回到侧边栏|关闭])+fill-1280x800-exact-vars+restore-exact-rect(160,120,380,300)+dockback-cleanup-maximize-form+alt-viewport-1440x900-pass+boot-zero-fatal+console-zero-error-zero-plugin-warning; dispatch-round3-was=max-button-never-injected(retireOnce global stop, console warn fiber 取不到 resizeFloat)/7-scenario-chain-fail; dispatch-round1-was=fatal load failure cannot get property agents without inject/exit 1/INDEX-CODE:502",
+      "scenario_id": "fm-web-maximize-dockback-cleanup",
+      "fingerprint": "probe=fixed-artifact-isolated-instance-zhCN-12/12-pass: dock-quiet-UI-record-cleared(dock+300ms rec在宽限内→+1800ms 零交互 rec=0)+files-tab-recover([role=tab]「文件」点击条目0→10)+reopen-max-form(float6 最大化形态,断言等价物全过)+refresh-record-survives(reload 后 rec=1+还原按钮形态)+basics(注入3按钮/铺满1280×800/还原逐像素回(160,120,380,300)/还原即清记录)+console-zero-error; dispatch-round4-was: dockback=step17-contextmenu-5s-timeout(「无恢复入口」结论本轮证伪:Files 页签在场可点,场景补恢复步骤后断言可驱动)+refresh=record-gone-before-remount(已提交产物 6/6 复现阴性含满核负载,判快照偏差,同族清理竞态已类修复)+mutex=assertion-timing-misplaced(judge 第3次已原地改写,现文件核对一致); probe-vs-dispatch: 三场景失败签名均未复现（evidence: .fenix/verify-evidence/add-float-maximize-and-session-resume/round4-*.json）",
       "matches_dispatch": false
     }
   }

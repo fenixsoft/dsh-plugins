@@ -14,7 +14,7 @@ if (!logic) {
 	process.exit(1)
 }
 
-const { EPS_PX, fillRect, isViewportFilling, planMaximizeClick, decideFloatState, planMutualRestore, dropRecord, encodeRecords, decodeRecords } = logic
+const { EPS_PX, fillRect, isViewportFilling, planMaximizeClick, decideFloatState, planMutualRestore, planDisposeDrop, planTakeOverDrop, dropRecord, encodeRecords, decodeRecords } = logic
 
 let passed = 0
 let failed = 0
@@ -180,6 +180,45 @@ test('最大化第二个浮窗前需要还原第一个(跨 pane)', () => {
 test('最大化第二个浮窗前需要还原第一个(跨 session)', () => {
 	const ref = { sessionId: 's1', paneId: 'float1' }
 	assert(planMutualRestore(ref, 's2', 'float1') === true, '跨 session 应为 true')
+})
+
+/* ── planDisposeDrop:延迟处置触发时的丢弃复核 ── */
+
+test('处置复核:容器在场且浮窗真消失(收回停靠/关闭)应丢弃记录', () => {
+	const decision = planDisposeDrop({ paneVisible: false, sessionAlive: true, unloading: false })
+	assert(decision.drop === true, '真收回应 drop')
+})
+
+test('处置复核:卸载竞态期(reload/关页)应保留记录', () => {
+	const decision = planDisposeDrop({ paneVisible: false, sessionAlive: false, unloading: true })
+	assert(decision.drop === false, 'unloading 应保留')
+})
+
+test('处置复核:会话容器已断连(页面拆连/会话侧栏卸载)应保留记录', () => {
+	const decision = planDisposeDrop({ paneVisible: false, sessionAlive: false, unloading: false })
+	assert(decision.drop === false, '容器断连应保留(刷新恢复依赖)')
+})
+
+test('处置复核:宽限期内 pane 重建(元素重建/瞬态)应保留记录', () => {
+	const decision = planDisposeDrop({ paneVisible: true, sessionAlive: true, unloading: false })
+	assert(decision.drop === false, 'pane 重新在场应保留')
+})
+
+test('处置复核:卸载优先于在场判定', () => {
+	const decision = planDisposeDrop({ paneVisible: true, sessionAlive: true, unloading: true })
+	assert(decision.drop === false, 'unloading 优先')
+})
+
+/* ── planTakeOverDrop:接管宽限复核 ── */
+
+test('接管复核:触发时矩形已回铺满(刷新重挂瞬态收敛)应保留记录', () => {
+	const decision = planTakeOverDrop({ nowFilling: true })
+	assert(decision.drop === false, '瞬态收敛应保留')
+})
+
+test('接管复核:触发时仍偏离铺满(用户手动拖动/缩放)应丢弃记录', () => {
+	const decision = planTakeOverDrop({ nowFilling: false })
+	assert(decision.drop === true, '持续偏离应 drop')
 })
 
 /* ── dropRecord:记录清理 ── */

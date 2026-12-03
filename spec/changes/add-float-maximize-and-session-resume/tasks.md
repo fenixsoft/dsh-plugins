@@ -89,8 +89,8 @@
 
 验证修复轮（原地打回第 2 轮）完成。R1 复核：judge 第 3 轮 7 个失败 web 场景断言均为健康实例正确期望（场景文件已被 judge 原地修复），确属真实产品缺陷——client.js readIntents 直读 header __reactProps$（宿主 r$ pane 组件渲染 grip header 时 intents/paneId 不进 DOM props，只挂其 fiber.return depth=1 的 memoizedProps），取不到即 retireOnce 全局永久停机、最大化按钮永不注入。R2 修复（commit f6740b6）：readIntents 改 __reactFiber$→fiber.return 有界上行（深度上限 6、resizeFloat 函数+paneId 严格匹配防跨 pane 误配、近者优先）；retireOnce 改 diagnoseOnce 逐浮窗降级；syncState 补失联按钮重注入守卫；readIntentsFromFiber 纯对象化入单测——maximize 39(+10) + patch 10 + vitest 62 全绿、typecheck 0。R3 真机探针（修复后产物装隔离实例）：按钮注入/铺满 1280×800/还原逐像素回矩形/dockback 清理/1440×900 第二视口全过，boot 零 fatal、console 零错误零降级警告；探针另证 mutex 旧点击序纯指针不可达（最大化即激活置顶铺满遮蔽第二浮窗，互斥决策保持单测覆盖）与 refresh 场景 reload 后激活会话漂移，两场景文件原地修正（18 条目数不变、形状校验过）。全量 18 场景重验由验证链承担。
 
-- [ ] 先复核失败有效性：逐条核对 `spec/changes/add-float-maximize-and-session-resume/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
-- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
-- [ ] 修复后重跑验证确认通过
+- [x] 先复核失败有效性：逐条核对 `spec/changes/add-float-maximize-and-session-resume/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码（复核结论：mutex=断言时序错置 test-defect，judge 第3次已原地改写断言0/1 为末窗一致形态，现文件核对一致无需再动；refresh=当前已提交产物 engine 同参探针 6/6 全过含满核负载、全程零 REMOVE 记录日志，判验证快照与已提交产物偏差，但代码审计出同族清理竞态真实存在；dockback=「右栏无恢复入口」判读证伪——Files 页签头 [role=tab]（zh「文件」/en Files）在场可点、点击后条目 0→10 恢复，场景缺恢复步骤属场景缺陷，另真机实证同族产品缺陷：dock-back 后还原记录在静默 UI 下永久滞留（旧清理依赖后续 mutation 触发 scan 且仅判 isConnected））
+- [x] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码（场景：dockback 场景在收回到侧边栏后插入点击 Files 页签步骤恢复文件树，断言零改动零弱化，18 条目数不变形状校验过；产品：client.js 清理改 census 延迟处置(700ms)+触发时复核（planDisposeDrop：pane 重建/会话容器断连/卸载中均保留）+接管宽限（planTakeOverDrop）+pagehide 卸载旗标，commit b61a318，单测 46(+7) 全绿）
+- [x] 修复后重跑验证确认通过（修复后产物装隔离实例 engine 同参 zh-CN 探针 12/12 全过：注入三按钮/铺满 1280×800/还原逐像素回矩形/还原即清记录/dock-back 后静默 UI 1.8s 记录必清 rec=0/Files 页签恢复文件树/重开呈最大化形态/refresh 记录幸存+还原形态/console 零错误；三套测试 46+10+62 全绿；全量 18 场景重验由验证链承担）
 - 派单失败指纹（受理比对基线）：fm-web-maximize-mutex-two-floats=79fa3d6aa834、fm-web-maximize-refresh-persistence=e8eaae716203、fm-web-maximize-dockback-cleanup=d54f2e962e4b
 - 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
