@@ -163,7 +163,7 @@ async function applied(fetchCount: () => Promise<number>, throwOnRegister?: (opt
   const timer = fakeTimer()
   const stop = apply(stub.ctx as never, {
     fetchProjects: (): Promise<readonly string[]> => Promise.resolve([]),
-    fetchAlertCount: fetchCount,
+    fetchChainCount: fetchCount,
     timer,
   })
   await settle()
@@ -399,7 +399,7 @@ describe('装配契约（遮蔽重注册 + 形状漂移降级 + 收口）', () =
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const ctx = { slots: {} } // register 面漂移（方法缺失）
     const stop = installOpsAlertBadge(ctx as never, '/fenix-dashboard/', {
-      fetchAlertCount: () => Promise.resolve(4),
+      fetchChainCount: () => Promise.resolve(4),
       timer: fakeTimer(),
     })
     await settle()

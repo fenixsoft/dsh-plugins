@@ -176,7 +176,7 @@ function noopAlertCount(): Promise<number> {
 /** 运行 apply 并等待启动拉取落定，返回桩上下文与 apply 停止函数。 */
 async function applied(options: Omit<ClientPluginOptions, 'upstream'>) {
   const stub = stubSlotsCtx()
-  const stop = apply(stub.ctx as never, { ...options, fetchAlertCount: noopAlertCount, timer: fakeTimer() })
+  const stop = apply(stub.ctx as never, { ...options, fetchChainCount: noopAlertCount, timer: fakeTimer() })
   await flush()
   return { ...stub, stop }
 }
@@ -990,7 +990,7 @@ async function appliedWithTheme(
   const stub = stubSlotsCtx()
   const theme = stubThemeHost(initial)
   Object.assign(stub.ctx as Record<string, unknown>, { theme: theme.theme, on: theme.on })
-  const stop = apply(stub.ctx as never, { ...options, fetchAlertCount: noopAlertCount, timer: fakeTimer() })
+  const stop = apply(stub.ctx as never, { ...options, fetchChainCount: noopAlertCount, timer: fakeTimer() })
   await flush()
   return { ...stub, stop, fireTheme: theme.fire }
 }

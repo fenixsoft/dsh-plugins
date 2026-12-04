@@ -1,11 +1,12 @@
 /**
- * Client 半待裁决告警计数同步（add-dsh-ops-alert-badge）：
- * `GET <prefix>api/alerts`（fenixd dashboard 既有跨项目聚合端点，经 host 半
- * 既有同源反代透传，零新增端点）→ 解析 `alerts[]` 中 `choices` 非空的条目数
- * 为运维条目徽标计数。口径与 fenixd 仓 consolidate-alerts-to-ops-page 的
- * dashboard 侧栏运维徽标逐字一致（未处理且裁决 choices 非空；知情类/已处理/
- * superseded 不计）；刻意不用 `total_unhandled`（含知情类会虚高，双端同数
- * 避免「两个数字对不上」的用户困惑）。
+ * Client 运维徽标计数同步（add-dsh-ops-alert-badge 立项；2026-12-04 口径跟随
+ * fenixd 仓原地修改改定）：`GET <prefix>api/chain/count`（fenixd dashboard
+ * 既有跨项目聚合端点，经 host 既有同源反代透传，零新增端点）→ 直接取
+ * `{"count": n}` 为运维条目徽标计数。口径 = 处置链人工队列数（链上升件中
+ * 未收口且 choices 非空者），与 fenixd 仓 dashboard 侧栏运维徽标（ops-alert-badge
+ * rev=4）同源同值——两侧同数避免「两个数字对不上」的用户困惑；旧实现
+ * （GET api/alerts 全量拉取后客户端数 choices 非空 = 全裁决面计数）随 fenixd
+ * 仓口径变更作废，且顺带消除每客户端每 60s 重拉全量告警列表的形态。
  *
  * 节奏与降级同 startProjectSync 先例：60s 周期 + window focus 重拉、单次拉取
  * 10s 超时（超时 abort）；拉取失败/超时保留 store 现值（不归零、不伪造、
@@ -18,41 +19,37 @@ import type { SyncTimer } from './projectSync.js'
 export type AlertCountFetcher = () => Promise<number>
 
 /** 默认告警计数拉取超时（毫秒）：同项目列表拉取口径（悬挂请求超时后 abort）。 */
-export const FETCH_ALERTS_TIMEOUT_MS = 10_000
+export const FETCH_CHAIN_COUNT_TIMEOUT_MS = 10_000
 
 /**
- * 解析 `/api/alerts` 应答为待裁决计数（纯函数，独立单测）：`alerts[]` 中
- * `Array.isArray(choices) && choices.length > 0` 的条目数。`alerts` 字段缺失
- * 或非数组按 0（spec「响应形状漂移按零处理」——口径不可判按零、徽标隐匿，
- * 与「网络失败保留旧值」是两条不同条款），MUST NOT 抛出未处理异常。
+ * 解析 `/api/chain/count` 应答为待裁决计数（纯函数，独立单测）：取数字字段
+ * `count`（非负整数）。形状漂移（`count` 缺失/非数字/负数/小数）按 0（spec
+ * 「响应形状漂移按零处理」——口径不可判按零、徽标隐匿，与「网络失败保留
+ * 旧值」是两条不同条款），MUST NOT 抛出未处理异常。
  */
-export function parseAlertCount(payload: unknown): number {
-  const alerts = (payload as { alerts?: unknown } | null | undefined)?.alerts
-  if (!Array.isArray(alerts)) return 0
-  let count = 0
-  for (const item of alerts) {
-    const choices = (item as { choices?: unknown } | null | undefined)?.choices
-    if (Array.isArray(choices) && choices.length > 0) count += 1
-  }
+export function parseChainCount(payload: unknown): number {
+  const count = (payload as { count?: unknown } | null | undefined)?.count
+  if (typeof count !== 'number') return 0
+  if (!Number.isInteger(count) || count < 0) return 0
   return count
 }
 
 /**
- * 默认告警计数拉取：GET `<prefix>api/alerts` → parseAlertCount
+ * 默认告警计数拉取：GET `<prefix>api/chain/count` → parseChainCount
  * （AbortController + 10s 超时 + !ok 抛错，同 fetchProjectRowsWithTimeout 口径）。
  */
-export async function fetchAlertCount(prefix: string): Promise<number> {
+export async function fetchChainCount(prefix: string): Promise<number> {
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), FETCH_ALERTS_TIMEOUT_MS)
+  const timeout = setTimeout(() => controller.abort(), FETCH_CHAIN_COUNT_TIMEOUT_MS)
   try {
-    const response = await fetch(`${prefix}api/alerts`, {
+    const response = await fetch(`${prefix}api/chain/count`, {
       headers: { accept: 'application/json' },
       signal: controller.signal,
     })
     if (!response.ok) {
       throw new Error(`fenix-dsh-dashboard-bridge: 拉取告警计数失败 HTTP ${response.status}`)
     }
-    return parseAlertCount(await response.json())
+    return parseChainCount(await response.json())
   } finally {
     clearTimeout(timeout)
   }
@@ -105,7 +102,7 @@ export type AlertCountStore = ReturnType<typeof createAlertCountStore>
 export const alertCountStore = createAlertCountStore()
 
 export interface AlertCountSyncOptions {
-  /** 告警计数拉取（默认实现 fetch `<prefix>api/alerts` 并解析）。 */
+  /** 告警计数拉取（默认实现 fetch `<prefix>api/chain/count` 并解析）。 */
   readonly fetchCount: AlertCountFetcher
   /** 轮询周期；缺省 60s（归一口径同 startProjectSync：非法回退缺省、低于 5s 钳到 5s）。 */
   readonly intervalMs?: number

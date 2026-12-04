@@ -1,19 +1,19 @@
 /**
- * alertCount 单测（add-dsh-ops-alert-badge）：
- * - 口径过滤：spec 场景逐字——`total_unhandled=14` 且 `alerts[]` 14 条中仅
- *   1 条 `choices` 非空 → 计数 1（与 dashboard 徽标同数，不用 total_unhandled）；
- * - 形状漂移：`alerts` 缺失/非数组/行级漂移按 0，不抛未处理异常；
- * - fetchAlertCount：URL 契约（`<prefix>api/alerts`）+ AbortController signal
- *   传递（10s 超时口径常量钉值）+ !ok 抛错；
+ * alertCount 单测（add-dsh-ops-alert-badge；2026-12-04 口径跟随 fenixd 仓改定）：
+ * - 解析口径：`/api/chain/count` 应答 `{"count": n}` 直取（fenixd 侧已按
+ *   「链上升件未收口且 choices 非空」人工队列口径过滤，双端同源同数）；
+ * - 形状漂移：`count` 缺失/非数字/负数/小数按 0，不抛未处理异常；
+ * - fetchChainCount：URL 契约（`<prefix>api/chain/count`）+ AbortController
+ *   signal 传递（10s 超时口径常量钉值）+ !ok 抛错；
  * - 同步循环（timer 桩）：60s 周期与 focus 触发、失败/超时保留最后已知值
  *   （不归零）、停止函数收口全部计时器与 focus 监听、node 环境整体跳过。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  FETCH_ALERTS_TIMEOUT_MS,
+  FETCH_CHAIN_COUNT_TIMEOUT_MS,
   alertCountStore,
-  fetchAlertCount,
-  parseAlertCount,
+  fetchChainCount,
+  parseChainCount,
   startAlertCountSync,
 } from '../src/client/alertCount.js'
 import { DEFAULT_POLL_INTERVAL_MS, MIN_POLL_INTERVAL_MS } from '../src/client/projectSync.js'
@@ -104,60 +104,42 @@ function fakeTimer(): SyncTimer & {
   }
 }
 
-/** 14 条告警（total_unhandled=14 语义）中仅第 7 条带非空 choices。 */
-function specScenarioPayload(): unknown {
-  const alerts = Array.from({ length: 14 }, (_, index) => ({
-    id: `a${index}`,
-    choices: index === 6 ? ['approve', 'reject'] : [],
-  }))
-  return { total_unhandled: 14, alerts }
-}
-
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
-describe('parseAlertCount（口径过滤，与 dashboard 徽标同数）', () => {
-  it('spec 场景逐字：total_unhandled=14 且 14 条中仅 1 条 choices 非空 → 计数 1（不用 total_unhandled）', () => {
-    expect(parseAlertCount(specScenarioPayload())).toBe(1)
+describe('parseChainCount（count 字段直取，双端同源同数）', () => {
+  it('口径直取：{"count": n} 非负整数原样返回（过滤在 fenixd 侧完成，不重复数 alerts）', () => {
+    expect(parseChainCount({ count: 0 })).toBe(0)
+    expect(parseChainCount({ count: 1 })).toBe(1)
+    expect(parseChainCount({ count: 42 })).toBe(42)
   })
 
-  it('choices 判据逐字：非数组 choices、choices 空数组、缺失 choices 均不计；非空数组计 1', () => {
-    expect(
-      parseAlertCount({
-        alerts: [
-          { choices: [] },
-          { choices: 'bad' },
-          { choices: null },
-          {},
-          { choices: ['one'] },
-          { choices: [1, 2] },
-        ],
-      }),
-    ).toBe(2)
-  })
-
-  it('alerts 形状漂移按 0：缺失/非数组/null，不抛未处理异常', () => {
-    expect(parseAlertCount({})).toBe(0)
-    expect(parseAlertCount({ alerts: 'bad' })).toBe(0)
-    expect(parseAlertCount({ alerts: null })).toBe(0)
-    expect(parseAlertCount(null)).toBe(0)
-    expect(parseAlertCount(undefined)).toBe(0)
-    expect(parseAlertCount({ alerts: { length: 3 } })).toBe(0)
+  it('形状漂移按 0：缺失/非数字/负数/小数/NaN/Infinity，不抛未处理异常', () => {
+    expect(parseChainCount({})).toBe(0)
+    expect(parseChainCount({ count: '3' })).toBe(0)
+    expect(parseChainCount({ count: null })).toBe(0)
+    expect(parseChainCount({ count: -1 })).toBe(0)
+    expect(parseChainCount({ count: 1.5 })).toBe(0)
+    expect(parseChainCount({ count: Number.NaN })).toBe(0)
+    expect(parseChainCount({ count: Number.POSITIVE_INFINITY })).toBe(0)
+    expect(parseChainCount(null)).toBe(0)
+    expect(parseChainCount(undefined)).toBe(0)
+    expect(parseChainCount('bad')).toBe(0)
   })
 })
 
-describe('fetchAlertCount（URL 契约 + 超时口径 + !ok 抛错）', () => {
-  it('GET <prefix>api/alerts 携 AbortController signal，解析 alerts 口径', async () => {
+describe('fetchChainCount（URL 契约 + 超时口径 + !ok 抛错）', () => {
+  it('GET <prefix>api/chain/count 携 AbortController signal，解析 count 字段', async () => {
     const fetchMock = vi.fn(async () =>
-      ({ ok: true, status: 200, json: async () => specScenarioPayload() }) as unknown as Response,
+      ({ ok: true, status: 200, json: async () => ({ count: 2 }) }) as unknown as Response,
     )
     vi.stubGlobal('fetch', fetchMock)
-    await expect(fetchAlertCount('/fenix-dashboard/')).resolves.toBe(1)
+    await expect(fetchChainCount('/fenix-dashboard/')).resolves.toBe(2)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe('/fenix-dashboard/api/alerts')
+    expect(url).toBe('/fenix-dashboard/api/chain/count')
     expect(init?.headers).toEqual({ accept: 'application/json' })
     expect(init?.signal).toBeInstanceOf(AbortSignal)
   })
@@ -167,11 +149,11 @@ describe('fetchAlertCount（URL 契约 + 超时口径 + !ok 抛错）', () => {
       'fetch',
       vi.fn(async () => ({ ok: false, status: 500 }) as unknown as Response),
     )
-    await expect(fetchAlertCount('/fenix-dashboard/')).rejects.toThrow('HTTP 500')
+    await expect(fetchChainCount('/fenix-dashboard/')).rejects.toThrow('HTTP 500')
   })
 
   it('超时口径常量钉值：10s（同 fetchProjectRowsWithTimeout）', () => {
-    expect(FETCH_ALERTS_TIMEOUT_MS).toBe(10_000)
+    expect(FETCH_CHAIN_COUNT_TIMEOUT_MS).toBe(10_000)
   })
 })
 

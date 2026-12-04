@@ -31,7 +31,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { buildPanelSrc, resolveBridgeConfig } from '../shared/config.js'
 import type { BridgeConfigInput } from '../shared/config.js'
-import { alertCountStore, fetchAlertCount, startAlertCountSync } from './alertCount.js'
+import { alertCountStore, fetchChainCount, startAlertCountSync } from './alertCount.js'
 import type { AlertCountFetcher } from './alertCount.js'
 import { DashboardPanel, fixedEntryLabelThunk, fixedIconComponent, installWorkspaceNav, projectGroupStore } from './panels.js'
 import type { FixedEntryId } from './panels.js'
@@ -442,8 +442,8 @@ export function projectRouteFor(name: string): string {
 export interface ClientPluginOptions extends BridgeConfigInput {
   /** 项目列表拉取桩（缺省 fetch `<prefix>api/projects`）。 */
   readonly fetchProjects?: ProjectListFetcher
-  /** 告警计数拉取桩（缺省 fetch `<prefix>api/alerts`，add-dsh-ops-alert-badge）。 */
-  readonly fetchAlertCount?: AlertCountFetcher
+  /** 告警计数拉取桩（缺省 fetch `<prefix>api/chain/count`；add-dsh-ops-alert-badge 立项、2026-12-04 口径跟随 fenixd 仓改定）。 */
+  readonly fetchChainCount?: AlertCountFetcher
   /** 轮询周期（缺省 60s；项目同步与告警计数同步共用）。 */
   readonly intervalMs?: number
   /** 计时/焦点钩子桩（缺省真实定时器 + window focus）。 */
@@ -937,7 +937,7 @@ export function installOpsAlertBadge(
     unsubscribeLocale = () => {}
   }
   const stopSync = startAlertCountSync({
-    fetchCount: options?.fetchAlertCount ?? (() => fetchAlertCount(prefix)),
+    fetchCount: options?.fetchChainCount ?? (() => fetchChainCount(prefix)),
     intervalMs: options?.intervalMs,
     timer: options?.timer,
   })
@@ -1079,7 +1079,7 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
     createWorkspace: createWorkspaceFrom(ctx),
   })
 
-  // 运维条目待裁决告警徽标（add-dsh-ops-alert-badge）：`GET <prefix>api/alerts`
+  // 运维条目待裁决告警徽标（add-dsh-ops-alert-badge）：`GET <prefix>api/chain/count`
   // 60s + focus 轮询 → alertCountStore → 计数变更时 priority -10 遮蔽重注册
   // fenix-activities 条目（徽标渲染于图标 svg 内，见 panels.tsx）。
   const stopAlertBadge = installOpsAlertBadge(ctx, prefix, options)
