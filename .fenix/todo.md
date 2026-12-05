@@ -1254,7 +1254,7 @@
   - 建议：regression.cmd 补 fenix-dsh-session-advanced-search 与 fenix-dsh-session-grouper 的 install+vitest 条目（--frozen-lockfile --prefer-offline 先例已在同文件），或按插件目录动态发现 vitest 套件；SPEC 收编 checklist 增「回归白名单注册」项防再犯。
 
 - **API 停滞双越线零告警，记账半已闭合告警半缺**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：否
   - 影响：本窗评审与修复两件 run 全部带停滞：code-review-1796144465 停滞 4 轮合计 356.3 秒、占其墙钟 519 秒的 68.6%，code-fix-1796144984 停滞 2 轮合计 195.4 秒（单轮最大 122.3 秒）——前者双越既有建议告警线（单 run 累计 >300 秒、占墙钟 >50%）而信号面零告警；复发敞口=每轮大上下文 run 继续静默白等 5~6 分钟。
   - 证据：fenixd.log 12-01T17:09:44Z 汇总行「run code-review-1796144465: 21 rounds, median 2.4s, max 112.9s, stalls>60s=4 (19%), stall_total=356.3s, warning=0 info=0」与 17:19:01Z「run code-fix-1796144984: 65 rounds, stalls>60s=2 (3%), stall_total=195.4s, max 122.3s」（回源核实，与数据摘要第 6 节逐位一致）；4 轮停滞时长 90.6/85.0/112.9/67.8 秒全部落 60~120 秒区间零事件行，code-fix 件单轮 122.3 秒触发 api_round_stall（单轮 API 往返超 120 秒停滞事件）info 级事件行（17:16:53Z）但 info 不进信号面；admin_alerts.json 窗口内仅蒸馏欠账 1 条信号；两 run 终态 success。
   - 调查评估：问题源：每日凌晨周期评审→修复链的过程性停滞观测告警面。沿 12-01#可改进#5 恶化重述不另立项，本窗两处增量：其一（已闭合的半边）终态 run_metrics 已如实透传 latency_stalls/latency_max/stall_details（含各停滞轮 request_bytes 331KB~811KB 与 provider=bigmodel.cn，usage_source=final_result_backfill）——历史「终态记账清零」缺口不再复现，离群初筛数据在位；其二（未落地半边）code-review 件 356.3 秒/68.6% 双越 12-01 条目建议的 warning 线，分级告警仍未实现。停滞根因维持形态层结论（停滞轮请求体均大且随上下文增长；服务端长上下文 prefill 与网关排队两假说并存，token 级规模留痕被日志脱敏，现有证据不足以裁决单因，不单独归因）。结论：数据半已就位、只差告警半边，够格直接起草。
