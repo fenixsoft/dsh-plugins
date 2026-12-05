@@ -1146,7 +1146,7 @@
   - 建议：沿 11-29 既有条目执行：admin 周期处置轮按 sources=git: 注释合规形态补蒸馏 dashboard-bridge 域并勾销 todo 381 行（归档已在库，预计一轮过）；幂等标记落盘与超期自动重派两项机制改动并案立项。
 
 - **回归白名单缺口 15 天未收，新修复再零插件面验证入树**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：否
   - 影响：发生了什么：fenix-dsh-session-advanced-search（会话高级搜索插件）的 vitest 套件自 11-12 契约扩编起持续不在回归白名单，15 天未收；窗口内 11-30 01:18 合并的 code-fix 批次（提交 cbdc694，6 条台账修复）再次触及该插件 src/host/page.ts 与 session-grouper 的 migrator.ts，又一次零插件面回归执行入主树；框架自查 WARNING 留存日志累计 47 条零收敛，复发敞口=每轮触及两插件的修复继续无回归门。
   - 证据：verify_contract（验证契约检查器）WARNING「regression_coverage_gap：prepare 装配了 fenix-dsh-session-advanced-search 但 regression cmd 全文无该包引用」窗口内两发（fenixd.log 22982/23018 行，11-29 17:12:32Z 与 18:03:19Z），自文本明载「MUST 同步在 regression 注册 install+test 条目」；留存日志合计 47 条（fenixd.log 35 + fenixd.log.1 12，最早 11-21 17:09Z）；.fenix/verify.yaml regression.cmd（57~67 行）仅含 cc-import 与 dashboard-bridge（读核实）；cbdc694 diff stat 触及两插件 TS 文件（git show 核实）；该插件 tests/ 目录 10 个测试文件在盘（ls 核实）。
   - 调查评估：问题源：2026-11-12 验证契约扩编只做一半（prepare 收编装配、regression 漏收编测试执行）。已核实缺口本体、检查器 MUST 级提示与持续零处置三面俱全；本窗口新增事实是该缺口的再次实例化——新一批修复（cbdc694）再次无回归门入主树。与存量关系：2026-11-15#可改进 既有条目「回归白名单漏收两个被修插件，63 条修复零插件面验证入主树」已给补白名单与动态发现两条建议，本条为恶化重述不另立项，增量=15 天未收、警告 47 条、再一批修复实例。结论：一行级白名单补录即可闭环，确定性小改。
