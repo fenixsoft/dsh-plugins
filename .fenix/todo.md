@@ -1153,7 +1153,7 @@
   - 建议：regression.cmd 补 fenix-dsh-session-advanced-search 与 fenix-dsh-session-grouper 的 install+vitest 条目（--frozen-lockfile --prefer-offline 先例已在同文件），或改为按插件目录动态发现 vitest 套件；SPEC 收编 checklist 增「回归白名单注册」项防再犯。
 
 - **体检简写引用误报占待人工档第 4 天，判据未修**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：接受 · 删除：否
   - 影响：发生了什么：chat-polish 能力页的简写引用误报自 11-27 首报起连续 4 天占据待人工档（体检发现后等待人工处置的报告档）一半名额，11-28/29/30 三连报待人工恒为 2、修 0/转写 0；人工每次消费待人工档仍需重复核查这条已知误报，复发敞口=每日体检继续产出该假阳性。
   - 证据：11-30 00:03 体检报告（留痕提交 397b710，读 .fenix/knowledge_audit_report.md 核实）：待人工 2 项，其一 chat-polish-feature-toggles.md「锚点悬空: tests/v0.2.2-baseline.css」——插件目录相对简写、文件盘上实存；spec/knowledge/log.md 五日留痕 11-26~11-30 待人工 5→5→2→2→2、修恒为 0。
   - 调查评估：问题源：知识体检锚点检查判据（check_anchor_references，core/knowledge.py 813 行附近，11-29 既有条目已核至源码行）。与存量对账：2026-11-29#可改进 既有条目已登记根因（行内反引号简写 token 被按仓库根相对路径解析）与修复建议，本条为恶化重述不另立项，增量=误报滞留 3→4 天且判据零改动。结论：一行判据修正通路已由「尾斜杠目录级引用放行」先例验证可行，消掉该误报后待人工档仅剩 dsh-plugin-rollout.md marker 缺失一项真问题（人工补齐）。
