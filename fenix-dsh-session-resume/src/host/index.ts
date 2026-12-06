@@ -218,6 +218,9 @@ export default class FenixSessionResume extends Service {
         `session-resume: 启动扫描完成 会话=${result.evaluated} 待恢复=${result.items.length} 读取失败=${result.readFailures}`
       )
       if (result.items.length === 0) return
+      // await 扫描期间 stop() 可能已执行并清空 scheduleHandle：此处复查
+      // stopped，避免把卸载后的错峰恢复调度重新挂回（此后无人 stop）。
+      if (this.stopped) return
       this.scheduleHandle = startResumeSchedule({
         items: result.items as readonly ResumeScanItem[],
         staggerMs: this.settings.staggerMs,
