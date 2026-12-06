@@ -1087,7 +1087,6 @@
 
 ## 2026-11-28
 ### 知识真相源
-- audit 待人工发现：spec/knowledge/domains/chat-surface/chat-polish-feature-toggles.md：锚点悬空: tests/v0.2.2-baseline.css
 
 ## 2026-11-29
 
