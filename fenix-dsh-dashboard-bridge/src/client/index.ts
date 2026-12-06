@@ -885,7 +885,21 @@ export function installOpsAlertBadge(
 ): () => void {
   const entry = FIXED_ENTRIES.find((item) => item.id === 'fenix-activities')
   if (entry === undefined) return () => {}
-  const icon = fixedIconComponent(entry.id)
+  // icon 工厂单独设防（2026-11-29 review d5ffada66456 同源风险，与
+  // installMenuLocaleRefresher 同款逐 entry 口径）：形状漂移抛错降级为无徽标
+  // （返回 no-op 停止函数），异常不再沿 apply 同步链外溢打断整个插件激活
+  // （apply 调用点无 try/catch，见 reorderOfficialPanels 注释）。
+  let icon: ReturnType<typeof fixedIconComponent>
+  try {
+    icon = fixedIconComponent(entry.id)
+  } catch (error) {
+    console.warn(
+      `[fenix-dsh-dashboard-bridge] 固定条目 ${entry.id} icon 工厂失败，徽标降级停用：${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    )
+    return () => {}
+  }
   let shadowDispose: (() => void) | undefined
   let stopped = false
 
@@ -1016,8 +1030,23 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
   // 固定侧栏条目（order 10–18，线性图标）；「Fenix 项目」总览入口在右侧
   // 边栏页签（m02220 语义纠正，见 rightTab.tsx），不在左侧 rail。
   ctx.slots.inject('sidebar.panellist', () => {
-    const disposers = FIXED_ENTRIES.map((entry) =>
-      ctx.slots.register(
+    const disposers = FIXED_ENTRIES.map((entry) => {
+      // icon 工厂逐 entry 设防（2026-11-29 review d5ffada66456 同源风险，与
+      // installMenuLocaleRefresher 同款口径）：单 entry 形状漂移只损失该条目
+      // （失败 entry 落 no-op disposer，收口时自然跳过），异常不再沿 inject
+      // 工厂外溢打断本槽其余固定条目注册。
+      let icon: ReturnType<typeof fixedIconComponent>
+      try {
+        icon = fixedIconComponent(entry.id)
+      } catch (error) {
+        console.warn(
+          `[fenix-dsh-dashboard-bridge] 固定条目 ${entry.id} icon 工厂失败，本轮跳过：${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+        return () => {}
+      }
+      return ctx.slots.register(
         {
           name: 'sidebar.panellist',
           id: entry.id,
@@ -1028,9 +1057,9 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
           // FIXED_ENTRIES.label 保持 zh 钉串（深链/order/文案契约不变）。
           label: fixedEntryLabelThunk(entry.id),
         },
-        fixedIconComponent(entry.id),
-      ),
-    )
+        icon,
+      )
+    })
     return () => {
       for (const dispose of disposers) dispose()
     }

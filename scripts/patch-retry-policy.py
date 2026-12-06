@@ -18,7 +18,8 @@
 
 行为约束:
 - 默认 dry-run:只打印将要写入的内容与 unified diff,不写盘,exit 0。
-- ``--apply``:写盘。写盘前校验目标可 YAML 解析,写盘后回读再校验。
+- ``--apply``:写盘(同目录临时文件 + ``os.replace`` 原子替换,中途失败不破坏原文)。
+  写盘前校验目标可 YAML 解析,写盘后回读再校验。
 - 幂等:对已打补丁(内容一致)的文件零改动 exit 0;已存在不一致的 retryPolicy
   视为冲突报错退出,绝不静默改写用户配置。
 - 保守文本级编辑:行为单位(锚定 ``bigmodel-cn:`` 块、块尾插入),保留既有键序、
@@ -37,8 +38,10 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import os
 import re
 import sys
+import tempfile
 
 DEFAULT_FILE = "/root/.dsh/profiles/web/cordis.patch.yml"
 
@@ -187,8 +190,34 @@ def read_target(path: str) -> str:
 
 
 def write_target(path: str, text: str) -> None:
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    """原子写盘:先写同目录临时文件,再 ``os.replace`` 原子替换。
+
+    进程中途崩溃/断电不会在目标路径留下半截 YAML;IO 异常统一转 PatchError,
+    与 read_target 同口径走 main 的 exit 2 出口。
+    """
+    tmp_path = None
+    try:
+        directory = os.path.dirname(path) or "."
+        fd, tmp_path = tempfile.mkstemp(
+            dir=directory, prefix=f".{os.path.basename(path)}.", suffix=".tmp"
+        )
+        try:
+            # 保留原文件权限(截断写不换 inode,原子替换会换,须显式对齐)。
+            os.chmod(tmp_path, os.stat(path).st_mode & 0o777)
+        except FileNotFoundError:
+            pass  # 目标尚不存在:保留 mkstemp 的 0600 安全缺省
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp_path, path)
+        tmp_path = None  # 已成功替换,不再清理
+    except OSError as exc:
+        raise PatchError(f"目标文件不可写: {path}: {exc}") from exc
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass  # 清理尽力而为,不掩盖原始 IO 错误
 
 
 def compute_patch(original: str):
