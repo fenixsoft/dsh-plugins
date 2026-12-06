@@ -1288,12 +1288,14 @@
 
 ### 浪费
 - **磁盘满杀死守护进程链，自动化停摆73.5小时静默无告警**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：磁盘写满导致 Fenix 守护进程链整体停摆 73.5 小时（12-03 15:29 → 12-06 17:00 本地），期间 3 个每日自省周期（12-04/12-05/12-06 凌晨）、每日周期代码评审、admin 处置轮全部未运行，推送续推冻结——本回顾窗口被迫拉长到约 4 天，且停摆全程零告警零通知，只能靠人工碰巧发现。
   - 证据：supervisor.log（守护进程管理器日志）2026-12-03T07:29:21Z 两行：「fuse alert write failed (non-blocking): [Errno 28] No space left on device」（熔断告警因磁盘满连写都失败）与「supervisor exiting (exit_code=75)」，下一次「supervisor starting」迟至 12-06T09:00:27Z（间隔 73.5 小时）；fenixd.log（daemon 主日志）中 12-04/12-05 两天日志零行（grep 计数 0）；run 编号断档 admin-dsh-plugins-1796281744（12-03 主树散件处置轮）→ code-review-1796547639（12-06 周期评审）跨 73.3 小时；push 第 3 次重试按 attempt 1/3 日志自述退避本应在 12-03T07:24Z 前后执行，实际 12-06T09:00:48Z 才跑（被停摆推迟 73.5 小时后仍失败）；当前磁盘 / 28%、/mnt/docker-nvme 34%（df 实测），而 .fenix 全量仅约 134M 量级（du 实测）——12-03 写满瞬间的填充源已不可考。
   - 调查评估：问题源：承载 Fenix 的 / 文件系统被写满（填充者未定——.fenix 量级不符，docker 镜像/journal 等宿主面未核，多假说并存不裁决）。已核实事实链：supervisor（守护进程管理器）在 ENOSPC（磁盘无剩余空间）下连熔断告警都写不出去、随即 exit 75 退出，fenixd（框架常驻守护进程）连带死亡，直到 12-06T09:00:27Z 被外部启动（谁启动未留痕，未核实）。根因归属：磁盘写满是外因，但「告警通道与被监控资源同一块盘、同生共死」加「supervisor 退出 73.5 小时无 systemd Restart 兜底生效」是系统性缺口——.fenix/systemd.env（systemd unit 环境文件提升稿）在位说明 systemd 部署形态在用，而 exit_code=75 未被自动拉起（unit 现值未核实）。与存量关系：spec/changes 活跃区 14 个 spec 与知识库 7 个能力域均为 dsh web 功能面，无基建守护类条目可复用。结论：约 3 天自动化产能归零是本窗最大单笔浪费，存活性看门狗缺口够格立项（见可改进对应条）。
   - 建议：SPEC 立项「自动化存活性带外看门狗」：systemd unit 补 Restart=on-failure（覆盖 exit 75）；磁盘水位 80%/90% 预警走带外通道（本机 agently-mail/wechat 基建已在）；每日自省缺失 ≥2 天由独立 cron 探针带外通知；同时人工回查宿主 journal/du 历史以锁定 12-03 填充源。
 
 - **15个run停滞白等40.6分钟，越300秒告警线仍零告警**
+  - 自进化：问题成立 / 建议不合理 / — 不需要
   - 影响：窗口内 15 个 run 共白等 API 停滞约 2434 秒（约 40.6 分钟），planner-judge（裁决）车道最重——6 个 run 合计 1074.4 秒、单轮最长 180 秒；其中 2 个 run 已越过既有自省条目建议的 warning 告警线（单 run 累计停滞 >300 秒）而告警面仍零输出，大上下文 run 的白等持续静默发生。
   - 证据：数据摘要第 6 节 api-stall 聚合 15 行逐行加总=2433.9 秒；impl-add-float-maximize-and-session-resume-1796279025-a1（浮窗最大化 spec 第 4 轮实现件）终态 run_metrics（run 量化账）：stall_total=527.7s / 2664s 墙钟=19.8%、6 轮停滞 68~110 秒、warning=0 info=0（fenixd.log 12-03T07:08:09Z 汇总行回源核实）；planner-judge-add-float-maximize-and-session-resume-1796277650-a1（裁决 run）停滞 3 轮合计 383.7 秒、单轮 180 秒（摘要第 6 节）；两件均 >300 秒线而零告警。
   - 调查评估：问题源：处置 add-float-maximize-and-session-resume（浮窗最大化与会话自动恢复插件包）交付链时的 provider 侧延迟。已核实：停滞轮请求体随上下文增长（impl 件 6 轮 request_bytes 448KB→1442KB 逐轮留痕在 run_metrics 的 stall_details），且全部 run 仍成功收尾（28/29）——损失形态是纯墙钟白等而非报废。根因维持形态层结论（服务端长上下文 prefill 与网关排队两假说并存，token 级留痕被日志脱敏，现有证据不足以裁决单因）。与存量关系：沿 12-01/12-02 自省既有条目链「API 停滞双越线零告警」——该条已标 ✓值得立项且处理=接受，本窗新增两个越线实例（527.7 秒、383.7 秒）恰证明 warning 分级至今未落地，属既有缺口的续拍证据，不重复立项。结论：白等损失随大上下文 run 增多而放大，只差告警半边即可当轮可见。
@@ -1301,12 +1303,14 @@
 
 ### 失误
 - **12-06五次重启杀在飞双run，自省产物完整却被弃**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：12-06 晚间运维重启风暴（supervisor 五次起停）杀掉两个在飞 run：每日周期代码评审与 12-06 每日自省均在约 270 秒处被 SIGTERM（Exit 143）；自省产物四节齐全且已完整写出却被判失败改名 .failed 整份丢弃，其中四项发现（push 滞留、verify.yaml 未提交、五条告警挂账、token 预算 114M 穿透）零消费者——直接后果是 push 滞留从 42 恶化到 52 个提交无人察觉。
   - 证据：supervisor.log 12-06 五次「supervisor starting」（09:00:27Z、09:09:32Z、10:18:26Z、13:01:16Z、14:36:48Z），其中仅 10:18 一次有留痕原因（daemon 自愈「持旧代码且连续空闲 601s」）；09:05:06Z「shutdown signal received — SIGTERM daemon for supervisor exit」后 fenixd.log 09:05:10.084Z「Sent SIGTERM to running agent: code-review-1796547639 / review-2026-12-06」两连发，两 run 档案均以「interrupted: daemon shutdown」+「Exit code: 143」（143=128+15，进程终止信号）收场（runs/archive 两 jsonl 尾部核实），被杀时刻两 run 各带 8 连发 429 限流重试在身；review-2026-12-06（12-06 每日自省会话）48 turns 含 1 次 Write，产物即盘上 self_review_out-review-2026-12-06.json.failed——结构合法、waste/mistakes/improvements/resolved/summary 齐全（我完整解析核实）；fenixd.log 09:05:10.5Z「每日自省失败：2026-12-06」WARNING；todo.md 现存最后一节为 12-03（无 12-06 节）；13:01 与 14:36 两次 bounce 时在飞 agent 为零（SIGTERM-to-agent 计数 0），仅 09:05 一次有伤亡。
   - 调查评估：问题源：12-06 17:00-22:36（本地）的人工运维会话——重启、项目路径迁移（/root/dsh-plugins 符号链接化指向 /mnt/docker-nvme/root/dsh-plugins，readlink 实测）、同期告警 8c0920a1819b（arbiter/repair 车道环境不可用：claude CLI 探针 13:02-14:35Z 不可达后自动关闭）——执行时未先等待在飞 run 收工。已核实事实：supervisor 的「退出」路径对在飞 agent 即时 SIGTERM 零等待，而「计划内重启」路径有 300 秒排水窗（重启前等待在飞 run 收工的宽限窗，10:18 一次 Drain 日志在位）——同一守护层两条停机路径保护力度不一致；被杀的评审 run 由 admin_monitor（守护内台账监控器）走「error 收场抢救落账」捞回 3 条台账但自记「部分覆盖待核销（未做全仓快照核销）」，即 12-06 周期评审以残卷收场且未重派。根因归属：bounce 本身是运维操作（外因，且五次起停仅一次留痕原因，restart_history 仅 1 条自愈记录），「退出路径不排水」与「产物合法仍丢弃」是框架侧系统性缺口。与存量关系：10-16 既有条目闭环的是「重启打断自省后终态误记 success」的记账缺陷，本窗终态已正确记 failed（前缺陷不复现）；「产物整份丢弃」是其未登记的后一半（见可改进对应条）。结论：运维窗口与自动化共存需要排水纪律加产物收编，两者均为小改。
   - 建议：①运维会话前先查 dashboard 在飞 run，或统一走计划内重启路径（享受排水窗）；②supervisor 退出路径复用排水窗（等待或正确记账中断在飞 run）；③重启原因一律落 restart_history（本次五次起停仅一次留痕）；④shutdown-interrupted 的自省 run 若已写出合法产物 JSON 则照常收编（详见可改进条）。
 
 - **push三连败静默放弃，52个提交滞留本地4.6天未上远端**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：本仓 main 领先远端 52 个提交（含浮窗最大化 spec 全部交付链、运维徽标修复 57f8301 与多个自进化回写）滞留本地约 4.6 天未上 GitHub（自 12-02 10:48 最后已知成功推送起）——全部成果为单机孤本，spec add-float-maximize-and-session-resume 状态停在 done（完成待推送）而非 pushed，且前轮自省已报 42 个提交后继续恶化 10 个无人发现。
   - 证据：STATE.md（规格状态账）该 spec error 字段自述「! [rejected] main -> main (fetch first)…[push_attempts=3] [push_source=auto] [push_failed — 已停止自动重试]」；fenixd.log 三败可回源：12-03T07:13:33Z attempt 1/3 被拒（日志自述 next retry +300s）、07:19:02Z 第二次续推投递（随后同因被拒）、12-06T09:00:39Z 重启后续推投递 → 09:00:48Z「Push retries exhausted (3/3)」加 push_failed 信号写入 admin store；git 实测：ls-remote 远端 main=99729f2（该提交不在本地历史，merge-base 校验失败）、fetch --dry-run 显示 dc4f7c4..99729f2 待整合、rev-list --count origin/main..main=52、origin/main 本地引用停在 dc4f7c4（2026-12-02 10:48+0800）。
   - 调查评估：问题源：spec add-float-maximize-and-session-resume（浮窗最大化与会话自动恢复插件包）收尾推送时远端已被外部推进（远端存在本地缺失的新提交，来源未核实，疑为用户另一台机器推送）。已核实事实：「fetch first」拒绝属需要先 fetch 加整合才能消除的永久性错误，而重派逻辑把它当普通失败计数，3 次预算（300 秒退避）全部烧在同一种不可自愈错误上后静默放弃；期间叠加 12-03 磁盘满停摆把第 3 次重试推迟了 73.5 小时；放弃后仅 ERROR 日志加 push_failed 信号（admin 信号面条目），该信号现不在告警 store、窗末摘要第 3 节计 0 条——失败后没有任何会被消费的挂账面。根因归属：远端分歧是外因，「永久性错误按临时错误退避烧预算」加「失败信号无消费闭环」是系统性缺口。与存量关系：前轮（12-06 被丢弃的）自省产物已完整登记本问题并建议人工 pull --rebase 收口，因产物被弃零消费者，属同因恶化的新实证；spec/changes 活跃区与知识域均无 push 韧性相关条目。结论：52 提交收口是当前第一优先人工动作（fetch 后 rebase 或 merge 整合远端 99729f2 再推，远端内容未知需防冲突），机制面另立 SPEC（见建议）。
@@ -1314,18 +1318,21 @@
 
 ### 可改进
 - **磁盘满即全面失联：无水位预警无带外看门狗**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：复发敞口：磁盘再写满时，熔断告警（资源异常时 supervisor 写的告警文件）与被监控资源同盘同灭、supervisor 退出后无任何带外拉起或通知——复发即重演本窗 73.5 小时全静默停摆（约 3 天自动化产能加 3 个自省周期），且只能靠人碰巧发现。
   - 证据：supervisor.log 2026-12-03T07:29:21Z「fuse alert write failed (non-blocking): [Errno 28] No space left on device」加「supervisor exiting (exit_code=75)」，下一次启动在 12-06T09:00:27Z（fenixd.log 12-04/12-05 零行佐证全程无活动）；当前 / 28%、/mnt/docker-nvme 34%（df 实测，短期风险低但机制缺口常在）；12-03 写满瞬间的填充源已不可考（.fenix 全量约 134M，非主因）。
   - 调查评估：问题源：守护进程栈自身的存活性治理。已核实：systemd 部署形态在用（.fenix/systemd.env 自述 unit EnvironmentFile 引用在位，且 /root/dsh-plugins 已符号链接到新路径、路径引用仍可达），但 exit_code=75 退出后 73.5 小时无人拉起——是 systemd 无 Restart 策略还是 unit 未接管，unit 现值未核实；告警唯一出口是本地写盘，ENOSPC 时必然与信号同灭。根因归属：系统性缺口（监控面与故障面共纸，无带外第二通道）。与存量关系：fenixd 已有「陈旧自愈」（daemon 持旧代码且空闲 601 秒即 touch restart_request 触发优雅重启，12-06T10:18:20Z 日志核实）——代码陈旧有自愈而进程死亡无外救，属互补空白；spec/changes 活跃区与知识域无相关条目。结论：确定性小改加带外通道复用，够格立项。
   - 建议：SPEC 立项：①systemd unit 补 Restart=on-failure/always（覆盖 exit 75）；②磁盘水位 80%/90% 两级预警，写盘失败自动降级走带外通道（agently-mail/wechat 基建已在）；③独立于 fenixd 的 cron 探针：自省产物缺失 ≥2 天或 daemon 心跳超龄即带外通知。
 
 - **被中断自省的完整产物应收编进todo而非丢弃**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：复发敞口：每次停机或重启打断自省 run（本窗实证一次）都会把已完整写出的回顾产物整份丢弃——本次四项发现（push 滞留 42→52 恶化、回归白名单修复滞留 verify.yaml 未提交、五条升级告警挂账、token 预算 114M 穿透）零消费，仅 push 一项的漏拦就放大了 10 个提交的滞留。
   - 证据：run review-2026-12-06（12-06 每日自省会话）档案尾部：48 turns、工具 24 次含 1 次 Write、interrupted 于 daemon shutdown、Exit 143；其产物 self_review_out-review-2026-12-06.json.failed（正常产物名加 .failed 后缀）为结构合法的完整 JSON（date/waste[1]/mistakes[3]/improvements[1]/resolved/summary 齐全，我解析核实）；fenixd.log 09:05:10.5Z「每日自省失败：2026-12-06: [shutdown-interrupted] claude CLI failed: Exit code: 143」；todo.md 无 12-06 节（最后一节 12-03）。
   - 调查评估：问题源：每日自省（本车道）的产物收编门。已核实：判废依据是 run 终态（error）而非产物质量，产物改名 .failed 后无任何消费者路径——而回顾 JSON 内容在 Write 落盘时即已定稿，与终态如何被打断无关。根因归属：系统性缺口（以终态代产物质量做收编判定）。与存量关系：10-16 既有条目闭环的是「中断 run 误记 success 终态」的记账缺陷，本窗终态已正确记 failed、前缺口不复现；本条是其未登记的后一半——记账修对了，产物面还在整份倒掉已完成的工作。结论：小改即可把单次中断损失从「整轮自省报废」降到「标记 partial 照常入账」。
   - 建议：自省收编门改双验：终态 success 直接收编；终态 interrupted/error 时若产物 JSON 存在且结构合法（date、四数组、summary 齐全）也收编并标注 shutdown-interrupted-partial，仅产物缺失或非法才判失败重派。
 
 - **五条升级告警与push失败信号消失无留痕，审计链断裂**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：复发敞口：告警与信号从挂账到消失全程无轨迹——12-06 晨间还在账的五条 escalation（升级人工告警：token 预算三级、daemon 持旧代码悬空超时、主树散件各一）与 12-06T09:00:48Z 写入的 push_failed 信号，窗末均已不在告警 store，归档区零 12 月条目、处置记录 0 条；任何「曾告警后来去哪了」的审计都无法回查，静默清理将永不可发现。
   - 证据：12-06 被弃自省产物（self_review_out-review-2026-12-06.json.failed）evidence 字段载明 12-06 09:0xZ 时五条 escalation created 2026-12-03T04:28~07:12Z、handled 均 False（在账）；现读 admin_alerts.json（告警在账账本）仅剩告警 8c0920a1819b（arbiter/repair 车道环境不可用升级，handled=True，14:35:26Z auto-resolve）一条；admin_alerts_archive.jsonl（告警归档账）451 行中含「2026-12」字符串零条、末条 created 2026-11-24；admin_alerts_narrative/ 目录为空；本窗数据摘要第 3 节「信号 0 条、处置记录 0 条」与 fenixd.log 12-06T09:00:48Z「push_failed 信号已写入 admin store」互斥。
   - 调查评估：问题源：admin 告警面的生命周期记账。已核实消失事实但消失机制未定——12-06 五次 supervisor 起停（多次非计划退出）与消失时间窗耦合，假说有三：启动时 store 重建或裁剪、滚动保留期清理、信号桶与告警桶生命周期不同，现有证据不足以裁决单因（未定、多假说并存，不作方向性修复建议）。根因归属：无论哪种机制，终态迁移不落归档即违反自身审计链设计——归档账自 11-24 后再无新条目而告警活动持续发生，形态上已断流。与存量关系：12-06 被弃自省已把「五条告警滞留 73.8~76.5 小时无人收口」列为基础事实，本条补其后半段「消失也无痕」；与 12-02 既有条目「升级条目缺龄期提醒」互补（那条管没人处理，这条管处理或消失不留痕）。结论：先取证再修，机制裁决依赖重启前后 store 快照留存。
