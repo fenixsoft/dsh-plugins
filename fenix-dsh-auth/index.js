@@ -266,6 +266,26 @@ export function normalizeLoginError(rawError) {
 }
 
 /**
+ * 双页共享基础样式（review b67c44e75886）：登录页与不受信页的 <style> 块除
+ * .card 宽度与 .error/.hint 外边距外逐行一致，提取到一处，任何视觉调整只改
+ * 一处、不再双页同步易漂移。差异属性由各页以追加规则补充（CSS 同名选择器
+ * 级联合并，渲染语义不变）。
+ */
+const BASE_CSS = [
+	':root { color-scheme: light dark; }',
+	'* { box-sizing: border-box; }',
+	'body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;',
+	'  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;',
+	'  background: var(--dsw-specific-canvas, #ffffff); color: var(--dsw-alias-label-primary, #1a1a1a); }',
+	'.card { width: 100%; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,0.12));',
+	'  border-radius: var(--dsw-radius-lg, 12px); padding: 32px 28px; background: var(--dsw-specific-canvas, #ffffff); }',
+	'h1 { margin: 0 0 20px; font-size: 18px; font-weight: 600; text-align: center; }',
+	'.error { padding: 8px 10px; font-size: 13px; border-radius: var(--dsw-radius-md, 8px);',
+	'  background: var(--dsw-specific-danger-minor, rgba(220,38,38,0.08)); color: var(--dsw-specific-danger-major, #dc2626); }',
+	'.hint { font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-tertiary, #888); }',
+]
+
+/**
  * 渲染登录页（design D7：单文件 HTML，无外部资源、无模板引擎；静态渲染，
  * 禁 CSS animation/transition；页面不含 token/凭据/哈希，错误文案仅来自
  * 白名单并经 escapeHtml）。
@@ -287,22 +307,15 @@ export function renderLoginPage(errorCode = '') {
 		'<meta name="referrer" content="same-origin">',
 		'<title>dsh web 登录</title>',
 		'<style>',
-		':root { color-scheme: light dark; }',
-		'* { box-sizing: border-box; }',
-		'body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;',
-		'  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;',
-		'  background: var(--dsw-specific-canvas, #ffffff); color: var(--dsw-alias-label-primary, #1a1a1a); }',
-		'.card { width: 100%; max-width: 360px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,0.12));',
-		'  border-radius: var(--dsw-radius-lg, 12px); padding: 32px 28px; background: var(--dsw-specific-canvas, #ffffff); }',
-		'h1 { margin: 0 0 20px; font-size: 18px; font-weight: 600; text-align: center; }',
+		...BASE_CSS,
+		'.card { max-width: 360px; }',
 		'label { display: block; margin: 12px 0 4px; font-size: 13px; color: var(--dsw-alias-label-secondary, #555); }',
 		'input { width: 100%; padding: 8px 10px; font-size: 14px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,0.2));',
 		'  border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-specific-input-major, transparent); color: inherit; }',
 		'button[type="submit"] { margin-top: 20px; width: 100%; padding: 9px 0; font-size: 14px; cursor: pointer; border: none;',
 		'  border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-specific-button-major, #2563eb); color: #ffffff; }',
-		'.error { margin: 16px 0 0; padding: 8px 10px; font-size: 13px; border-radius: var(--dsw-radius-md, 8px);',
-		'  background: var(--dsw-specific-danger-minor, rgba(220,38,38,0.08)); color: var(--dsw-specific-danger-major, #dc2626); }',
-		'.hint { margin: 20px 0 0; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-tertiary, #888); }',
+		'.error { margin: 16px 0 0; }',
+		'.hint { margin: 20px 0 0; }',
 		'</style>',
 		'</head>',
 		'<body>',
@@ -348,21 +361,14 @@ export function renderUntrustedHostPage({ host, trustedHosts } = {}) {
 		'<meta name="referrer" content="same-origin">',
 		'<title>无法进入 dsh web</title>',
 		'<style>',
-		':root { color-scheme: light dark; }',
-		'* { box-sizing: border-box; }',
-		'body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;',
-		'  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;',
-		'  background: var(--dsw-specific-canvas, #ffffff); color: var(--dsw-alias-label-primary, #1a1a1a); }',
-		'.card { width: 100%; max-width: 460px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,0.12));',
-		'  border-radius: var(--dsw-radius-lg, 12px); padding: 32px 28px; background: var(--dsw-specific-canvas, #ffffff); }',
-		'h1 { margin: 0 0 20px; font-size: 18px; font-weight: 600; text-align: center; }',
+		...BASE_CSS,
+		'.card { max-width: 460px; }',
 		'p { margin: 12px 0; font-size: 13px; line-height: 1.7; }',
 		'code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--dsw-specific-input-minor, rgba(0,0,0,0.06)); }',
 		'ol { margin: 12px 0; padding-left: 22px; font-size: 13px; line-height: 1.9; }',
 		'ul { margin: 6px 0; padding-left: 22px; font-size: 12px; line-height: 1.8; }',
-		'.error { margin: 16px 0; padding: 8px 10px; font-size: 13px; border-radius: var(--dsw-radius-md, 8px);',
-		'  background: var(--dsw-specific-danger-minor, rgba(220,38,38,0.08)); color: var(--dsw-specific-danger-major, #dc2626); }',
-		'.hint { margin: 16px 0 0; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-tertiary, #888); }',
+		'.error { margin: 16px 0; }',
+		'.hint { margin: 16px 0 0; }',
 		'</style>',
 		'</head>',
 		'<body>',
@@ -668,6 +674,22 @@ function listenerProtocol(webServer) {
 	return webServer?.protocol === 'https:' ? 'https:' : 'http:'
 }
 
+/**
+ * 同源 scheme 归一基准：默认取本地监听协议；TLS 终止反代部署下本地以
+ * http: 监听而浏览器 Origin 为 https://，按监听协议归一会把登录与凭据写
+ * 全部误判跨源 403（review 8e60c004bc9a，fail-closed）——请求携带
+ * X-Forwarded-Proto 时以其首段为准（白名单 http/https，其余回退监听协议）。
+ * 浏览器跨源请求无法携带该自定义头（需 CORS 预检放行，本服务不应答
+ * OPTIONS），不放宽浏览器侧同源防线；非浏览器发送方可任意伪造 Origin，
+ * 本就在防线外（isSameOrigin 已知边界）。
+ */
+function requestProtocol(webServer, headers) {
+	const forwarded = String(headerValue(headers, 'x-forwarded-proto') ?? '').split(',')[0]?.trim().toLowerCase()
+	if (forwarded === 'https') return 'https:'
+	if (forwarded === 'http') return 'http:'
+	return listenerProtocol(webServer)
+}
+
 /** 同源拒绝留痕（scheme/origin/host 归一三元组，review d62631e76262）：
  * webServer.protocol 不在 probeServices 六项契约清单内，https 部署下该字段
  * 缺失/漂移会被按 http: 归一（Origin 默认 443 ≠ Host 80）把合法请求误判
@@ -733,6 +755,17 @@ export function probeUntrusted(connection, headers) {
 	} catch {
 		return undefined
 	}
+}
+
+/**
+ * admit 返回形态防御（契约承诺 {peer}/{rejection} 对象；review 18230ab01d7f）：
+ * 仅非 null 对象返回 true。原始值（string/number 等）参与 `'rejection' in
+ * admission` 会直接抛 TypeError（in 运算符要求右操作数为对象）——credentials
+ * 端点因此把 401 unauthenticated 退化成 500 internal。非对象形态一律按拒绝
+ * 处理。
+ */
+function isAdmissionObject(admission) {
+	return admission !== null && typeof admission === 'object'
 }
 
 /** 写 JSON 响应。 */
@@ -806,6 +839,43 @@ function headerValue(headers, name) {
 	return Array.isArray(value) ? value[0] : value
 }
 
+/** 头键值对写入 sink（重复名合并为数组，Node writeHead 接受数组值——多
+ * set-cookie 经 Headers 实例迭代会对同名回调多次，逐次覆盖会静默丢 cookie）。 */
+function captureHeaderPair(out, name, value) {
+	const key = String(name)
+	if (out[key] === undefined) out[key] = value
+	else if (Array.isArray(out[key])) out[key].push(value)
+	else out[key] = [out[key], value]
+}
+
+/**
+ * sink 头捕获（契约外防御，review f6a93fdc494f）：原生 303 回放依赖此处保真
+ * 捕获 set-cookie/location，{ ...headers } 展开对 Headers 实例（无自身可枚举
+ * 属性）得空对象、对数组形态拷出数字键垃圾头——token 登录通道会静默失效。
+ * 按形态分派：Headers/Map（有 forEach）逐对收集；数组按 Node writeHead 扁平
+ * 语义（[k1,v1,...] / [[k,v],...]）配对；普通对象保持展开；其余归空（与
+ * readResource 侧 response.headers?.forEach?. 的防御处理对称）。
+ */
+function captureHeaders(headers) {
+	if (headers === null || typeof headers !== 'object') return {}
+	if (Array.isArray(headers)) {
+		const out = {}
+		const flat = headers.flat(Infinity)
+		for (let i = 0; i + 1 < flat.length; i += 2) captureHeaderPair(out, flat[i], flat[i + 1])
+		return out
+	}
+	if (typeof headers.forEach === 'function') {
+		const out = {}
+		try {
+			headers.forEach((value, name) => captureHeaderPair(out, name, value))
+		} catch {
+			return {}
+		}
+		return out
+	}
+	return { ...headers }
+}
+
 /**
  * 首页 `/` 接管（design D2/D3）：
  *   authorizeIndex → true（cookie 有效）：admit 取 owner peer，readResource
@@ -824,7 +894,7 @@ function createIndexHandler({ connection, webServer, credentials, limiter, log }
 		const sink = {
 			writeHead(status, headers) {
 				sinkStatus.code = status
-				sinkStatus.headers = headers !== undefined ? { ...headers } : {}
+				sinkStatus.headers = captureHeaders(headers)
 				return sink
 			},
 			end(body) {
@@ -849,7 +919,7 @@ function createIndexHandler({ connection, webServer, credentials, limiter, log }
 					log('warn', `admit failed (${error?.message ?? error}); falling back to native 401`)
 					return writeNativeUnauthorized(req, res)
 				}
-				const rejection = admission !== undefined && admission !== null && 'rejection' in admission ? admission.rejection : undefined
+				const rejection = isAdmissionObject(admission) && 'rejection' in admission ? admission.rejection : undefined
 				if (rejection === 403) {
 					/* cookie 有效但 Host 不受信任（authorizeIndex 与 admit 的信任
 					 * 判定不对称）：出解释页替代原生 401 文案（用户报障根因）。 */
@@ -857,7 +927,7 @@ function createIndexHandler({ connection, webServer, credentials, limiter, log }
 					log('warn', `admit refused an authenticated index request (403, host=${host ?? '?'}); serving untrusted-host page`)
 					return writeUntrustedHostPage(req, res, { host, trustedHosts: readTrustedHosts(connection) })
 				}
-				if (admission !== undefined && admission !== null && !('rejection' in admission) && admission.peer !== undefined) {
+				if (isAdmissionObject(admission) && !('rejection' in admission) && admission.peer !== undefined) {
 					/* 固定读 /index.html：readResource 按同一匹配表选 responder，
 					 * `/` 自身会命中本插件 handler 返回 404（design D2 关键坑）。 */
 					const response = await webServer.readResource(new Request('http://dsh.invalid/index.html'), admission.peer)
@@ -928,7 +998,7 @@ function createLoginHandler({ connection, credentials, limiter, webServer, log, 
 				return
 			}
 
-			const protocol = listenerProtocol(webServer)
+			const protocol = requestProtocol(webServer, req.headers)
 			if (!isSameOrigin(headerValue(req.headers, 'origin'), headerValue(req.headers, 'host'), protocol)) {
 				log('warn', `login rejected: cross-origin request ${describeSameOriginReject(protocol, req.headers)}`)
 				writeJson(res, 403, { error: 'cross-origin' })
@@ -1053,7 +1123,7 @@ function createCredentialsHandler({ connection, credentials, limiter, webServer,
 				log('warn', `credentials admit failed (${error?.message ?? error})`)
 				admission = { rejection: 401 }
 			}
-			if (admission === undefined || admission === null || 'rejection' in admission || admission.peer === undefined) {
+			if (!isAdmissionObject(admission) || 'rejection' in admission || admission.peer === undefined) {
 				writeJson(res, 401, { error: 'unauthenticated' }, headOnly)
 				return
 			}
@@ -1067,7 +1137,7 @@ function createCredentialsHandler({ connection, credentials, limiter, webServer,
 			}
 
 			if (req.method === 'POST') {
-				const protocol = listenerProtocol(webServer)
+				const protocol = requestProtocol(webServer, req.headers)
 				/* 写路径用严格同源（review a9fb0cff763d）：Origin 缺失判 403，
 				 * cookie 认证的写请求在同源判定之外仅剩 admit 一层防线。 */
 				if (!isSameOriginStrict(headerValue(req.headers, 'origin'), headerValue(req.headers, 'host'), protocol)) {
@@ -1125,7 +1195,7 @@ function createCredentialsHandler({ connection, credentials, limiter, webServer,
 			}
 
 			if (req.method === 'DELETE') {
-				const protocol = listenerProtocol(webServer)
+				const protocol = requestProtocol(webServer, req.headers)
 				if (!isSameOriginStrict(headerValue(req.headers, 'origin'), headerValue(req.headers, 'host'), protocol)) {
 					log('warn', `credential delete rejected: cross-origin request ${describeSameOriginReject(protocol, req.headers)}`)
 					writeJson(res, 403, { error: 'cross-origin' }, headOnly)
