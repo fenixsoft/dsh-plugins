@@ -1337,3 +1337,7 @@
   - 证据：12-06 被弃自省产物（self_review_out-review-2026-12-06.json.failed）evidence 字段载明 12-06 09:0xZ 时五条 escalation created 2026-12-03T04:28~07:12Z、handled 均 False（在账）；现读 admin_alerts.json（告警在账账本）仅剩告警 8c0920a1819b（arbiter/repair 车道环境不可用升级，handled=True，14:35:26Z auto-resolve）一条；admin_alerts_archive.jsonl（告警归档账）451 行中含「2026-12」字符串零条、末条 created 2026-11-24；admin_alerts_narrative/ 目录为空；本窗数据摘要第 3 节「信号 0 条、处置记录 0 条」与 fenixd.log 12-06T09:00:48Z「push_failed 信号已写入 admin store」互斥。
   - 调查评估：问题源：admin 告警面的生命周期记账。已核实消失事实但消失机制未定——12-06 五次 supervisor 起停（多次非计划退出）与消失时间窗耦合，假说有三：启动时 store 重建或裁剪、滚动保留期清理、信号桶与告警桶生命周期不同，现有证据不足以裁决单因（未定、多假说并存，不作方向性修复建议）。根因归属：无论哪种机制，终态迁移不落归档即违反自身审计链设计——归档账自 11-24 后再无新条目而告警活动持续发生，形态上已断流。与存量关系：12-06 被弃自省已把「五条告警滞留 73.8~76.5 小时无人收口」列为基础事实，本条补其后半段「消失也无痕」；与 12-02 既有条目「升级条目缺龄期提醒」互补（那条管没人处理，这条管处理或消失不留痕）。结论：先取证再修，机制裁决依赖重启前后 store 快照留存。
   - 建议：①告警与信号的任何终态迁移（handled、删除、裁剪）必须写 admin_alerts_archive.jsonl 并带 handled_by/reason/时间戳；②启动时若需重建或迁移 store，先把旧 store 原子改名留存一份再写新；③下一窗口若复现即对比重启前后 store 快照裁决上述假说。
+
+## 2026-12-08
+### 知识真相源
+- audit 语义项转写失败：contradiction（spec/knowledge/domains/maintree-stray-wip/stray-wip-disposal.md × spec/knowledge/domains/maintree-stray-wip/stray-wip-disposal.md），请人工核查
