@@ -623,33 +623,42 @@ function activate(ctx, services, log) {
 		return () => {}
 	}
 
-	const disposers = []
-	try {
-		/* 逐个注册、成功一项立即收编 disposer：数组字面量串行求值时后续注册
-		 * 抛错会让已注册路由的 disposer 随局部变量一起丢失，停用时无法注销。 */
-		for (const [path, handler] of [
-			['/', createIndexHandler({ connection, webServer, credentials, limiter, log })],
-			['/auth/login', createLoginHandler({ connection, credentials, limiter, webServer, log, derivationGate })],
-			['/auth/credentials', createCredentialsHandler({ connection, credentials, limiter, webServer, log, derivationGate })],
-		]) {
-			disposers.push(disposeRoute(webServer.register({ kind: 'exact', path, handler }), path))
+	/* 逐条独立注册：单条冲突（例如宿主 reload 时旧路由尚未释放）只影响该条，
+	 * 不再连坐登录 / 凭据端点——旧实现在第一条抛错时回滚全部，用户看到的是
+	 * 整个插件退化成 token-only，日志只有一句 route registration failed。 */
+	const registered = []
+	const registerOne = (path, handler) => {
+		try {
+			const dispose = disposeRoute(webServer.register({ kind: 'exact', path, handler }), path)
+			registered.push(path)
+			/* 注册绑定到当前 fiber：宿主 reload / 插件卸载时由 cordis 统一释放，
+			 * 不再依赖 apply 返回值的调用时机（0.2.2-rc.1 实测 reload 后旧路由
+			 * 残留，二次注册报 duplicate exact route "/"）。 */
+			ctx.effect(() => () => {
+				try {
+					dispose()
+				} catch {}
+			}, `fenix-dsh-auth: ${path}`)
+			return true
+		} catch (error) {
+			log('warn', `register(${path}) failed (${error?.message ?? error}); this route keeps native behavior`)
+			return false
 		}
-	} catch (error) {
-		/* 回滚已注册项（登录页接管不残留到宿主 reload），再降级返回空 disposer。 */
-		for (const dispose of disposers.splice(0)) {
-			try {
-				dispose()
-			} catch {}
-		}
-		log('warn', `route registration failed (${error?.message ?? error}); keeping native token-only behavior`)
+	}
+
+	registerOne('/', createIndexHandler({ connection, webServer, credentials, limiter, log }))
+	registerOne('/auth/login', createLoginHandler({ connection, credentials, limiter, webServer, log, derivationGate }))
+	registerOne('/auth/credentials', createCredentialsHandler({ connection, credentials, limiter, webServer, log, derivationGate }))
+
+	if (registered.length === 0) {
+		log('warn', 'no route registered; keeping native token-only behavior')
 		return () => {}
 	}
+	log('info', `routes active: ${registered.join(', ')}`)
+
+	/* 路由释放已绑定 ctx.effect（fiber 卸载时统一触发），此处只清进程内限流态。 */
 	return () => {
-		for (const dispose of disposers) {
-			try {
-				dispose()
-			} catch {}
-		}
+		registered.splice(0)
 		limiter.clear()
 	}
 }
