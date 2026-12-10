@@ -1407,12 +1407,14 @@
 
 ### 失误
 - **回归门假绿恶化至第8连，会话两套件拦截持续为零**
+  - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：每日周期回归门（daemon 凌晨 02:01 自动跑的全插件测试门）连续第 8 天命令失败却判通过：窗口末 12-11 02:01 一轮中 session-grouper 与 session-resume 两套件整轮未执行，会话插件族回归拦截已连续 5 天为零——宿主接口再变时门不再提供任何保护；复发敞口为每轮红套件继续静默跳跑。
   - 证据：门自留机器铁证 .fenix/regression/last-run.json（12-11 02:01 运行，时长仅 8.09 秒）：status=passed、exit_code=1、total=234 三者同体共存（234 全部计自 bridge 专用 junit.xml）；报告产物 mtime 实证中断位置——junit-session-grouper.xml 停在 12-07 02:02（第 5 天未产出）、junit-session-resume.xml 文件不存在，而 junit-advanced-search.xml 与 junit.xml 均为 12-11 02:01 新产出，即命令执行到 grouper 步即被 set -e 中断。
   - 调查评估：问题源：12-05 spec evo-add-plugin-regression-whitelist 白名单扩链与回归门判定面、读取面的错配（判定规则「退出码不改判」、读取面钉死 bridge 单套 junit.xml、命令 set -e 使首个红套件 grouper 之后静默跳跑）。已核实事实：本窗（12-11 02:01）实测为八连恶化，grouper 套件红根因（宿主内嵌 dsh-session-persistence-jsonl 升 0.2.2-rc.5 后 default 导出消失）已由知识域 maintree 台账 12-07 增补蒸馏，不重复归因。与存量关系：12-10 既有条目「回归门假绿七连」已落账并建议框架进化立项，但窗口内 spec/changes/ 14 目录与 spec/archive/ 2 目录均无判定面修复 SPEC 落地，建议零消费，本条为其恶化重述（七连→八连）。结论：修复是框架侧确定性小改且每日都在产生新损害，紧迫度高于一般改进。
   - 建议：框架进化立项（承 12-10 条目方向，本窗确认仍未落地）：回归门判定改 exit_code 与 junit 解析双门（exit 不为 0 即 failed，除非命令显式声明容忍）；读取面扩为白名单全量 junit-*.xml 逐套件判定；白名单命令改逐套件独立子步（单套红不中断后续套件执行）；过渡期把 grouper 红按真红处置，测试适配车道按 maintree 台账 escalate 项由人工建立。
 
 - **push断链第4天未收口，单机孤本恶化至75提交**
+  - 自进化：问题成立 / 建议合理 / — 不需要
   - 影响：本仓 main 领先远端 75 个提交、自 12-02 10:56 起 9 天零上推，12 月全部交付链（浮窗 SPEC、知识蒸馏、admin 处置台账、历轮自省、todo 记忆）仍是单机孤本——本机磁盘故障即 9 天框架记忆全灭；窗口内又新增 6 个未推送提交，唯一 done 态 SPEC（add-float-maximize-and-session-resume，浮窗最大化与会话恢复插件，完成待推送）持续无法转 pushed。
   - 证据：git rev-list 实测 ahead/behind=75/1（fetch 后 origin/main 头 99729f2，即 12-02 的 manifest sync 提交，与 12-10 既有条目所记同一分歧头、原样未动）；本地领先提交按日分布 12-02×1、12-03×33、12-05×7、12-06×9、12-07×9、12-10×6、12-11×2 等；STATE.md 中 add-float-maximize-and-session-resume 条目 error 字段记录 push 三次被拒（remote fetch first）后停止自动重试（12-06）。
   - 调查评估：问题源承 12-07 既有条目（push 三连败静默放弃）与 12-10 恶化重述（69 提交）：远端分歧 99729f2（另一主机推入的提交，不在本地历史）是外因，「fetch first」类永久错误被按临时错误退避重试是机制缺口，且 12-10 条目实证连败计数跨日归零、「连败升级」永不触发。已核实：本窗实测 75（69→+6），分歧头未动，人工收口动作（fetch+整合+push）进入第 4 天仍未执行。与存量关系：12-10 条目自进化标记已判「不需要立项」、按原方向催办并附两条机制要求，本条为再次恶化重述（69→75、第 3 天→第 4 天），不重复立项。结论：人工一次 git fetch+rebase/merge+push 即可全量收口，每延一天多 6 个左右孤本提交。
@@ -1420,12 +1422,14 @@
 
 ### 可改进
 - **audit矛盾疑点3天零仲裁疑似误报，自动复核停摆**
+  - 自进化：问题部分成立 / 建议合理 / — 不需要
   - 影响：知识真相源每日体检（knowledge audit，框架对知识页做一致性与过期检查的车道）的 contradiction（规则互相矛盾）疑点已 escalated（升级待人工）3 天零响应：自动复核链停摆，audit 车道每天 00:0x 追加一条提醒提交（连续两天各一次 commit 只为把龄期数字 +1），人工闸门悬置期间该疑点既无法消解也无法被证实，audit 反馈链对知识域持续半失效。
   - 证据：.fenix/knowledge_audit_findings.json 指纹 3b30f08e93b45079（contradiction 类疑点）：两条被判矛盾的规则同出 spec/knowledge/domains/maintree-stray-wip/stray-wip-disposal.md——「fenix-dsh-auth 特征集（README.zh.md/client.js/package.json）第 1 度收编 52670ee」与「fenix-dsh-auth/index.js 特征集（index.js 单文件集，独立于上条 client.js 集）第 1 度收编 e73b245」，status=escalated、first_seen=2026-12-08、review_rounds=2；提醒提交链 git 实证：b60e0e5（12-10 00:01，龄期改 2 天）与 910dd74（12-11 00:03，龄期改 3 天）各只改 todo.md 12-09 节同一通知行一行；更早 6eabe8e（12-08 00:04）「audit 语义项转写失败：contradiction」为同疑点族早期形态。
   - 调查评估：问题源：knowledge audit 的仲裁升级链。已核实事实：本人只读复核两条被判矛盾的规则原文——它们描述的是同一插件的两个独立文件集（client.js 三文件集与 index.js 单文件集），页面明文「独立于上条 client.js 集」、分别收编于不同提交，语义上不构成矛盾，疑点疑似误报。根因未定、多假说并存：假说一为 audit 语义判定把「同页高相似并列特征集条目」误判为矛盾（召回精度缺口）；假说二为 audit 有意保守升级待人工（设计内行为）。证据只覆盖「判为 contradiction + 页面明示两集独立」的形态层，不足以在两假说间裁决，故不给确定性归因。与存量关系：知识域各页均无 audit 判定能力条目，活跃 SPEC 区无相关车道，非重复立项；maintree 台账蒸馏的是散件处置口径，与此无叠。结论：人工一次按指纹仲裁即可恢复自动复核，同时可顺手裁决误报定性。
   - 建议：人工按 todo.md 12-09 节通知行指引，在 .fenix/knowledge_audit_arbitration.json 按指纹 3b30f08e93b45079 登记仲裁（建议裁决：非矛盾——两特征集按同文件集口径独立计度是能力页明文口径），框架检查点自动消费后恢复自动复核；框架侧另行评估 contradiction 判定对「同页并列特征集条目」的误报形态（取证优先，不依赖根因假说）。
 
 - **SPEC终态不清理tasks锁文件，运行时锁滞留成散件**
+  - 自进化：问题成立 / 建议部分合理 / — 不需要
   - 影响：两个已完结 SPEC 目录各滞留一个空的 .tasks.md.lock（tasks.md 的运行时锁残留文件）9-11 天：add-sidebar-menu-drag-order 的锁停于 12-02 10:48、add-sidebar-tabs-toggle 的锁停于 11-30 15:21，均 untracked（git 未跟踪）散在主树——每轮主树盘点（admin 的 maintree 巡检）信号面都要含它们、处置记录反复写「原样保留」留痕，属无产出的重复核查负担与 untracked 信号噪音。
   - 证据：stat 实测：spec/changes/add-sidebar-menu-drag-order/.tasks.md.lock mtime=2026-12-02 10:48、spec/changes/add-sidebar-tabs-toggle/.tasks.md.lock mtime=2026-11-30 15:21，两文件均为 0 字节空文件且在当前 git status 的未跟踪清单；两所属 SPEC 在 STATE.md 中均为 status=pushed（完结终态）；admin 告警台账（.fenix/admin_alerts.json 及其归档）共 4 处处置留痕提及 tasks.md.lock，口径均为「原样保留零触碰」。
   - 调查评估：问题源：fenixd 框架对 tasks.md 锁的生命周期管理——锁文件创建于 SPEC 目录内、执行中合法，但 SPEC 转 pushed 终态时无清理步骤，锁残留即永久滞留主树成 untracked 散件。已核实事实：两 SPEC 完结时间（11-30、12-02 前后）与锁 mtime 吻合，锁内容为空（无活动持锁信息），admin 盘点轮知晓其存在并有意零触碰（台账留痕），但「知晓」不等于「有清理机制」——9-11 天无人收口即为系统性缺口的实证。与存量关系：知识域 maintree-stray-wip 页蒸馏的是 tracked 散件处置口径与 untracked 兄弟文件收编规则，未覆盖「框架自身运行时残留物」的清理面；活跃区与归档区无相关 SPEC，非重复立项。结论：属框架侧小改（终态钩子清理），单次代价小但每轮盘点持续复利。
