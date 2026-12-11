@@ -52,6 +52,7 @@
 10. **移除项目条目 ≤60s 消失**：从 dashboard 移除一个项目后，不操作页面的情况下 ≤60s（或窗口重新聚焦时）该条目与其主面板消失，侧栏无闪烁、控制台无未处理异常。
 11. **无会话 cookie 可访问（无鉴权口径）**：未持有 dsh 会话 cookie 的客户端（能网络到达 dsh web）请求 `/fenix-dashboard/api/projects` 返回上游数据（不返回 401；用户定调 2026-10-14，信任边界 = frp 暴露面）。
 12. **前缀外不接手**：dsh web 自身路径（`/api`、`/`、`/plugins/...`）行为与未安装本插件时一致。
+13. **嵌入视图内集成验证 VNC 实况可出画**：在 dsh web 面板里打开一个进行中的集成验证轮，运行时间轴内嵌的 noVNC 能显示 Windows 桌面——其 WebSocket 经 `/fenix-dashboard/api/playgroup/viewer/websockify?endpoint=<轮次端点>` 升级（`101 Switching Protocols`）；端点名非法（如 `endpoint=..`）回 400 且不连上游。需 dashboard 侧同步（viewer 地址嵌入感知，2026-12-11 及之后的 dashboard 构建）。
 
 ## 卸载
 

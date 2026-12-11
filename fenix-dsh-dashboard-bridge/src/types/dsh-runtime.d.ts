@@ -60,6 +60,11 @@ declare module '@deepseek-ai/cordis' {
     readonly webServer: {
       /** 注册命名路由；同 (kind, path) 重复注册会抛错。返回注销 disposer。 */
       register(route: WebRoute): () => void
+      /**
+       * 注册精确路径的 HTTP 升级（WebSocket）路由；同 path 重复注册会抛错，
+       * 未命中任何升级路由的连接由 WebServer 直接销毁。返回注销 disposer。
+       */
+      registerUpgrade(route: WebUpgradeRoute): () => void
     }
     /**
      * client 布局服务（@deepseek-ai/dsh-client-ui-layout 提供）。
@@ -260,6 +265,18 @@ declare module '@deepseek-ai/cordis' {
     readonly path: string
     /** 持有完整响应生命周期（可长开，如 SSE）。 */
     readonly handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void | Promise<void>
+  }
+
+  /** WebServer 精确路径升级路由（noVNC 实况流的 WebSocket）。 */
+  export interface WebUpgradeRoute {
+    /** 绝对路径名，无尾斜杠。 */
+    readonly path: string
+    /** 持有协议协商与升级后 socket 的完整生命周期。 */
+    readonly handler: (
+      req: import('node:http').IncomingMessage,
+      socket: import('node:stream').Duplex,
+      head: Buffer,
+    ) => void | Promise<void>
   }
 
   /** cordis Service 基类：子类构造 (ctx, name) 完成服务注册。 */

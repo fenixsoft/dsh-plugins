@@ -396,14 +396,24 @@ describe('dsh 侧桩（路由注册/注销）', () => {
     readonly handler: unknown
   }
 
-  /** 最小 WebServer 桩：记录注册，disposer 语义对齐真实实现（Map.delete，幂等）。 */
-  function stubWebServer() {
+  /** 最小 WebServer 桩：记录注册，disposer 语义对齐真实实现（Map.delete，幂等）。
+   *
+   * `withUpgrade=false` 模拟无 registerUpgrade 的旧 WebServer（降级面）。 */
+  function stubWebServer(options: { withUpgrade?: boolean } = {}) {
     const registered: RegisteredRoute[] = []
     const table = new Map<string, RegisteredRoute>()
     const disposeCalls: string[] = []
     const effects: (() => void)[] = []
+    const upgrades: { path: string; handler: unknown }[] = []
+    const upgradeTable = new Map<string, { path: string; handler: unknown }>()
+    const warns: string[] = []
     const ctx = {
-      logger: { error: () => {}, warn: () => {}, info: () => {}, debug: () => {} },
+      logger: {
+        error: () => {},
+        warn: (format?: unknown) => warns.push(String(format)),
+        info: () => {},
+        debug: () => {},
+      },
       webServer: {
         register(route: RegisteredRoute) {
           registered.push(route)
@@ -413,12 +423,23 @@ describe('dsh 侧桩（路由注册/注销）', () => {
             if (table.delete(route.path)) disposeCalls.push(route.path)
           }
         },
+        ...(options.withUpgrade === false
+          ? {}
+          : {
+              registerUpgrade(route: { path: string; handler: unknown }) {
+                upgrades.push(route)
+                upgradeTable.set(route.path, route)
+                return () => {
+                  if (upgradeTable.delete(route.path)) disposeCalls.push(`upgrade:${route.path}`)
+                }
+              },
+            }),
       },
       effect(fn: () => () => void) {
         effects.push(fn())
       },
     }
-    return { ctx, registered, table, disposeCalls, effects }
+    return { ctx, registered, table, disposeCalls, effects, upgrades, upgradeTable, warns }
   }
 
   async function importHostPlugin() {
@@ -440,9 +461,13 @@ describe('dsh 侧桩（路由注册/注销）', () => {
     expect(stub.table.has('/fenix-dashboard')).toBe(true)
     for (const dispose of stub.effects) dispose()
     expect(stub.table.has('/fenix-dashboard')).toBe(false)
-    expect(stub.disposeCalls).toEqual(['/fenix-dashboard'])
+    // 卸载序列：prefix 路由与 noVNC 升级路由各注销一次（注册顺序同 effects 顺序）
+    expect(stub.disposeCalls).toEqual([
+      '/fenix-dashboard',
+      'upgrade:/fenix-dashboard/api/playgroup/viewer/websockify',
+    ])
     for (const dispose of stub.effects) dispose()
-    expect(stub.disposeCalls).toEqual(['/fenix-dashboard'])
+    expect(stub.disposeCalls).toHaveLength(2)
     void plugin
   })
 
@@ -464,5 +489,42 @@ describe('dsh 侧桩（路由注册/注销）', () => {
 
     // 非法 upstream 在装载期显式失败（配置错误不静默）。
     expect(() => new Plugin(stubWebServer().ctx as never, { upstream: 'ftp://x' } as never)).toThrow(/http\/https/)
+  })
+
+  it('noVNC 实况流：注册一条固定 WebSocket 升级路由 <prefix>/api/playgroup/viewer/websockify，卸载经 disposer 注销', async () => {
+    const host = await importHostPlugin()
+    const Plugin = host.default
+    const stub = stubWebServer()
+
+    new Plugin(stub.ctx as never)
+    expect(stub.upgrades).toHaveLength(1)
+    expect(stub.upgrades[0]?.path).toBe('/fenix-dashboard/api/playgroup/viewer/websockify')
+    expect(typeof stub.upgrades[0]?.handler).toBe('function')
+
+    // prefix 覆盖随配置走；HTTP prefix 路由注册面不受影响（仍恰一条）
+    const stubB = stubWebServer()
+    new Plugin(stubB.ctx as never, { prefix: '/dash/' } as never)
+    expect(stubB.upgrades[0]?.path).toBe('/dash/api/playgroup/viewer/websockify')
+    expect(stubB.registered.map((route) => route.path)).toEqual(['/dash'])
+
+    // 卸载：升级路由与 prefix 路由各注销一次，重复调用安全（幂等）。
+    for (const dispose of stub.effects) dispose()
+    expect(stub.upgradeTable.size).toBe(0)
+    expect(stub.disposeCalls).toEqual([
+      '/fenix-dashboard',
+      'upgrade:/fenix-dashboard/api/playgroup/viewer/websockify',
+    ])
+    for (const dispose of stub.effects) dispose()
+    expect(stub.disposeCalls).toHaveLength(2)
+  })
+
+  it('WebServer 无 registerUpgrade（旧运行时）：降级不注册升级路由并留 warn，不抛', async () => {
+    const host = await importHostPlugin()
+    const Plugin = host.default
+    const stub = stubWebServer({ withUpgrade: false })
+
+    expect(() => new Plugin(stub.ctx as never)).not.toThrow()
+    expect(stub.registered).toHaveLength(1)
+    expect(stub.warns.some((line) => /registerUpgrade/.test(line))).toBe(true)
   })
 })

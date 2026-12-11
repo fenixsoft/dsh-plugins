@@ -21,6 +21,16 @@ dsh 0.2.0-rc.2 双面插件（对齐 `cc-import` 先例）：
     原因）是远程侧定位问题的唯一抓手；
   - **无鉴权**（用户定调 2026-10-14）：不校验 dsh 浏览器会话 cookie，dashboard
     数据可达性完全等于 dsh web 网络可达性（信任边界 = frp 暴露面）。
+  - **noVNC 实况流升级路由**（`src/host/upgrade.ts`）：另注册一条**固定**的
+    WebSocket 升级路由 `<prefix>api/playgroup/viewer/websockify`——WebServer 只把
+    升级请求交给精确路径的 `registerUpgrade` 路由（未命中直接销毁连接），HTTP
+    prefix 反代不接手升级；而 viewer 的 websockify 路径逐轮不同。轮次端点名经
+    查询串 `?endpoint=` 携带（dashboard 前端嵌入态给 noVNC 页面传 `path` 参数
+    指向它），隧道把请求行改写回 dashboard 的动态路径
+    `/api/playgroup/viewer/<endpoint>/websockify` 后做原始 TCP 双向搬运（握手与
+    后续帧全透传）。端点名白名单不命中回 400 且不连上游（不是开放代理）；上游
+    不可达回 502 并留错误日志；升级后的 socket 是半开语义，任一侧
+    `end/close/error` 即销毁双方（只监听 `close` 两端都不关，实测泄漏）。
 - **Client 半**（`src/client/`，`lib/client.js`，浏览器 CJS）：
   - `sidebar.panellist` 列表插槽注册 5 个固定条目（线性图标 + 中文名）：
     `fenix-overview→#/overview`（概览）、`fenix-settings→#/settings`（配置）、
@@ -105,7 +115,7 @@ cd fenix-dsh-dashboard-bridge
 pnpm install        # 生成 pnpm-lock.yaml
 pnpm build          # tsdown 双入口 → lib/index.js + lib/client.js
 pnpm typecheck      # tsc --noEmit
-pnpm test           # vitest（125 用例：透传 / SSE 时间差 / 降级 / reconcile / src 契约 / 右键定位 / 右侧边栏页签 / 行沉淀回归）
+pnpm test           # vitest（239 用例：透传 / SSE 时间差 / 降级 / reconcile / src 契约 / 右键定位 / 右侧边栏页签 / 行沉淀回归 / noVNC WebSocket 升级隧道）
 ```
 
 环境要求：Node ≥ 24、pnpm ≥ 10。

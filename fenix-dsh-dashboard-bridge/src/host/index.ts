@@ -17,6 +17,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { resolveBridgeConfig } from '../shared/config.js'
 import type { BridgeConfigInput } from '../shared/config.js'
 import { createDashboardProxy } from './proxy.js'
+import { VIEWER_WEBSOCKET_PATH, createViewerUpgradeTunnel } from './upgrade.js'
 
 /** 本插件注册为 cordis 服务的名字（诊断/日志定位用）。 */
 export const SERVICE_NAME = 'fenix-dashboard-bridge'
@@ -51,5 +52,34 @@ export default class FenixDashboardBridge extends Service {
     })
     // 插件卸载（loader 条目移除 / fiber 卸载）时经 disposer 注销路由。
     this.ctx.effect(() => unregister, 'fenix-dashboard-bridge: prefix route')
+
+    // noVNC 实况流（WebSocket）：HTTP prefix 反代不接手升级请求——WebServer 只把
+    // 升级交给精确路径的 registerUpgrade 路由。注册一条固定路由，轮次端点名经
+    // 查询串携带（dashboard 前端嵌入态给 noVNC 页面传 path 参数指向它）。
+    const webServer = this.ctx.webServer
+    if (typeof webServer.registerUpgrade === 'function') {
+      const unregisterUpgrade = webServer.registerUpgrade({
+        path: `${resolved.routePath}${VIEWER_WEBSOCKET_PATH}`,
+        handler: createViewerUpgradeTunnel({
+          upstream: resolved.upstream,
+          routePath: resolved.routePath,
+          logger: log,
+        }),
+      })
+      this.ctx.effect(
+        () => unregisterUpgrade,
+        'fenix-dashboard-bridge: viewer upgrade route',
+      )
+    } else {
+      // 旧运行时：HTTP 面不受影响，仅嵌入视图内的 VNC 实况不可用
+      try {
+        this.ctx.logger.warn(
+          'fenix-dashboard-bridge: 当前 dsh WebServer 无 registerUpgrade，'
+            + 'noVNC 实况流（WebSocket）升级路由未注册；HTTP 反代不受影响',
+        )
+      } catch {
+        console.warn('fenix-dashboard-bridge: WebServer 无 registerUpgrade')
+      }
+    }
   }
 }
