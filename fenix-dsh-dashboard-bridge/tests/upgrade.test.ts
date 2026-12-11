@@ -257,7 +257,8 @@ describe('WebSocket 升级隧道（真实 socket）', () => {
     const opened = await openUpgrade(
       dshPort,
       `${TUNNEL_PREFIX}${VIEWER_WEBSOCKET_PATH}?endpoint=iv-demo-1&token=abc`,
-      { Origin: 'http://home.example.com:3080', Cookie: 'sid=abc' },
+      // Origin 必须与宿主 Host 同源（跨站 Origin 会被隧道 403，CSWSH 防护）
+      { Origin: `http://127.0.0.1:${dshPort}`, Cookie: 'sid=abc' },
     )
     expect(opened.statusLine).toBe('HTTP/1.1 101 Switching Protocols')
 

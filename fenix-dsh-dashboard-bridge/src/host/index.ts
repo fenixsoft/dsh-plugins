@@ -41,6 +41,22 @@ export default class FenixDashboardBridge extends Service {
         console.error(message)
       }
     }
+    // https 上游能力不对称告警：noVNC 升级隧道半（upgrade.ts，tlsConnect）支持
+    // https 上游，HTTP 反代半（proxy.ts，node:http.request）不支持——https 上游
+    // 下每个面板 HTTP 请求直接 ERR_INVALID_PROTOCOL 降级 502，仅实况流可用。
+    // 装载期显式告警，避免用户只见面板全挂而实况流正常时无从定位。
+    if (new URL(resolved.upstream).protocol === 'https:') {
+      // 与下方 registerUpgrade 缺席分支同款：logger 不可用时降级 console.warn
+      try {
+        this.ctx.logger.warn(
+          'fenix-dashboard-bridge: HTTP 反代半当前不支持 https 上游，'
+            + `面板 HTTP 请求将 502（upstream=${resolved.upstream}），`
+            + '仅 noVNC WebSocket 隧道可用；请改用 http: 上游',
+        )
+      } catch {
+        console.warn('fenix-dashboard-bridge: HTTP 反代半不支持 https 上游')
+      }
+    }
     const unregister = this.ctx.webServer.register({
       kind: 'prefix',
       path: resolved.routePath,
