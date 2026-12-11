@@ -12,15 +12,17 @@
  *
  * 实现要点：
  * - 端点名白名单（与 fenixd-playgroup `ENDPOINT_ID_RE` 同值域）不命中 → 400，
- *   且不建立任何上游连接（本路由不是开放代理）；
+ *   且不建立任何上游连接（本路由不是开放代理）；浏览器 Origin 与宿主 Host 不同
+ *   源 → 403（跨站 WebSocket 劫持防护；缺失 Origin 的非浏览器请求放行）；
  * - 握手头按 rawHeaders 原样保序重建，仅把 Host 改写为上游 authority；
  * - 上游连接失败 / 连接超时（尚未连通）→ 502 可读错误 + 错误日志；已开始
  *   双向搬运后不再降级；
  * - 收尾：任一侧 `end` / `close` / `error` 即销毁双方。升级后的 socket 是半开
  *   语义——浏览器关页时服务端只收到 `end` 不会自动 `close`（2026-12-11 探针
  *   实证：只监听 `close` 的隧道两端都不关），必须显式 destroy；
- * - 上游为 https 时走 TLS（SNI 取上游主机名），与 proxy.ts 的 http(s) 上游
- *   配置口径一致。
+ * - 上游为 https 时本隧道走 TLS（SNI 取上游主机名）——仅隧道半支持 https
+ *   上游；HTTP 反代半（proxy.ts，node:http.request）当前仅支持 http 上游
+ *   （https 目标抛 ERR_INVALID_PROTOCOL），两半口径暂不一致。
  */
 import { connect as netConnect } from 'node:net'
 import type { IncomingMessage } from 'node:http'
@@ -99,18 +101,21 @@ export type ViewerUpgradeHandler = (
   head: Buffer,
 ) => void
 
-/** 升级失败阶段的可读 HTTP 应答（浏览器 WebSocket 随即 error/close）。 */
-function respondBeforeUpgrade(socket: Duplex, status: string, body: string): void {
-  if (socket.destroyed) return
-  socket.end(
-    `HTTP/1.1 ${status}\r\n` +
-      'Content-Type: text/plain; charset=utf-8\r\n' +
-      `Content-Length: ${Buffer.byteLength(body)}\r\n` +
-      'Cache-Control: no-store\r\n' +
-      'Connection: close\r\n' +
-      '\r\n' +
-      body,
-  )
+/**
+ * 跨站 WebSocket 劫持（CSWSH）判定：浏览器对 WS 连接不做同源强制，跨站网页
+ * 可在用户不知情下向本路由发起连接（noVNC 具备键鼠注入能力时风险更高）。
+ * 浏览器发起的握手必带 Origin；缺失视为非浏览器请求（探测/测试裸 socket）放行；
+ * 存在时要求其 host（含端口）与宿主 Host 头一致，不一致（或 Origin 不可解析）
+ * → 拒绝。
+ */
+function originAllowed(req: IncomingMessage): boolean {
+  const origin = req.headers.origin
+  if (!origin) return true
+  try {
+    return new URL(origin).host === (req.headers.host ?? '')
+  } catch {
+    return false
+  }
 }
 
 /** 创建升级隧道 handler（挂到 WebServer.registerUpgrade 精确路由上）。 */
@@ -126,10 +131,41 @@ export function createViewerUpgradeTunnel(
   const registeredPath = `${options.routePath}${VIEWER_WEBSOCKET_PATH}`
 
   return function handleViewerUpgrade(req, socket, head) {
+    // 可读应答（400/403/502）写回期间为 true：teardown 暂不销毁客户端 socket，
+    // 交由 end 回调（应答字节已刷入内核缓冲）再收口——end 后同 tick destroy 会
+    // 取消尚未 flush 的写请求，浏览器只见连接重置而非可读应答。
+    let responding = false
+    /** 升级失败阶段的可读 HTTP 应答 + 客户端 socket 收口（所有早退路径共用，
+     * 浏览器 WebSocket 随即 error/close）。 */
+    const respondAndClose = (status: string, body: string): void => {
+      if (socket.destroyed) return
+      responding = true
+      // 400/403 早退路径此时尚无任何 error 监听：写回遇对端复位（ECONNRESET/
+      // EPIPE）会以 uncaughtException 冒泡拖垮进程，必须先挂一次性接管。
+      socket.once('error', () => socket.destroy())
+      socket.end(
+        `HTTP/1.1 ${status}\r\n` +
+          'Content-Type: text/plain; charset=utf-8\r\n' +
+          `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+          'Cache-Control: no-store\r\n' +
+          'Connection: close\r\n' +
+          '\r\n' +
+          body,
+        () => {
+          responding = false
+          if (!socket.destroyed) socket.destroy()
+        },
+      )
+    }
     const target = parseUpgradeTarget(req.url ?? '/', registeredPath)
     if (target === null) {
       // 白名单外端点名：不建立任何上游连接（本路由不是开放代理）
-      respondBeforeUpgrade(socket, '400 Bad Request', 'invalid playgroup endpoint')
+      respondAndClose('400 Bad Request', 'invalid playgroup endpoint')
+      return
+    }
+    if (!originAllowed(req)) {
+      // 跨站网页发起的 WS 连接：可读 403 后断开（同样不建立任何上游连接）
+      respondAndClose('403 Forbidden', 'cross-origin websocket upgrade rejected')
       return
     }
     const upstreamSocket: Duplex = secure
@@ -143,13 +179,14 @@ export function createViewerUpgradeTunnel(
       tornDown = true
       clearTimeout(connectTimer)
       upstreamSocket.destroy()
-      if (!socket.destroyed) socket.destroy()
+      // 可读应答尚在写回时不动客户端 socket（respondAndClose 的 end 回调收口）
+      if (!responding && !socket.destroyed) socket.destroy()
     }
     const connectTimer = setTimeout(() => {
       logError(
         `fenix-dashboard-bridge: viewer upgrade route 上游连接超时 upstream=${upstream.origin} endpoint=${target.endpoint}`,
       )
-      if (!connected) respondBeforeUpgrade(socket, '502 Bad Gateway', 'fenix dashboard upstream unavailable')
+      if (!connected) respondAndClose('502 Bad Gateway', 'fenix dashboard upstream unavailable')
       teardown()
     }, CONNECT_TIMEOUT_MS)
     upstreamSocket.once('connect', () => {
@@ -166,7 +203,7 @@ export function createViewerUpgradeTunnel(
       logError(
         `fenix-dashboard-bridge: viewer upgrade route 上游不可达 upstream=${upstream.origin} endpoint=${target.endpoint} reason=${reason}`,
       )
-      if (!connected) respondBeforeUpgrade(socket, '502 Bad Gateway', 'fenix dashboard upstream unavailable')
+      if (!connected) respondAndClose('502 Bad Gateway', 'fenix dashboard upstream unavailable')
       teardown()
     })
     // 浏览器关页/刷新、上游断开：任一侧结束即销毁双方
