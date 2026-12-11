@@ -1434,3 +1434,32 @@
   - 证据：stat 实测：spec/changes/add-sidebar-menu-drag-order/.tasks.md.lock mtime=2026-12-02 10:48、spec/changes/add-sidebar-tabs-toggle/.tasks.md.lock mtime=2026-11-30 15:21，两文件均为 0 字节空文件且在当前 git status 的未跟踪清单；两所属 SPEC 在 STATE.md 中均为 status=pushed（完结终态）；admin 告警台账（.fenix/admin_alerts.json 及其归档）共 4 处处置留痕提及 tasks.md.lock，口径均为「原样保留零触碰」。
   - 调查评估：问题源：fenixd 框架对 tasks.md 锁的生命周期管理——锁文件创建于 SPEC 目录内、执行中合法，但 SPEC 转 pushed 终态时无清理步骤，锁残留即永久滞留主树成 untracked 散件。已核实事实：两 SPEC 完结时间（11-30、12-02 前后）与锁 mtime 吻合，锁内容为空（无活动持锁信息），admin 盘点轮知晓其存在并有意零触碰（台账留痕），但「知晓」不等于「有清理机制」——9-11 天无人收口即为系统性缺口的实证。与存量关系：知识域 maintree-stray-wip 页蒸馏的是 tracked 散件处置口径与 untracked 兄弟文件收编规则，未覆盖「框架自身运行时残留物」的清理面；活跃区与归档区无相关 SPEC，非重复立项。结论：属框架侧小改（终态钩子清理），单次代价小但每轮盘点持续复利。
   - 建议：框架进化立项：SPEC 转 pushed/archived 终态时清理其 spec/changes/<name>/.tasks.md.lock（存在即删，只清本 SPEC 目录内空锁、不动内容非空的活跃锁）；长期可把运行时锁集中迁移至 .fenix/ 下统一目录（已在 .fenix/ 豁免注记覆盖范围内），使 SPEC 目录保持纯文档面。
+
+## 2026-12-12
+
+### 浪费
+- **audit 待人工 3 条连续 5 天零消化，每日体检与催办空转**
+  - 影响：知识库 audit 体检（知识真相源质量巡检）的 3 条待人工条目连续 5 天（12-08 至 12-12）计数恒定零消化，期间每天 00:0x 的体检轮重报同样 3 条并重写报告、todo 聚合催办提交 4 次（63f163f/b60e0e5/910dd74/5e13dbc，逐日推进龄期 1→4 天），全部为零产出的重复劳动；且按既有降频配置 escalated_stale_days=7（超龄提醒降频为每 7 天一拍），龄期 4 天尚未触发降频，空转仍会继续数天。
+  - 证据：体检留痕 log.md（知识体检历史台账）显示 12-08 00:04 至 12-12 00:02 连续 5 轮均为「修 0 / 转写 0 / 待人工 3 / 过 7-8」，修/转写连续 5 天为 0；todo 聚合提交 5e13dbc（12-12 00:02）自述「1 条待人工仲裁（最长龄期 4 天）」；.fenix/knowledge_audit_arbitration.json（人工仲裁登记入口文件）不存在，即人工从未登记仲裁。
+  - 调查评估：问题源是知识库 audit 车道的人工消费环节，非任何 SPEC 处置暴露。已核实：3 条待人工经逐条裁决全为审计器精度/契约问题（锚点悬空为 npm 包名误报、contradiction 为语义审计未消费页内显式排除标注、marker 不可解析为回写侧 sources 违例触发截断防御，详见 improvements 与 mistakes 各条），人工面对的既无龄期指引也无「疑似误报」标记，无可低成消费的入口，零响应是结果而非疏忽。根因归属：系统性缺口（待人工输出的精度与可消费性），空转是症状。与存量关系：框架已有 escalated 提醒降频机制（evo-knowledge-audit-reminder-frequency-decay），但只覆盖 escalated 聚合行，体检报告的 no_marker（marker 缺失报告项）与 dangling_suspect（疑似悬空溯源报告项）两类每轮机械重报不经任何降频门控（fenixd knowledge_audit.py 注释明示报告汇总不走降频判定）。结论：本条随 improvements 立项修复后自愈，不建议单独立项。
+  - 建议：由 improvements「audit 待人工输出精度与可消费性」立项统一消化：3 条存量待人工先由人工一次性仲裁清账（2 条可登记豁免、1 条修 marker 行），机制侧给 no_marker/dangling_suspect 报告项接入与 escalated 同款的降频或豁免登记，消除每日重报。
+
+### 失误
+- **处置轮回写向 marker sources 塞含空格描述，触发审计器整页 marker 判废**
+  - 影响：admin 处置轮回写（Admin 盘点信号的处置结果回写知识页的动作）自 2026-12-03（ac85eb6，第 36 度回写）起把含空格的中文描述追加进能力页 marker 的 sources 值，违反 sources「逗号分隔、逗号后无空格的路径清单」契约，导致 stray-wip-disposal.md（主树散件 WIP 处置口径页，全项目处置轮的核心承载页）每轮体检报「marker 缺失或不可解析」已约 9 天，且该页 sources 悬空溯源检查同期被整体跳过——若归档目录消失，audit 将不再能发现，溯源保护降级。
+  - 证据：git show 3df71e6（12-07 第 39 度回写）diff 的 - 行显示 12-03 起即为「sources=spec/changes/add-bridge-theme-channel, admin 2026-12-03 第 36 度处置轮（run admin-dsh-plugins-1796281744）」含空格形态，引入点为 12-03 ac85eb6；fenixd core/knowledge_audit.py:1262 _parse_marker（marker 解析函数）按空白切 token、遇无 = 的裸 token 即整 marker 判 None（截断防御，code-review a03d19002947 有意设计的宁报不漏防线），sources 值「add-bridge-theme-channel, admin 2026-12-03 …」在逗号空格处被切断产生裸 token admin → 判 None；同文件悬空扫描段对 fields 为 None 的 marker 直接 continue，悬空检查同步跳过（已读源码核实）。
+  - 调查评估：问题源是 maintree-stray-wip 处置轮回写，逐轮沿用违例格式（36→43 度共 8 轮回写每轮追加一段含空格描述），期间审计器每日报废该 marker 无人拦截，属执行层失误叠加缺拦截的系统性面。与存量关系：审计器截断防御是有意设计且注释言明「整 marker 判 None 进待人工视野」，缺口在回写侧无契约校验、且报告项「marker 缺失或不可解析」不含任何根因指引（不说哪个字段何种形态违例），人工即便响应也无从快速定位到 sources 空格。结论：小而确定的双头修复——回写侧与解析器侧各一道。
+  - 建议：处置轮回写模板收编口径：sources 值只允许追加「,spec/changes/<名>」或「,spec/archive/<名>」形态的路径项，处置轮 run 号与日期描述一律写入正文溯源节；修复 stray-wip-disposal.md 现存 marker 行（把三段描述文本迁往溯源节）；可选在框架回写工具加提交前 marker 解析自检（解析失败即拒绝落盘）。
+
+### 可改进
+- **audit 待人工输出精度缺口：锚点误报与矛盾误判堆人工四天**
+  - 影响：知识库 audit 体检当前 3 条待人工中 2 条经裁决为审计器误报/误判（锚点悬空把 npm 包名当仓库锚点、contradiction 无视知识页明文的「独立于上条」排除标注），人工面对无法成立的指控无从处置，仲裁入口闲置 4 天——复发敞口：每新增一个引用 npm scoped 包名（@scope/name 形态）或显式排除标注的知识页，就新增一条永久无法消费的待人工欠账（现存锚点误报实测已滞留 5 天，12-08 起计数恒 3 可确证）。
+  - 证据：锚点条：sidebar-menu-order.md（侧栏功能菜单拖动排序能力页）第 72 行行内代码里的 @deepseek-ai/dsh-client-ui-sidebar（npm scoped 包名，非仓库路径）被判「锚点悬空」（报告见 .fenix/knowledge_audit_report.md 病灶⑥节）；fenixd core/knowledge.py:996 判定链已读——包名按仓库相对路径探测 is_file() 恒假、一级子目录回退仅命中 node_modules 内真实包但被 _ANCHOR_SKIP_PREFIXES（锚点探测豁免目录清单）排除 → hits=0 报悬空，单点复现证伪成立。矛盾条：knowledge_audit_findings.json 指纹 3b30f08e（知识页内部矛盾检测条目，12-08 first_seen、review_rounds 2）指认 stray-wip-disposal.md 的 auth client.js 特征集与 auth/index.js 特征集两条「矛盾」，但该页台账明文标注后者「独立于上条 client.js 集」两集各自计度，语义审计未消费显式排除标注。
+  - 调查评估：问题源是 audit 车道的输出精度，非任何 SPEC 处置暴露。已核实事实如上两条复现链；第三条待人工（marker 不可解析）归因见 mistakes 条，三者在「人工消费侧」汇成同一缺口：待人工明细无龄期展示（报告仅 escalated 节有龄期）、无「疑似误报」降级通道、仲裁入口（arbitration.json，人工按指纹登记 decision 的裁决文件）存在但无使用指引，零响应是结构性结果。根因归属：系统性缺口。与存量关系：spec/changes 活跃区与 archive 无 audit 输出精度相关工作， fenixd 侧 add-knowledge-anchor-lint-and-prune 1.5（病灶⑥锚点检查的立项 SPEC）建立的是检查本体，精度收口（code span 豁免、scoped 包名识别）是其未覆盖的残余缺口，互补不重复。结论：够格立项，三子项可合并为一个 SPEC。
+  - 建议：立项「audit 待人工输出精度与可消费性」：1) 锚点提取豁免行内 code span 内容及 @scope/name 包名形态；2) 语义矛盾检测消费页内显式排除标注（「独立于」「不属于本集」等同义排除语）；3) 待人工明细补龄期与疑似误报标记；4) 豁免登记机制（对确认误报的形态允许在仲裁文件登记豁免指纹，后续体检不再重报）。
+
+- **code-fix 修复入库无验证覆盖，实质重构裸奔十小时**
+  - 影响：code-fix 车道（评审发现修复车道）12-11 15:46 修复入库的改动含实质重构（fenix-dsh-dashboard-bridge/src/host/upgrade.ts +58/-20 行、host/index.ts +16 行）但收尾验证条件跳过（worktree 内 node_modules 与 tsc 均缺失，车道契约禁现场装依赖），merge d3850e4 合回主树后至窗口结束（12-12 02:02）无任何 verify/regression run 覆盖该改动——复发敞口：code-fix 修复若引入回归，将由更晚的周期回归门（verify.yaml regression 段，周期性跑插件测试套件的门）才发现，发现滞后以天计，且期间主树处于带回归状态。
+  - 证据：run code-fix-1796974628（12-11 15:37 起，549.6 秒 / 48 turns，修复 code-review-1796974413 评审出的 5 条 findings）事件流自述「Final verification: tsc not found + node_modules missing → conditional（条件跳过留痕）」；两笔修复提交 fbad501（host/index.ts +16）与 93b4bda（upgrade.ts +58/-20、tests/upgrade.test.ts +3/-1）于 15:46:06 落主树；merge 提交 d3850e4（15:46）合入实现分支 f4cfa6b；窗口内 runs 全集仅 3 个（code-review/code-fix/admin 各一），无任何验证类 run（数据摘要第 2 节交叉印证）。
+  - 调查评估：问题源是 code-review→code-fix 车道链暴露的验证覆盖面，链路本身健康（评审 213.9 秒→修复 549.6 秒→合并约 9 分钟闭环，含一次 156.7 秒 API 停滞未超阈值）。已核实事实：跳过验证是车道契约允许的条件路径（worktree 无依赖环境时禁现场安装、留痕跳过），非执行失误；但契约只规定了「不能装」未规定「哪里补跑」，merge 步也不设验证门，构成系统性缺口。与存量关系：.fenix/verify.yaml 有未提交的 +26 行 prepare 装配改动（evo-add-plugin-regression-whitelist 车道产物，含 session-grouper 装配与三套件 vitest 门）因 grouper 套件 12/69 红被时序前置条款钉住未收编（知识页 12-07 增补），依赖装配与验证门基础设施已在途但被 grouper 红阻塞，本条与其互补——即便 verify.yaml 收编，code-fix 车道收尾与 merge 前的单套件轻量门仍缺位。结论：值得小立项，与 verify.yaml 收编时序联动设计。
+  - 建议：code-fix 车道收尾增加轻量验证步：优先复用主树 node_modules 跑受影响插件单套件（tsc --noEmit + vitest run 受影响文件），主树环境亦不可用时在 merge 前由 merge 步跑同款门，门红则暂缓 merge 并留痕；降级路径显式记录「本次入库无验证覆盖」供后续回归门加权盯防。
