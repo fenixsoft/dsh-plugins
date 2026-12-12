@@ -1467,3 +1467,38 @@
   - 证据：run code-fix-1796974628（12-11 15:37 起，549.6 秒 / 48 turns，修复 code-review-1796974413 评审出的 5 条 findings）事件流自述「Final verification: tsc not found + node_modules missing → conditional（条件跳过留痕）」；两笔修复提交 fbad501（host/index.ts +16）与 93b4bda（upgrade.ts +58/-20、tests/upgrade.test.ts +3/-1）于 15:46:06 落主树；merge 提交 d3850e4（15:46）合入实现分支 f4cfa6b；窗口内 runs 全集仅 3 个（code-review/code-fix/admin 各一），无任何验证类 run（数据摘要第 2 节交叉印证）。
   - 调查评估：问题源是 code-review→code-fix 车道链暴露的验证覆盖面，链路本身健康（评审 213.9 秒→修复 549.6 秒→合并约 9 分钟闭环，含一次 156.7 秒 API 停滞未超阈值）。已核实事实：跳过验证是车道契约允许的条件路径（worktree 无依赖环境时禁现场安装、留痕跳过），非执行失误；但契约只规定了「不能装」未规定「哪里补跑」，merge 步也不设验证门，构成系统性缺口。与存量关系：.fenix/verify.yaml 有未提交的 +26 行 prepare 装配改动（evo-add-plugin-regression-whitelist 车道产物，含 session-grouper 装配与三套件 vitest 门）因 grouper 套件 12/69 红被时序前置条款钉住未收编（知识页 12-07 增补），依赖装配与验证门基础设施已在途但被 grouper 红阻塞，本条与其互补——即便 verify.yaml 收编，code-fix 车道收尾与 merge 前的单套件轻量门仍缺位。结论：值得小立项，与 verify.yaml 收编时序联动设计。
   - 建议：code-fix 车道收尾增加轻量验证步：优先复用主树 node_modules 跑受影响插件单套件（tsc --noEmit + vitest run 受影响文件），主树环境亦不可用时在 merge 前由 merge 步跑同款门，门红则暂缓 merge 并留痕；降级路径显式记录「本次入库无验证覆盖」供后续回归门加权盯防。
+
+## 2026-12-13
+
+### 浪费
+- **audit待人工零消费第6天，12-15起催办还将降频**
+  - 影响：知识库 audit 体检（知识真相源每日一致性巡检）的 3 条待人工连续 6 轮（12-08 至 12-13 每日 00:0x）零人工消化，每天重报重写全部零产出，其中 escalated 疑点龄期已达 5 天；且 12-15 起按超龄降频配置每日催办将降为每 7 天一拍，唯一提醒面在欠账未清时自动变安静。
+  - 证据：.fenix/knowledge_audit_report.md（12-13 00:00 轮）载「过 8 / 修 0 / 转写 0 / 豁免 0 / 待人工 3」与「共 1 条待人工仲裁，最长龄期 5 天」；人工仲裁入口文件 .fenix/knowledge_audit_arbitration.json 实测仍不存在；催办提交 653d19e（12-13 00:00，audit 疑点升级聚合行龄期改写）git show 实测仅 todo.md 1 行改动（4 天→5 天），与 5e13dbc（12-12）同形态；降频出处 fenixd core/knowledge_audit.py:489「escalated_stale_days（升级条目超龄后提醒降频的天数配置）缺省 7」，该疑点 first_seen 2026-12-08，12-15 满 7 天。
+  - 调查评估：问题源是知识 audit 车道的人工消费环节，非任何 SPEC 处置暴露。已核实：12-13 轮报告形态与此前逐日一致（修 0 / 转写 0 / 待人工 3），escalated 疑点为指纹 3b30f08e 的 contradiction 类条目（知识页内部矛盾检测，指认 stray-wip-disposal.md 两条 auth 特征集记录互相矛盾），仲裁入口文件从未被登记。根因承 12-12 轮蒸馏：3 条待人工经逐条裁决全为审计器精度/契约问题（锚点悬空与矛盾判定 2 条误报 + marker sources 空格违例 1 条），人工面对无「疑似误报」标记与龄期指引，零响应是结构性结果，对应机制立项（12-12#可改进#1「audit 待人工输出精度与可消费性」，自进化 ✓ 值得立项）仍未落地。新增评估：12-15 降频触发后催办面从「每日一拍」降到「每 7 天一拍」，较 12-12 条目「空转仍会继续数天」的预期是可见性恶化而非持平。结论：不另立项，由 12-12#可改进#1 统一消化；降频触发前是人工最低成本清账窗口。
+  - 建议：人工在 12-15 降频触发前一次清账：按 todo.md 12-09 节指引在仲裁入口文件对指纹 3b30f08e 登记非矛盾裁决（两特征集独立计度系知识页明文口径），另两条按 12-12 条目登记豁免/修 marker；机制侧沿用 12-12#可改进#1 立项，并补一条要求：降频触发时经带外通道（mail/wechat）保底一拍。
+
+- **第44度零触碰处置轮仍全量取证，快通道未落地**
+  - 影响：复发敞口按日计息：第 44 度主树散件处置轮对内容指纹与上一度逐字节一致的零演进四文件集重做全套取证，实测单轮 191 秒、约 7.3 万输入 token、$0.96；人工车道一日不建立，此成本每日重复一次。
+  - 证据：run 档案 .fenix/runs/archive/admin-dsh-plugins-1797071096.jsonl：result 事件 duration_ms=190968、total_cost_usd=0.957、subtype=success，run_metrics 事件 input_tokens=72882；知识页 stray-wip-disposal.md 44 度段自述「diff stat 逐文件与第 43 度一致…四文件 mtime 纳秒同刻…此后零写入」且 worktree/stash/活跃 run 三路归因复核全零命中；maintree_stray_wip_stale（主树 tracked 散件 WIP 无主滞留盘点信号）第 42/43/44 度连续三度全量取证，12-10#可改进#3（零触碰组快通道，自进化 ✓ 值得立项）未落地。
+  - 调查评估：问题源是 maintree-stray-wip 处置链（知识能力域 2）的取证面；处置口径本身正确（知识页规则 4/6：第 4 度起零触碰+escalate 转人工）。已核实：内容指纹（改动路径集+diff 哈希）不变已充分证明零演进，第 39 度曾实证 autostash pop（merge 前自动暂存主树改动、合并后弹回的机制）批量重写 mtime 不扰指纹，故指纹相等时逐文件 diff 比对与 mtime 纳秒考参是零信息增量劳动；同页 session-grouper 组第 5/6/7 度已执行「判据闭环后不复跑」的同思路收敛，证明该模式在本页可行，只是未推广到 bridge 组取证面。根因是快通道条款缺失（口径缺口，非执行失误）。与存量关系：知识域规则 4/6 不含快通道，属补口径非改规则，与 12-10#可改进#3 同方向，无重复立项。结论：台账页规则增补即可消化，不需框架改动；本条以新实测单价刷新复发敞口（约 $1/日 + 一轮 patrol 时长）。
+  - 建议：在 stray-wip-disposal.md 规则节增补快通道条款：同指纹零演进组自第 2 次确认起处置轮仅比对内容指纹，相等即记一笔「零演进零触碰」并回写处置记录，跳过逐文件 diff、mtime 取证与三路在飞排查；指纹变化或人工车道建立即恢复全量取证。
+
+### 失误
+- **回归门假绿11连，会话两套件拦截持续为零**
+  - 影响：每日周期回归门自 12-06 17:01 首例起连续 11 轮命令 exit=1 却判 passed（非零退出被无视、按测试报告判全绿），会话插件族回归拦截持续 6 天为零——session-grouper 套件 junit 报告（测试结果 XML）自 12-07 02:02 后不再产出、session-resume 套件从未产出，宿主接口再变时门不提供任何保护，每轮静默跳跑的敞口继续按日累积。
+  - 证据：门自留快照 .fenix/regression/last-run.json（12-13 02:00:07 运行）：status=passed、exit_code=1、total=244 三者同体共存（244 例全部计自 bridge 专用 junit.xml）；fenixd.log「回归命令非零退出」WARNING 全量 11 条，时间序列 12-06 17:01 → 12-13 02:00:15 逐日出现，含 12-11 15:46 一条 merge 前置触发；junit 产物 mtime 实测：junit-session-grouper.xml 停在 12-07 02:02、junit-session-resume.xml 不存在、其余三套件均 12-13 02:00 新产出。
+  - 调查评估：问题源是 12-05 spec evo-add-plugin-regression-whitelist 白名单扩链与回归门判定面、读取面的错配（12-10#失误#2 首报七连、12-11#失误#1 八连，本条为其恶化重述）。已核实三重错配未变：判定规则「退出码不改判」（门日志自述）、读取面钉死 bridge 单套 junit.xml、命令 set -e（首错即中断）使 grouper 步失败后 resume 静默跳跑；窗口内无修复落地（12-13 02:00 轮仍假绿为行为证据，框架仓 /root/fenixd 近 6 提交亦无判定面修复）。新增加重情节：12-11 15:46 code-fix merge 前框架曾以同门作 merge 前置门（日志序：回归门取锁→判 passed→autostash→merged），即假绿缺陷同样污染 merge 放行判定。结论：修复方向不变（12-10 条目建议），不重复立项，但 merge 门受污染使紧迫度再升。
+  - 建议：沿用 12-10#失误#2 修复方向（判定改 exit_code 与 junit 解析双门、读取面扩全量 junit-*.xml 逐套件判定、白名单命令改逐套件独立子步），补一条过渡止损：判定面修复前 merge 前置门遇 exit≠0 不得据 passed 放行，暂缓 merge 转人工确认，防假绿直接放行带回归改动。
+
+- **更正12-12条目：merge步实有回归门且套件真绿**
+  - 影响：本车道上轮条目（12-12#可改进#2「code-fix 修复入库无验证覆盖」）两处断言与日志证据不符：「merge 步不设验证门」不实——框架有 merge 前置回归门且当轮实际执行；「merge 后无任何验证覆盖」高估缺口——bridge 套件当轮 239 例全绿，code-fix 的 bridge 改动实际获得了套件覆盖。原条目据此建议的「merge 步增设验证门」属重复建设，需按本条修正方向。
+  - 证据：fenixd.log 2026-12-11T07:46（本地 15:46）时序链：07:46:17.858 code-fix run success → 07:46:17.872「regression: 主机级锁获取成功（wait=0.0s）」→ 07:46:26.854 回归告警（exit=1 判 passed，total=239）→ 07:46:26.865「回归完成: status=passed, total=239, duration=8.98s」→ 07:46:26.912「Autostashed tracked changes before merge」→ 07:46:26.939「Merged branch 'fenix/code-review-fix-1796974627' into main tree」——回归门在 merge 前约 9 秒执行并放行，merge 提交 d3850e4 即此动作产物。
+  - 调查评估：问题源是本车道（每日自省）12-12 轮自身的取证缺口：该轮只扫了 runs 全集（回归门是 daemon 内嵌命令，不产生 agent run，故不在 runs 统计中）与 worktree 内验证跳过痕迹，未扫 fenixd.log 的 regression 组件日志，得出过宽结论。按更正纪律以新条目显式更正、不回改 12-12 原文（todo 历史由 git 固定，回改破坏审计链）。修正后的残余缺口比原条目窄但真实：其一 merge 门所消费的 passed 判定本身不可信（判定面假绿，grouper/resume 红/跳跑被无视），若 code-fix 触碰的是会话族插件则门无拦截力——此缺口归并回归门判定面修复（见本日失误条）；其二 worktree 内无依赖环境时收尾验证跳过仍属实，但其风险已被 merge 门 bridge 套件真绿部分对冲。结论：12-12 条目「merge 步增设验证门」的建议撤回，「无验证覆盖时显式留痕供后续回归门加权盯防」部分保留。
+  - 建议：以本条为准收敛立项面：不为 merge 步新增验证门（已存在），集中做回归门判定面/读取面修复（12-10#失误#2 方向）；12-12 条目中「降级路径显式记录无验证覆盖供加权盯防」的建议保留执行。
+
+### 可改进
+- **人工闸门四链滞留，带外触达立项仍空悬**
+  - 影响：复发敞口为全窗最大项：框架全部进展线阻塞在人工闸门且零响应——本仓 main 领先远端 89 个提交（自 12-02 起 11 天未上推，12-11 条目 75→89 恶化）、maintree 散件人工提请第 6 轮挂起、audit 仲裁 5 天、 grouper 测试适配车道待建，窗口内 6 条超 24 小时未处理提醒全部为 maintree_stray_wip_stale 族（最长龄期 5 天 8.1 小时）；无带外触达情况下各链龄期只增不减。
+  - 证据：git rev-list --count origin/main..main=89，git ls-remote origin main 头仍为 99729f2（12-02 分歧点，与 12-10/12-11 条目所记同一头，原样未动）；STATE.md 唯一 done 态 SPEC（add-float-maximize-and-session-resume，浮窗最大化与会话恢复插件）仍无法转 pushed；知识页 44 度段自述「规则 6 提请第 6 轮维持挂起（escalate 三裁决：worktree 车道 or 主树直改认领 + grouper 测试适配开发车道 + verify.yaml 联动时序确认）」；数据摘要第 3 节 6 条超龄条目均为 maintree_stray_wip_stale 族。
+  - 调查评估：问题源是升级链的人工消费面，横跨 push、maintree 散件、知识 audit 三域；本条承 12-10#可改进#1「人工挂账三条链 2-7 天零响应，升级无带外触达」的再次恶化重述并扩为四链全景（加 grouper 测试适配车道）。已核实：龄期展示与超 24 小时重复提醒机制在位且运转正常（数据摘要即证；处置轮对可自收口项的催办核查能闭环，如 44 度轮核销 5 条历史催办），缺口纯在触达幅度——全部通知落在需人主动查看的 dashboard/台账/todo 三个被动面板，且 12-15 起 escalated 类催办还将降频（见本日浪费条），提醒面趋弱而非增强。与存量关系：带外推送方向 12-10 已给（本机 agently-mail/wechat 基建现成），至今未起草 SPEC，spec/changes 活跃区无相关车道，非重复立项。结论：四链共享同一残余缺口（带外第二通道 + escalate 时顺手创建仲裁入口骨架），合并一个 SPEC 一次消化。
+  - 建议：起草「人工挂账带外升级」SPEC：升级/仲裁/提请类条目龄期超 24 小时且当日无人工交互迹象时，经 agently-mail/wechat 带外推送一次（模板含龄期、指纹、裁决入口路径）；escalate（升级人工）时顺手创建仲裁入口文件骨架（预填 fingerprint 等字段）；催办降频触发时带外保底一拍。
