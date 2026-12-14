@@ -1,32 +1,28 @@
 {
   "status": "success",
-  "spec": "add-float-maximize-and-session-resume",
-  "summary": "验证修复轮（原地打回第 4 轮）完成。R1 复核三失败：mutex=断言时序错置 test-defect（judge 第3次已原地改写断言 0/1，现文件核对一致）；refresh=当前已提交产物 engine 同参探针 6/6 全过（含 24 核满载 3 轮），localStorage 日志器全程零 REMOVE，判验证快照与已提交产物偏差（快照已回收不可 diff），但代码审计证实同族清理竞态真实存在；dockback=「右栏无恢复入口」证伪——Files 页签头 [role=tab]（zh「文件」/en Files）在场可点、点击后条目 0→10 恢复（engine 同参 zh-CN 探针实证），场景缺恢复步骤属场景缺陷；另实证同族真实产品缺陷：dock-back 后还原记录在静默 UI 下永久滞留（旧清理依赖后续 mutation 触发 scan 且仅判 isConnected）。R2 修复：dockback 场景在收回后插入点击 Files 页签步骤（断言零改动零弱化，18 条目数不变形状校验过）；client.js 清理改 census 延迟处置(700ms)+触发时复核（planDisposeDrop: pane 重建/会话容器断连/卸载中均保留）+接管宽限（planTakeOverDrop: 刷新重挂瞬态不误删）+pagehide 卸载旗标（commit b61a318），单测 46(+7) 全绿。R3 修复后产物隔离实例 engine 同参 zh-CN 探针 12/12 全过（注入/铺满 1280×800/还原逐像素/还原即清/dock-back 静默 UI 1.8s 记录必清 rec=0/Files 页签恢复/重开最大化形态/refresh 记录幸存+还原形态/console 零错误），三套测试 46+10+62 全绿；全量 18 场景重验由验证链承担。",
+  "spec": "add-pinned-tabs-bar",
+  "summary": "本轮续接收尾：以 7.1 任务行注解的替代场景链为验收基准逐项对账达标——隔离 profile（dsh 0.2.2-rc.5、DSH_HOME=/root/.fenix-verify/dsh-web-home-pinned-tabs、端口 3444）26 场景全过（证据 .fenix/verify-evidence/add-pinned-tabs-bar/7.1-7.2-verification.json + console-evidence-7.1.txt），三项替代验收（状态点三态 useSessionStatus 静态映射核对、目录实时移除沿用磁盘删除+重启实测的恢复时丢弃同源 sync、ctx dispose teardown 资源登记表逐项核对）记录完整，README「验收与实测记录」与「资源代价」实测回填一致，5 项真机缺陷修复代码抽查在位；按验收偏差纪律勾选 7.1（偏差已在上轮登记、行内注解留存，本轮不重复登记）。SPEC 全部 21 项任务完成。",
   "completed_tasks": [
     "1.1",
     "1.2",
-    "1.3",
-    "1.4",
-    "1.5",
     "2.1",
     "2.2",
     "2.3",
     "2.4",
+    "2.5",
     "3.1",
     "3.2",
     "3.3",
     "3.4",
-    "3.5",
-    "3.6",
-    "3.7",
     "4.1",
-    "4.2"
-  ],
-  "verification": {
-    "repair_probe": {
-      "scenario_id": "fm-web-maximize-dockback-cleanup",
-      "fingerprint": "probe=fixed-artifact-isolated-instance-zhCN-12/12-pass: dock-quiet-UI-record-cleared(dock+300ms rec在宽限内→+1800ms 零交互 rec=0)+files-tab-recover([role=tab]「文件」点击条目0→10)+reopen-max-form(float6 最大化形态,断言等价物全过)+refresh-record-survives(reload 后 rec=1+还原按钮形态)+basics(注入3按钮/铺满1280×800/还原逐像素回(160,120,380,300)/还原即清记录)+console-zero-error; dispatch-round4-was: dockback=step17-contextmenu-5s-timeout(「无恢复入口」结论本轮证伪:Files 页签在场可点,场景补恢复步骤后断言可驱动)+refresh=record-gone-before-remount(已提交产物 6/6 复现阴性含满核负载,判快照偏差,同族清理竞态已类修复)+mutex=assertion-timing-misplaced(judge 第3次已原地改写,现文件核对一致); probe-vs-dispatch: 三场景失败签名均未复现（evidence: .fenix/verify-evidence/add-float-maximize-and-session-resume/round4-*.json）",
-      "matches_dispatch": false
-    }
-  }
+    "4.2",
+    "4.3",
+    "5.1",
+    "5.2",
+    "5.3",
+    "6.1",
+    "7.1",
+    "7.2",
+    "7.3"
+  ]
 }

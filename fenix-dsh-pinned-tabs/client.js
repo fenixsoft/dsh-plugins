@@ -1,0 +1,1540 @@
+/**
+ * fenix-dsh-pinned-tabs — Client 半（零构建，形态对齐 fenix-dsh-sidebar-tabs /
+ * dsh-doc templates/decoration/client.js）。
+ *
+ * 在 dsh web 三列下方占位官方根插槽 shell.bottom（kind: single, scope: root，
+ * dsh-client-ui-layout src/client/index.ts:96/199）注入横排固定页签栏，把
+ * 工作区会话与功能面板固定为「同源 iframe 常驻页签」：每个页签对应一个嵌入
+ * dsh web 自身的 iframe（嵌入模式经 URL hash 指定目标），全部常驻于追加在
+ * 官方主内容列末位的「舞台」容器；切换页签只做 display 级显隐（滚动位置 /
+ * 输入草稿 / 后台流式全部保留），只有关闭页签才移除 iframe（销毁）。
+ *
+ * ══ 锚点签名实证（dsh 0.2.2-rc.5 安装版 bundle 源码，升级重钉第一修缝点）══
+ *  - 主内容列 [class*="centerCol"]：dsh-client-ui-layout/src/client/AppFrame.tsx:42
+ *    `return <div className={css.centerCol} …>{props.children}</div>`（CenterColumn）；
+ *    flex 列容器，官方主面板是其 flex:1 子项，本插件舞台追加为末位子项。
+ *  - 主面板 [class*="mainPanel"]：同文件 :48 `return <div className={css.mainPanel}
+ *    data-global-panel={panelId !== null || undefined}>`；renderSlot('main', …)
+ *    keyed 插槽的挂载壳，一次只渲染一个条目（entryKey = panelId ?? 'conversation'）。
+ *  - 全局导航 nav[class*="panelList"]：dsh-client-ui-sidebar/src/client/
+ *    SidebarRoot.tsx:417 `<nav className={css.panelList} aria-label={t('panels.label')}>`；
+ *    行集合为 nav 直子 [class*="panelEntry"]（fenix-dsh-sidebar-menu-order 同源实证）。
+ *  - Workspaces 区 [class*="regionArea"]：同文件 :453 `<div className={css.regionArea}>`
+ *    = renderSlot('sidebar.workspaces') 挂载壳；会话行键名 sessionRow
+ *    （dsh-client-ui-workspace/src/client/rows/Rows.module.css .sessionRow）。
+ *  - shell.bottom（single/root）：dsh-client-ui-layout/src/client/index.ts:96 与 :199
+ *    `'shell.bottom': { kind: 'single', scope: 'root' }`；渲染于 AppFrame.tsx:325-326
+ *    `div.css.bottomRow[data-shell-bottom] > renderSlot('shell.bottom', {})`，横跨三列
+ *    下方、占位者自控高度、默认为空（empty content reserves no space）。
+ *  - uiWorkspace.openSession(sessionId)：服务名 'uiWorkspace'（dsh-client-ui-sidebar
+ *    src/client/index.ts:54 `ctx.get('uiWorkspace')` 同款注入）；实现
+ *    dsh-client-ui-workspace/src/client/navigation.ts:293 `openSession(target) {
+ *    this.replaceMain(target, this.lifetime.signal, 'reveal') }` — 同步 void。
+ *  - layout.selectPanel(panelId)：dsh-client-ui-layout/src/client/service.ts:72-77，
+ *    对未注册键 `throw new Error('layout.selectPanel: main panel "<id>" is not
+ *    registered')` 且不改选中 → 面板目标必须条件轮询等待注册表（slots.entries('main')
+ *    的 options.key 集合，layout retainMainPanels 同源）后再调用。
+ *  - layout.toggleSidebar()：同文件 :93-95 → store.toggleSidebar（官方收起仍保留
+ *    56px 窄轨；frame 内联 gridTemplateColumns = `${cols.sidebar}px minmax(…px, 1fr)
+ *    minmax(0px, …px)`，AppFrame.tsx:295-297 React 每次渲染重写）。
+ *  - ctx.contextMenus.register：dsh-client-ui-context-menu/src/client/registry.ts:30
+ *    `register<K>(input: MenuContribution<K>)`，input = { id, target, order,
+ *    observe?, resolve(target, signal) → MenuAction[] }；MenuAction = { id, label,
+ *    run?, disabled?, danger?, separatorBefore? }（types.ts:60-73）。目标种类全集
+ *    ContextMenuTargetMap（types.ts:28-42）= session | file | directory | url |
+ *    image | tab —— 无「功能导航项」等价目标种类 → 右键入口对功能项缺席（SPEC
+ *    明文允许，悬停 📌 与拖拽兜底）；session 值 = { sessionId, displayTitle }。
+ *  - 会话目录：ctx.sessions.list = ObservableSnapshot<SessionListState>
+ *    （dsh-api-session-controller/src/client/sessions/service.ts:61-69），
+ *    { ids, byId, phase: 'pending'|'ready', projectionsBySession }；phase ready =
+ *    目录首推就绪（空工作区也是 ready，manager.ts:42）。行摘要 SessionSummary
+ *    （service.ts:27-57）：displayTitle（durable title → project basename → id）、
+ *    running、retainedBy.mainView（官方当前会话判定，dsh-client-ui-session
+ *    src/client/index.ts:465-468 同款）。状态点取值与官方侧栏行同源（root hook
+ *    useSessionStatus → SessionStatusSnapshot，dsh-client-ui-session
+ *    src/client/index.ts:58-67/299）：pendingInteraction（'approval'|'plan-review'|
+ *    'question'，待处理琥珀）> running（运行中绿脉冲）> completionUnread（刚完成
+ *    品牌色静态）——优先级照抄 dsh-client-ui-workspace Rows.tsx sessionStatuses。
+ *  - 模块形态：window.__ModuleLoader__.load({ id, factory(require) })，React 经
+ *    require('react') 取自浏览器模块表（React 18.2，dsh-doc
+ *    templates/decoration/client.js 同款；require('@deepseek-ai/…') 有仓内
+ *    fenix-dsh-auth/client.js:50 生产先例）。root 插槽组件收标准 props：每个根级
+ *    hooks 源 X 绑定为 useX 选择器 hook（useSessions/useSessionStatus/usePanelInfo，
+ *    dsh-client-ui-renderer scoped-slots.tsx materializeStandardBinding:497-518），
+ *    register 选项声明 locale 命名空间时注入 t（localeSeat，scoped-slots.tsx:608-617）。
+ *
+ * 行为（specs/pinned-tabs）：
+ *  - 角色：启动即以 window.top !== window 判定。embedded（iframe 内）不注册页签栏 /
+ *    舞台 / 📌 / 监听器、不写 fenix-pinned-tabs.v1，只按 hash 目标导航 + 隐藏 chrome；
+ *    顶层实例零嵌入逻辑。
+ *  - 固定对象两类：session:<sessionId> / panel:<panelId>；同一目标至多一个页签
+ *    （重复固定 = 激活既有页签并闪烁一次）。
+ *  - 三种固定入口：悬停 📌（行 hover/:focus-within 可见、已固定行常显品牌色、点击
+ *    已固定行 = 取消固定）、官方右键菜单（contextMenus 官方扩展点，不压制官方条目）、
+ *    HTML5 拖拽（document 捕获 dragstart 经 WeakMap 解析来源；页签栏按中点判插入位 +
+ *    2px 品牌色指示线，空栏虚线落点提示；导航行补挂 draggable 自愈，会话行沿用
+ *    官方 draggable；与 fenix-dsh-sidebar-menu-order 以落点分离语义）。
+ *  - 常驻舞台：div[data-fdx-pinned-tabs="stage"] 追加为 centerCol 末位 flex 子项
+ *    （flex:1 1 auto; min-width:0; min-height:0; position:relative; 默认 display:none），
+ *    每页签恰好一个 iframe（absolute; inset:0; border:0，src = origin+pathname+
+ *    '#fenix-pinned-tabs=<enc(id)>'）；命令式 mount/show/hide/destroy，切换不重设
+ *    src、不移除非关闭页签的 iframe、不 reparent 官方节点；激活 = 舞台显示 +
+ *    mainPanel 内联 display:none，全部失活反向恢复。
+ *  - 自愈：documentElement 子树 childList + 侧栏根 attributes[class]，microtask
+ *    去抖合并一次维护（重挂舞台回末位、重贴 mainPanel display、重贴 📌、重补
+ *    draggable）；锚点恢复命中自动重新注入；内联样式变更不触发 childList、无反馈环。
+ *  - 官方导航共存：订阅当前会话（sessions.list retainedBy.mainView）与
+ *    activePanelId（layout.panelInfo）——变为已固定目标 → 激活该页签（主面板保持
+ *    隐藏）；变为非固定目标 → 全部失活（主区回官方视图）；目录首推就绪前的首个
+ *    快照只作基线不触发（防刷新恢复被启动导航冲掉）；页签激活不反向改写官方选中。
+ *  - 状态 store（ADR-009 pub/sub 模块级单例）：tabs + active；pin/activate/close/
+ *    reorder/closeOthers/closeRight；关闭活动页签邻位规则（右邻→左邻→空集回官方）；
+ *    订阅官方目录——标题跟随重命名、会话消失自动关闭并 console.info 一次、状态点
+ *    同源官方（功能页签无状态点）；面板页签标题取官方面板注册显示名。
+ *  - 持久化：localStorage 单键 fenix-pinned-tabs.v1（{tabs, active}；空集不写键）；
+ *    启动恢复按条件轮询等目录 phase ready 后再判失配丢弃（15s 未就绪保留全部会话
+ *    页签并 console.warn 一次，绝不以「不存在」误删未就绪目录的页签）；丢弃后修正
+ *    写回、active 非法回官方视图；损坏按空集；写入抛错降级会话内记忆；全路径
+ *    try/catch 零异常冒泡。
+ *  - 失配退出：舞台必需锚点（centerCol/mainPanel）任一未命中 → 页签栏组件渲染空、
+ *    不注入舞台与 style、不写 localStorage；侧栏锚点（panelList/regionArea）15s
+ *    静默宽限后按锚点名限流 warn（同锚一次、命中恢复复位），零异常。
+ *  - teardown（ctx dispose / 组件卸载同源）：断开全部观察器与 document 级监听、
+ *    移除舞台与全部 iframe、移除自有 style、移除 mainPanel 内联 display、移除行内
+ *    📌 与标记、移除补挂 draggable、注销右键条目；往返幂等、零残留。
+ *
+ * 主题：颜色全部引用官方 token（--dsw-alias-* / --dsw-static-*），零字面色值，
+ * 随 body[data-ds-dark-theme] 亮暗自适应；文案经 ctx.locale 内联中英词典（D8）。
+ */
+(function () {
+	'use strict'
+
+	window.__ModuleLoader__.load({
+		id: 'fenix-dsh-pinned-tabs',
+		factory(require) {
+			var React = require('react')
+
+			var createElement = React.createElement
+			var useEffect = React.useEffect
+			var useRef = React.useRef
+			var useState = React.useState
+			var useSyncExternalStore = React.useSyncExternalStore
+
+			var PLUGIN_ID = 'fenix-dsh-pinned-tabs'
+			var STORE_KEY = 'fenix-pinned-tabs.v1'
+			var MARK = 'data-fdx-pinned-tabs'
+			var LOG = '[' + PLUGIN_ID + '] '
+
+			/* ══ 锚点（CSS-modules 键名子串匹配，免疫构建哈希漂移；升级重钉 = 只改本表）══ */
+			var SEL = {
+				centerCol: '[class*="centerCol"]',
+				mainPanel: '[class*="mainPanel"]',
+				sidebarCol: '[class*="sidebarCol"]',
+				panelList: 'nav[class*="panelList"]',
+				panelEntry: '[class*="panelEntry"]',
+				regionArea: '[class*="regionArea"]',
+				sessionRow: '[class*="sessionRow"]',
+				frame: 'div[class*="frame"]',
+			}
+			/* 拖拽来源候选行（dragstart 反查 closest 用） */
+			var ROW_SELECTOR = SEL.panelEntry + ', ' + SEL.sessionRow
+
+			var GRACE_MS = 15000
+			var POLL_MS = 250
+			var TAB_MIN = 76
+			var TAB_MAX = 240
+
+			/* 角色：window.top !== window → embedded（跨源 Top 属性访问抛错时按嵌入处理，
+			 * 宁可少注入不可递归嵌套页签） */
+			var EMBEDDED = (function () {
+				try { return window.top !== window } catch (e) { return true }
+			})()
+
+			/* ══ locale 词典（D8 内联中英；zh 缺省中文、en 英文，经 register 选项注入 t）══ */
+			var LOCALE_NS = 'fenix-pinned-tabs'
+			var DICT = {
+				zh: {
+					tablistAria: '固定页签栏',
+					pinRowAria: '固定到页签栏',
+					emptyHint: '悬停侧栏行点 📌、右键选「固定到页签栏」或拖拽行到此栏即可固定；切换不重载，关闭页签才销毁。',
+					pinTab: '固定到页签栏',
+					jumpPinned: '跳到已固定页签',
+					unpinClose: '取消固定（关闭页签）',
+					closeTabAria: '关闭页签',
+					menuClose: '关闭页签',
+					menuCloseOthers: '关闭其他',
+					menuCloseRight: '关闭右侧全部',
+					listTitle: '全部页签',
+					dropHint: '松开固定到这里',
+					countAria: '已固定页签数',
+					toggleListAria: '全部页签列表',
+					tabMenuAria: '页签菜单',
+				},
+				en: {
+					tablistAria: 'Pinned tabs',
+					pinRowAria: 'Pin to tab bar',
+					emptyHint: 'Hover a sidebar row and click 📌, right-click → "Pin to tab bar", or drag a row here to pin. Switching never reloads; closing a tab destroys it.',
+					pinTab: 'Pin to tab bar',
+					jumpPinned: 'Jump to pinned tab',
+					unpinClose: 'Unpin (close tab)',
+					closeTabAria: 'Close tab',
+					menuClose: 'Close tab',
+					menuCloseOthers: 'Close others',
+					menuCloseRight: 'Close tabs to the right',
+					listTitle: 'All tabs',
+					dropHint: 'Drop to pin here',
+					countAria: 'Pinned tab count',
+					toggleListAria: 'All tabs list',
+					tabMenuAria: 'Tab menu',
+				},
+			}
+			/* 语言降级词典（ctx.locale 全链缺席时 zh 直出，零异常） */
+			function fallbackT(key) {
+				return (DICT.zh && DICT.zh[key]) || key
+			}
+
+			/* ══ 锚点探测 ══ */
+			function findCenterCol() {
+				var all = document.querySelectorAll(SEL.centerCol)
+				for (var i = 0; i < all.length; i++) {
+					if (all[i].querySelector(SEL.mainPanel)) return all[i]
+				}
+				return all[0] || null
+			}
+			function anchors() {
+				var center = findCenterCol()
+				var mainPanel = center ? center.querySelector(SEL.mainPanel) : null
+				return { center: center, mainPanel: mainPanel }
+			}
+
+			/* ══ 锚点状态 pub/sub（页签栏组件据此渲染空 / 正常）══ */
+			var anchorStore = (function () {
+				var ok = false
+				var listeners = new Set()
+				return {
+					get: function () { return ok },
+					set: function (v) {
+						if (v === ok) return
+						ok = v
+						listeners.forEach(function (fn) { fn(ok) })
+					},
+					subscribe: function (fn) { listeners.add(fn); return function () { listeners.delete(fn) } },
+				}
+			})()
+
+			/* ══ 元数据 pub/sub（面板标题缓存 + 重复固定闪烁信号）══ */
+			var metaStore = (function () {
+				var state = { titles: {}, flash: null } // flash = { id, seq }
+				var listeners = new Set()
+				var flashTimer = undefined
+				function notify() { listeners.forEach(function (fn) { fn(state) }) }
+				return {
+					get: function () { return state },
+					subscribe: function (fn) { listeners.add(fn); return function () { listeners.delete(fn) } },
+					setTitles: function (titles) { state = { titles: titles, flash: state.flash }; notify() },
+					flash: function (id) {
+						state = { titles: state.titles, flash: { id: id, seq: (state.flash ? state.flash.seq + 1 : 1) } }
+						notify()
+						if (flashTimer) clearTimeout(flashTimer)
+						flashTimer = setTimeout(function () {
+							flashTimer = undefined
+							state = { titles: state.titles, flash: null }
+							notify()
+						}, 650)
+					},
+				}
+			})()
+
+			/* ══ 状态 store（ADR-009 pub/sub 模块级单例；纯状态，副作用经订阅方）══ */
+			var store = (function () {
+				var state = { tabs: [], active: null }
+				var listeners = new Set()
+				function notify() { listeners.forEach(function (fn) { fn(state) }) }
+				function commit(next) {
+					state = { tabs: next.tabs, active: next.active }
+					persist()
+					notify()
+				}
+				return {
+					get: function () { return state },
+					subscribe: function (fn) { listeners.add(fn); return function () { listeners.delete(fn) } },
+					pin: function (id) {
+						var s = state
+						if (s.tabs.indexOf(id) !== -1) { store.activate(id); metaStore.flash(id); return } // 重复固定 = 激活既有
+						var tabs = s.tabs.concat([id])
+						commit({ tabs: tabs, active: id })
+					},
+					activate: function (id) {
+						if (state.tabs.indexOf(id) === -1 || state.active === id) return
+						commit({ tabs: state.tabs, active: id })
+					},
+					deactivateAll: function () {
+						if (state.active === null) return
+						commit({ tabs: state.tabs, active: null })
+					},
+					replace: function (tabs, active, skipPersist) {
+						var next = { tabs: tabs.slice(), active: active !== null && tabs.indexOf(active) !== -1 ? active : null }
+						state = next
+						if (!skipPersist) persist()
+						notify()
+					},
+					close: function (id) {
+						var s = state
+						var idx = s.tabs.indexOf(id)
+						if (idx === -1) return
+						var tabs = s.tabs.slice()
+						tabs.splice(idx, 1)
+						var active = s.active
+						if (s.active === id) {
+							/* 邻位规则：右邻 → 左邻 → 空集回官方视图 */
+							active = tabs[idx] !== undefined ? tabs[idx] : (tabs[idx - 1] !== undefined ? tabs[idx - 1] : null)
+						}
+						destroyFrame(id) /* 关闭 = 唯一销毁路径：从 DOM 移除 iframe */
+						commit({ tabs: tabs, active: active })
+					},
+					closeOthers: function (id) {
+						state.tabs.slice().forEach(function (tab) { if (tab !== id) store.close(tab) })
+						if (state.tabs.indexOf(id) !== -1) store.activate(id)
+					},
+					closeRight: function (id) {
+						var idx = state.tabs.indexOf(id)
+						if (idx === -1) return
+						state.tabs.slice(idx + 1).forEach(function (tab) { store.close(tab) })
+					},
+					reorder: function (id, toIndex) {
+						var s = state
+						var from = s.tabs.indexOf(id)
+						if (from === -1 || toIndex < 0 || toIndex > s.tabs.length) return
+						var tabs = s.tabs.slice()
+						tabs.splice(from, 1)
+						tabs.splice(toIndex > from ? toIndex - 1 : toIndex, 0, id)
+						commit({ tabs: tabs, active: s.active })
+					},
+				}
+			})()
+
+			/* ══ 持久化（ADR-009：localStorage 单键；空集不写键；不可用降级会话内记忆）══
+			 * 锚点失配（shellWritable=false）时不写：失配零注入语义含零 localStorage 写入。 */
+			var shellWritable = false
+			var storageUsable = true
+			function persist() {
+				if (!shellWritable || !storageUsable) return
+				var s = store.get()
+				try {
+					if (s.tabs.length === 0) window.localStorage.removeItem(STORE_KEY)
+					else window.localStorage.setItem(STORE_KEY, JSON.stringify({ tabs: s.tabs, active: s.active }))
+					storageUsable = true
+				} catch (e) {
+					storageUsable = false /* 隐私模式/配额：静默降级会话内记忆，零异常 */
+				}
+			}
+			function readPersisted() {
+				try {
+					var raw = window.localStorage.getItem(STORE_KEY)
+					if (raw === null || raw === '') return null
+					var v = JSON.parse(raw)
+					if (!v || typeof v !== 'object' || Array.isArray(v)) return { tabs: [], active: null, corrupt: true }
+					if (!Array.isArray(v.tabs) || v.tabs.some(function (x) { return typeof x !== 'string' })) {
+						return { tabs: [], active: null, corrupt: true }
+					}
+					if (v.active !== null && typeof v.active !== 'string') return { tabs: [], active: null, corrupt: true }
+					var tabs = v.tabs.filter(function (id) { return /^(session|panel):/.test(id) })
+					var active = typeof v.active === 'string' && tabs.indexOf(v.active) !== -1 ? v.active : null
+					return { tabs: tabs, active: active, corrupt: tabs.length !== v.tabs.length || (v.active !== active && v.active !== null) }
+				} catch (e) {
+					return { tabs: [], active: null, corrupt: true }
+				}
+			}
+
+			/* ══ 条件轮询（禁固定 sleep；fn 每 tick 复查，ok 即收口，超时走 timeout 分支）══ */
+			function pollUntil(ctx, ok, onOk, onTimeout, timeoutMs) {
+				var started = Date.now()
+				var timer = setInterval(function () {
+					var pass = false
+					try { pass = ok() } catch (e) { pass = false }
+					if (pass) {
+						clearInterval(timer)
+						try { onOk() } catch (e) { console.warn(LOG + 'poll onOk 异常', e) }
+					} else if (Date.now() - started >= timeoutMs) {
+						clearInterval(timer)
+						try { onTimeout() } catch (e) { console.warn(LOG + 'poll onTimeout 异常', e) }
+					}
+				}, POLL_MS)
+				if (ctx) registry.pollTimers.push(timer)
+				return timer
+			}
+			function clearPoll(timer) { if (timer) clearInterval(timer) }
+
+			/* ══ 资源登记表（teardown 全量回收；幂等）══ */
+			var registry = {
+				observers: [],
+				pollTimers: [],
+				docListeners: [],
+				disposables: [],
+				disposed: false,
+			}
+			function observe(target, config, handler) {
+				if (!target) return
+				var mo = new MutationObserver(handler)
+				mo.observe(target, config)
+				registry.observers.push(mo)
+				return mo
+			}
+			function listen(target, type, handler, capture) {
+				target.addEventListener(type, handler, capture === true)
+				registry.docListeners.push({ target: target, type: type, handler: handler, capture: capture === true })
+			}
+
+			/* ══ 舞台与 iframe（命令式 mount/show/hide/destroy；不进 React 协调）══ */
+			var stageEl = null
+			var frames = new Map() // 页签 id → iframe
+			function frameSrc(id) {
+				return location.origin + location.pathname + '#fenix-pinned-tabs=' + encodeURIComponent(id)
+			}
+			function ensureStage(center) {
+				if (!center) return null
+				if (!stageEl) {
+					stageEl = document.createElement('div')
+					stageEl.setAttribute(MARK, 'stage')
+					stageEl.className = 'fdx-ptb-stage'
+				}
+				/* 末位 flex 子项（官方主面板之后）；已是末位则零写入 */
+				if (stageEl.parentElement !== center || center.lastElementChild !== stageEl) center.appendChild(stageEl)
+				return stageEl
+			}
+			function mountFrame(id, title) {
+				var f = frames.get(id)
+				if (f) return f
+				f = document.createElement('iframe')
+				f.src = frameSrc(id)
+				f.setAttribute(MARK, 'frame')
+				f.title = title || id
+				frames.set(id, f)
+				return f
+			}
+			function destroyFrame(id) {
+				var f = frames.get(id)
+				if (!f) return
+				f.remove()
+				frames.delete(id)
+			}
+			function removeMainPanelDisplay(mainPanel) {
+				if (mainPanel && mainPanel.style.removeProperty) mainPanel.style.removeProperty('display')
+			}
+			/* store 状态 → 舞台/主面板/iframe 显隐（display 级，零 reparent、零 src 重设） */
+			function applyActiveState() {
+				if (!shellWritable) return
+				var a = anchors()
+				if (!a.center || !a.mainPanel) return
+				var el = ensureStage(a.center)
+				if (!el) return
+				var s = store.get()
+				if (s.active) {
+					el.style.display = 'block'
+					a.mainPanel.style.setProperty('display', 'none')
+					s.tabs.forEach(function (id) {
+						var f = mountFrame(id, tabTitle(id))
+						if (f.parentElement !== el) el.appendChild(f)
+						f.style.display = id === s.active ? 'block' : 'none'
+					})
+					/* 已不在固定集合的遗留 frame（异常路径兜底）→ 销毁 */
+					frames.forEach(function (f, id) {
+						if (s.tabs.indexOf(id) === -1) destroyFrame(id)
+					})
+				} else {
+					el.style.display = 'none'
+					removeMainPanelDisplay(a.mainPanel)
+				}
+			}
+
+			/* ══ 页签标题 ══ */
+			var sessionMeta = { phase: 'pending', byId: {} } // 官方目录只读镜像（标题/在位判定）
+			var currentPanelTitles = {}
+			function tabTitle(id) {
+				if (id.indexOf('session:') === 0) {
+					var sid = id.slice(8)
+					var row = sessionMeta.byId[sid]
+					if (row && row.displayTitle) return row.displayTitle
+					if (row && row.title) return row.title
+					return sid
+				}
+				if (id.indexOf('panel:') === 0) {
+					var pid = id.slice(6)
+					return currentPanelTitles[pid] || pid
+				}
+				return id
+			}
+			/* 官方面板显示名：entriesOfSlot('sidebar.panellist') 的 options.label
+			 * （string | thunk | ReactElement；ReactElement 取不到文本时回退 id） */
+			function labelOf(entry) {
+				if (!entry || !entry.options) return undefined
+				var label = entry.options.label
+				if (typeof label === 'function') {
+					try { label = label() } catch (e) { return undefined }
+				}
+				if (typeof label === 'string') return label
+				return undefined
+			}
+			function refreshPanelTitles(ctx) {
+				var titles = {}
+				try {
+					var entries = ctx.slots.entriesOfSlot('sidebar.panellist')
+					if (Array.isArray(entries)) {
+						entries.forEach(function (entry) {
+							var id = entry && entry.options && entry.options.id
+							if (typeof id === 'string') {
+								var label = labelOf(entry)
+								if (label) titles[id] = label
+							}
+						})
+					}
+				} catch (e) { /* 插槽未声明（形状漂移）：留空回退 id */ }
+				var changed = JSON.stringify(titles) !== JSON.stringify(currentPanelTitles)
+				currentPanelTitles = titles
+				if (changed) metaStore.setTitles(titles)
+			}
+			/* 官方主面板注册键集合（panel 固定白名单 + 嵌入导航等待用） */
+			function registeredPanelIds(ctx) {
+				var ids = new Set()
+				try {
+					ctx.slots.entries('main').forEach(function (entry) {
+						var key = entry && entry.options && entry.options.key
+						if (typeof key === 'string') ids.add(key)
+					})
+				} catch (e) { /* 形状漂移防御 */ }
+				try {
+					var navEntries = ctx.slots.entriesOfSlot('sidebar.panellist')
+					if (Array.isArray(navEntries)) {
+						navEntries.forEach(function (entry) {
+							var id = entry && entry.options && entry.options.id
+							if (typeof id === 'string') ids.add(id)
+						})
+					}
+				} catch (e) { /* 同上 */ }
+				return ids
+			}
+			/* 官方当前会话（retainedBy.mainView > 0；dsh-client-ui-session isMain 同款判定） */
+			function currentSessionIdOf(snapshot) {
+				var byId = snapshot && snapshot.byId ? snapshot.byId : {}
+				for (var id in byId) {
+					var row = byId[id]
+					var retained = row && row.retainedBy
+					if (retained && retained.mainView !== undefined && retained.mainView !== null && retained.mainView > 0) return id
+				}
+				return null
+			}
+
+			/* ══ 行元素 → 目标标识（WeakMap；拖拽固定与 📌 共用）══ */
+			var rowMap = new WeakMap()
+			var draggableByUs = new WeakSet() /* 仅回收本插件补挂的 draggable */
+			/* React fiber 三级反查（fenix-dsh-sidebar-menu-order 同源口径）：
+			 * ① memoizedProps.node（SessionNode：{id,title,running,…}）→ session
+			 * ② memoizedProps.id + label（PanelRow）→ panel（须在注册表内）
+			 * 解析不到 → null（不注入 / 拖拽忽略） */
+			function resolveRowTarget(rowEl, ctx) {
+				if (!rowEl || rowEl.nodeType !== 1) return null
+				var fiberKey = Object.keys(rowEl).find(function (k) { return k.indexOf('__reactFiber$') === 0 })
+				if (!fiberKey) return null
+				var fiber = rowEl[fiberKey]
+				var known = registeredPanelIds(ctx)
+				var depth = 0
+				while (fiber && depth < 15) {
+					var props = fiber.memoizedProps
+					if (props && typeof props === 'object') {
+						var node = props.node
+						if (node && typeof node.id === 'string' && node.id && (typeof node.running === 'boolean' || 'title' in node || 'updatedAt' in node)) {
+							return { kind: 'session', id: node.id }
+						}
+						if (typeof props.id === 'string' && props.id && known.has(props.id)) {
+							return { kind: 'panel', id: props.id }
+						}
+					}
+					fiber = fiber.return
+					depth++
+				}
+				return null
+			}
+			function targetIdOf(resolved) {
+				return resolved ? resolved.kind + ':' + resolved.id : null
+			}
+
+			/* ══ 行装饰（📌 按钮 + 标记；只追加自有子节点，不 reparent 官方行）══ */
+			var tShared = fallbackT /* 激活后替换为 ctx.locale 档 */
+			function decorateRow(rowEl, targetId) {
+				if (!rowEl || !targetId) return
+				rowMap.set(rowEl, targetId)
+				rowEl.setAttribute(MARK, 'row')
+				var btn = rowEl.querySelector(':scope > [' + MARK + '="pin"]')
+				if (!btn) {
+					btn = document.createElement('button')
+					btn.type = 'button'
+					btn.setAttribute(MARK, 'pin')
+					btn.className = 'fdx-ptb-pin'
+					btn.textContent = '📌'
+					btn.setAttribute('aria-label', tShared('pinRowAria'))
+					btn.addEventListener('click', function (e) {
+						e.stopPropagation() /* 隔离官方行点击 / 选中 / 拖拽 */
+						e.preventDefault()
+						var id = rowMap.get(rowEl)
+						if (!id) return
+						if (store.get().tabs.indexOf(id) !== -1) store.close(id) /* 已固定行点击 = 取消固定 */
+						else store.pin(id)
+					})
+					btn.addEventListener('auxclick', function (e) { e.stopPropagation() })
+					btn.addEventListener('mousedown', function (e) { e.stopPropagation() })
+					rowEl.appendChild(btn)
+				}
+				refreshRowMark(rowEl, targetId)
+			}
+			function refreshRowMark(rowEl, targetId) {
+				if (store.get().tabs.indexOf(targetId) !== -1) rowEl.setAttribute(MARK + '-pinned', 'true')
+				else rowEl.removeAttribute(MARK + '-pinned')
+			}
+			function refreshAllRowMarks() {
+				document.querySelectorAll('[' + MARK + '="row"]').forEach(function (rowEl) {
+					var id = rowMap.get(rowEl)
+					if (id) refreshRowMark(rowEl, id)
+				})
+			}
+			function injectPinButtons(ctx) {
+				var nav = document.querySelector(SEL.panelList)
+				if (nav) {
+					Array.prototype.forEach.call(nav.children, function (rowEl) {
+						if (rowEl.nodeType !== 1) return
+						if (rowEl.querySelector(':scope > [' + MARK + '="pin"]')) return
+						var resolved = resolveRowTarget(rowEl, ctx)
+						decorateRow(rowEl, targetIdOf(resolved))
+					})
+				}
+				var region = document.querySelector(SEL.regionArea)
+				if (region) {
+					region.querySelectorAll(SEL.sessionRow).forEach(function (rowEl) {
+						if (rowEl.querySelector(':scope > [' + MARK + '="pin"]')) return
+						/* 树虚拟化/嵌套：只装饰会话行自身（resolveRowTarget 沿 fiber 上溯） */
+						var resolved = resolveRowTarget(rowEl, ctx)
+						decorateRow(rowEl, targetIdOf(resolved))
+					})
+				}
+			}
+			/* 导航行补挂 draggable="true" 并自愈（会话行沿用官方 draggable，零触碰） */
+			function attachNavDraggable() {
+				var nav = document.querySelector(SEL.panelList)
+				if (!nav) return
+				Array.prototype.forEach.call(nav.children, function (rowEl) {
+					if (rowEl.nodeType !== 1 || !rowMap.has(rowEl)) return
+					if (rowEl.getAttribute('draggable') !== 'true') {
+						rowEl.setAttribute('draggable', 'true')
+						draggableByUs.add(rowEl)
+					}
+				})
+			}
+			function teardownRowDecorations() {
+				document.querySelectorAll('[' + MARK + '="pin"]').forEach(function (btn) { btn.remove() })
+				document.querySelectorAll('[' + MARK + '="row"]').forEach(function (rowEl) {
+					rowEl.removeAttribute(MARK)
+					rowEl.removeAttribute(MARK + '-pinned')
+				})
+				/* 补挂 draggable 回收：WeakSet 不可枚举，按 nav 行扫描 */
+				var nav = document.querySelector(SEL.panelList)
+				if (nav) {
+					Array.prototype.forEach.call(nav.children, function (rowEl) {
+						if (rowEl.nodeType === 1 && draggableByUs.has(rowEl)) {
+							rowEl.removeAttribute('draggable')
+							draggableByUs.delete(rowEl)
+						}
+					})
+				}
+			}
+
+			/* ══ 拖拽固定（document 捕获 dragstart 记录来源；页签栏 React 侧 dragover/drop）══ */
+			var dragSource = null /* { kind: 'row', target } | { kind: 'tab', id } | null */
+			function onDragStart(e) {
+				dragSource = null
+				var targetEl = e.target && e.target.closest ? e.target.closest(ROW_SELECTOR) : null
+				if (targetEl) {
+					var id = rowMap.get(targetEl)
+					if (id) dragSource = { kind: 'row', target: id }
+					return
+				}
+				var tabEl = e.target && e.target.closest ? e.target.closest('[' + MARK + '="tab"]') : null
+				if (tabEl) dragSource = { kind: 'tab', id: tabEl.getAttribute(MARK + '-id') }
+			}
+			function onDragEnd() {
+				dragSource = null
+				dropState.set({ index: null, hint: false })
+			}
+			/* 插入指示线状态（组件经 useSyncExternalStore 订阅） */
+			var dropState = (function () {
+				var state = { index: null, hint: false }
+				var listeners = new Set()
+				function notify() { listeners.forEach(function (fn) { fn(state) }) }
+				return {
+					get: function () { return state },
+					subscribe: function (fn) { listeners.add(fn); return function () { listeners.delete(fn) } },
+					notify: notify,
+					set: function (next) {
+						if (next.index === state.index && next.hint === state.hint) return
+						state = { index: next.index, hint: next.hint }
+						notify()
+					},
+				}
+			})()
+
+			/* ══ 行点击意图观察（共存分流的补充通道）══
+			 * 官方选中订阅的盲区：目标已是官方当前会话时，行点击不产生任何官方
+			 * 选中变化（retainedBy 计数不变、无事件），已固定页签无法被行点击唤回。
+			 * 补一个 document 捕获 click 只读观察器：命中已装饰行且目标已固定 →
+			 * 激活对应页签。零拦截（不 preventDefault / 不 stopPropagation，官方
+			 * 行为照常）；📌 按钮自身点击跳过（其自有 toggle 语义）。
+			 */
+			function attachClickIntent() {
+				var handler = function (e) {
+					if (registry.disposed || !e.target || !e.target.closest) return
+					if (e.target.closest('[' + MARK + '="pin"]') || e.target.closest('.fdx-ptb-bar')) return
+					var rowEl = e.target.closest(ROW_SELECTOR)
+					if (!rowEl) return
+					var id = rowMap.get(rowEl)
+					if (id && store.get().tabs.indexOf(id) !== -1) store.activate(id)
+				}
+				listen(document, 'click', handler, true)
+			}
+
+			/* ══ 官方导航共存分流（不拦截；订阅选中变化；目录首推就绪前只建基线）══ */
+			function attachCoexistence(ctx) {
+				var baselineReady = false
+				var lastSession = undefined
+				var lastPanel = undefined
+				function readPanel(ctx2) {
+					try {
+						var info = ctx2.layout.panelInfo.getSnapshot()
+						return info && info.activePanelId ? info.activePanelId : null
+					} catch (e) { return null }
+				}
+				function sync(forceBaseline) {
+					var snap = null
+					try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+					var phase = snap && snap.phase ? snap.phase : 'pending'
+					var cur = currentSessionIdOf(snap)
+					var panel = readPanel(ctx)
+					if (!baselineReady && !forceBaseline) {
+						/* 目录就绪前不建立基线、不触发（防刷新恢复被启动导航冲掉） */
+						if (phase === 'ready') {
+							baselineReady = true
+							lastSession = cur
+							lastPanel = panel
+						}
+						return
+					}
+					if (cur !== lastSession) {
+						lastSession = cur
+						if (cur) {
+							var sid = 'session:' + cur
+							if (store.get().tabs.indexOf(sid) !== -1) store.activate(sid)
+							else store.deactivateAll()
+						}
+					}
+					if (panel !== lastPanel) {
+						lastPanel = panel
+						if (panel) {
+							var pid = 'panel:' + panel
+							if (store.get().tabs.indexOf(pid) !== -1) store.activate(pid)
+							else store.deactivateAll()
+						}
+					}
+				}
+				var unsubList = function () {}
+				var unsubPanel = function () {}
+				try {
+					unsubList = ctx.sessions.list.subscribe(function () { sync(false) })
+				} catch (e) { /* 服务形状漂移：共存分流缺席，页签仍可用 */ }
+				try {
+					unsubPanel = ctx.layout.panelInfo.subscribe(function () { sync(false) })
+				} catch (e) { /* 同上 */ }
+				sync(false)
+				registry.disposables.push(function () { unsubList(); unsubPanel() })
+			}
+
+			/* ══ 会话目录订阅（自动关闭 / 标题镜像）+ 面板标题刷新 ══ */
+			var informedClosed = new Set() /* console.info 一次 */
+			function attachDirectoryWatch(ctx) {
+				var unsub = function () {}
+				function sync() {
+					var snap = null
+					try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+					if (!snap) return
+					sessionMeta.phase = snap.phase || 'pending'
+					sessionMeta.byId = snap.byId && typeof snap.byId === 'object' ? snap.byId : {}
+					if (sessionMeta.phase === 'ready' && !registry.disposed) {
+						store.get().tabs.forEach(function (id) {
+							if (id.indexOf('session:') !== 0) return
+							var sid = id.slice(8)
+							if (sessionMeta.byId[sid] === undefined && !informedClosed.has(id)) {
+								informedClosed.add(id)
+								console.info(LOG + '会话已被删除，自动关闭页签: ' + sid)
+								store.close(id)
+							}
+						})
+					}
+					refreshPanelTitles(ctx)
+				}
+				try {
+					unsub = ctx.sessions.list.subscribe(function () { sync() })
+					sync()
+				} catch (e) { /* 形状漂移：标题回退 id */ }
+				registry.disposables.push(function () { unsub() })
+				/* 面板注册变化（pin/unpin、语言档切换重注册 label）→ 标题刷新 */
+				try {
+					var unsubNav = ctx.slots.subscribe('sidebar.panellist', function () { refreshPanelTitles(ctx) })
+					registry.disposables.push(function () { unsubNav() })
+				} catch (e) { /* 形状漂移：面板标题只在 maintain 时刷新 */ }
+			}
+
+			/* ══ 官方右键菜单贡献（contextMenus 官方扩展点；不 preventDefault、不自绘）══ */
+			function registerContextMenu(ctx, t) {
+				try {
+					var disposeMenu = ctx.contextMenus.register({
+						id: PLUGIN_ID + '.session',
+						target: 'session',
+						order: 500,
+						resolve: function (value) {
+							var id = 'session:' + value.sessionId
+							var pinned = store.get().tabs.indexOf(id) !== -1
+							if (!pinned) {
+								return [{ id: PLUGIN_ID + '.pin', label: t('pinTab'), run: function () { store.pin(id) } }]
+							}
+							return [
+								{ id: PLUGIN_ID + '.jump', label: t('jumpPinned'), run: function () { store.activate(id) } },
+								{ id: PLUGIN_ID + '.unpin', label: t('unpinClose'), run: function () { store.close(id) } },
+							]
+						},
+					})
+					registry.disposables.push(disposeMenu)
+				} catch (e) {
+					console.warn(LOG + 'contextMenus 贡献注册失败（该固定入口缺席）', e)
+				}
+			}
+
+			/* ══ 自有样式（单 style 块；全部官方 token，零字面色值）══ */
+			var SHELL_CSS = [
+				/* ── 页签栏（38px；空态 30px 提示行）── */
+				'.fdx-ptb-bar{height:38px;flex:none;display:flex;align-items:stretch;width:100%;',
+				'background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l2);',
+				'overflow:hidden;position:relative;}',
+				'.fdx-ptb-tabs{display:flex;align-items:stretch;flex:1 1 auto;min-width:0;position:relative;',
+				'overflow-x:auto;overflow-y:hidden;scrollbar-width:none;}',
+				'.fdx-ptb-tabs::-webkit-scrollbar{display:none}',
+				'.fdx-ptb-lead{flex:none;width:34px;display:flex;align-items:center;justify-content:center;',
+				'color:var(--dsw-alias-state-business-primary);font-size:14px;}',
+				'.fdx-ptb-tab{box-sizing:border-box;position:relative;flex:0 1 ' + TAB_MAX + 'px;min-width:' + TAB_MIN + 'px;display:flex;',
+				'align-items:center;gap:6px;padding:0 8px;margin:0;font-size:12px;line-height:1;',
+				'color:var(--dsw-alias-label-secondary);background:transparent;border:0;',
+				'border-right:1px solid var(--dsw-alias-border-l3);cursor:pointer;overflow:hidden;',
+				'font-family:inherit;box-shadow:none;}',
+				'.fdx-ptb-tab[data-active="true"]{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);}',
+				'.fdx-ptb-tab[data-active="true"]::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;',
+				'background:var(--dsw-alias-state-business-primary);}',
+				'.fdx-ptb-tab[data-flash="true"]{animation:fdx-ptb-flash .6s ease;}',
+				'@keyframes fdx-ptb-flash{0%,100%{background:transparent}40%{background:var(--dsw-alias-state-business-tertiary)}}',
+				'.fdx-ptb-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;}',
+				'.fdx-ptb-dot{flex:none;width:8px;height:8px;border-radius:50%;}',
+				'.fdx-ptb-dot[data-dot="running"]{background:var(--dsw-static-green-500);animation:fdx-ptb-pulse 1.6s ease-in-out infinite;}',
+				'.fdx-ptb-dot[data-dot="pending"]{background:var(--dsw-static-amber-500);}',
+				'.fdx-ptb-dot[data-dot="done"]{background:var(--dsw-alias-state-business-primary);}',
+				'@keyframes fdx-ptb-pulse{0%,100%{opacity:1}50%{opacity:.35}}',
+				'.fdx-ptb-close{flex:none;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;',
+				'border:0;border-radius:4px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;',
+				'padding:0;font-size:12px;line-height:1;opacity:0;}',
+				'.fdx-ptb-tab:hover .fdx-ptb-close,.fdx-ptb-tab[data-active="true"] .fdx-ptb-close,',
+				'.fdx-ptb-tab[data-has-dot="true"] .fdx-ptb-close{opacity:1;}',
+				'.fdx-ptb-close:hover{background:var(--dsw-alias-card-fill-hover);color:var(--dsw-alias-label-primary);}',
+				'.fdx-ptb-tail{flex:none;margin-left:auto;display:flex;align-items:center;gap:2px;padding:0 8px;',
+				'color:var(--dsw-alias-label-tertiary);font-size:12px;background:transparent;border:0;cursor:pointer;',
+				'font-family:inherit;}',
+				'.fdx-ptb-tail:hover{color:var(--dsw-alias-label-primary);}',
+				'.fdx-ptb-empty{height:30px;flex:none;display:flex;align-items:center;justify-content:center;width:100%;',
+				'padding:0 12px;font-size:12px;color:var(--dsw-alias-label-tertiary);',
+				'background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l2);',
+				'overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}',
+				/* ── 拖拽：插入指示线（2px 品牌色）与空栏落点 ── */
+				'.fdx-ptb-indicator{position:absolute;top:4px;bottom:4px;width:2px;',
+				'background:var(--dsw-alias-state-business-primary);pointer-events:none;z-index:2;}',
+				'.fdx-ptb-dropzone{flex:1 1 auto;display:flex;align-items:center;justify-content:center;margin:4px 8px;',
+				'border:1px dashed var(--dsw-alias-state-business-primary);border-radius:4px;',
+				'color:var(--dsw-alias-state-business-primary);font-size:12px;min-width:120px;}',
+				/* ── 页签右键菜单 / ▾ 全部页签列表（插件自有 React 元素）── */
+				'.fdx-ptb-menu{position:fixed;z-index:10000;min-width:160px;padding:4px;',
+				'background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;',
+				'box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1);}',
+				'.fdx-ptb-menu-item{display:flex;align-items:center;width:100%;padding:6px 10px;border:0;border-radius:4px;',
+				'background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer;text-align:left;',
+				'font-family:inherit;}',
+				'.fdx-ptb-menu-item:hover{background:var(--dsw-alias-card-fill-hover);}',
+				'.fdx-ptb-list{position:fixed;right:8px;z-index:10000;min-width:220px;max-height:320px;overflow-y:auto;padding:4px;',
+				'background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;',
+				'box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1);}',
+				'.fdx-ptb-list-title{padding:6px 10px;font-size:11px;color:var(--dsw-alias-label-tertiary);}',
+				'.fdx-ptb-list-item{display:flex;align-items:center;gap:6px;width:100%;padding:6px 10px;border:0;border-radius:4px;',
+				'background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer;text-align:left;',
+				'font-family:inherit;}',
+				'.fdx-ptb-list-item:hover{background:var(--dsw-alias-card-fill-hover);}',
+				'.fdx-ptb-list-item[data-current="true"]{background:var(--dsw-alias-card-fill-hover);}',
+				'.fdx-ptb-list-marker{flex:none;width:12px;color:var(--dsw-alias-state-business-primary);font-size:10px;}',
+				/* ── 舞台（centerCol 末位 flex 子项）── */
+				'.fdx-ptb-stage{flex:1 1 auto;min-width:0;min-height:0;position:relative;display:none;}',
+				'.fdx-ptb-stage > iframe{position:absolute;inset:0;border:0;width:100%;height:100%;}',
+				/* ── 侧栏行 📌 与已固定标记 ── */
+				'[' + MARK + '="pin"]{flex:none;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;',
+				'border:0;border-radius:4px;background:transparent;padding:0;margin:0 2px;font-size:12px;line-height:1;',
+				'color:var(--dsw-alias-label-tertiary);cursor:pointer;opacity:0;}',
+				'[' + MARK + '="row"]:hover [' + MARK + '="pin"],',
+				'[' + MARK + '="row"]:focus-within [' + MARK + '="pin"]{opacity:1;}',
+				'[' + MARK + '="pin"]:hover{background:var(--dsw-alias-card-fill-hover);color:var(--dsw-alias-label-primary);}',
+				'[' + MARK + '="row"][' + MARK + '-pinned] [' + MARK + '="pin"]{opacity:1;',
+				'color:var(--dsw-alias-state-business-primary);}',
+			].join('')
+			var styleEl = null
+			function ensureShellStyle() {
+				if (!styleEl) {
+					styleEl = document.createElement('style')
+					styleEl.setAttribute(MARK, 'shell')
+					document.head.appendChild(styleEl)
+					styleEl.textContent = SHELL_CSS
+				}
+				return styleEl
+			}
+
+			/* ══ 维护循环（观察器 + 宽限告警 + 重注入）══ */
+			var warnedAnchors = {} /* 按锚点名限流：同锚一次、命中恢复复位 */
+			var graceStart = 0
+			var anchorPollTimer = null
+			var maintainScheduled = false
+			var sidebarObserverHook = null /* runShell 装入：侧栏根重建后重发现重挂（maintain 顺带调用） */
+			function warnOnce(anchor, message) {
+				if (warnedAnchors[anchor]) return
+				warnedAnchors[anchor] = true
+				console.warn(LOG + message)
+			}
+			function resetWarn(anchor) {
+				if (warnedAnchors[anchor]) { delete warnedAnchors[anchor]; console.info(LOG + '锚点恢复命中: ' + anchor) }
+			}
+			function maintain(ctx) {
+				if (registry.disposed) return
+				if (typeof sidebarObserverHook === 'function') {
+					try { sidebarObserverHook() } catch (e) { /* 观察器重挂失败：下一轮维护再试 */ }
+				}
+				var a = anchors()
+				var stageOk = !!(a.center && a.mainPanel)
+				/* 舞台锚点：命中 → 注入/复注入；未命中 → 宽限后按锚点名限流 warn */
+				if (stageOk) {
+					resetWarn('centerCol')
+					resetWarn('mainPanel')
+					anchorStore.set(true)
+					shellWritable = true
+					ensureShellStyle()
+					ensureStage(a.center)
+					applyActiveState()
+				} else {
+					anchorStore.set(false)
+					if (graceStart > 0 && Date.now() - graceStart > GRACE_MS) {
+						if (!a.center) warnOnce('centerCol', '锚点失配: [class*="centerCol"] 未命中，零注入（升级重钉见 README）')
+						if (!a.mainPanel) warnOnce('mainPanel', '锚点失配: [class*="mainPanel"] 未命中，零注入（升级重钉见 README）')
+					}
+				}
+				/* 侧栏锚点（📌 注入）：15s 静默宽限后按锚点名限流 warn */
+				var nav = document.querySelector(SEL.panelList)
+				var region = document.querySelector(SEL.regionArea)
+				if (nav) {
+					resetWarn('panelList')
+					injectPinButtons(ctx)
+					attachNavDraggable()
+				} else if (graceStart > 0 && Date.now() - graceStart > GRACE_MS) {
+					warnOnce('panelList', '锚点失配: nav[class*="panelList"] 未命中，固定入口不可用（升级重钉见 README）')
+				}
+				if (region) resetWarn('regionArea')
+				else if (graceStart > 0 && Date.now() - graceStart > GRACE_MS) {
+					warnOnce('regionArea', '锚点失配: [class*="regionArea"] 未命中，会话行固定入口不可用（升级重钉见 README）')
+				}
+				/* 舞台锚点齐前轻轮询（1s；命中即停——观察器接管后续维护） */
+				if (!stageOk && anchorPollTimer === null && !registry.disposed) {
+					anchorPollTimer = setInterval(function () {
+						if (registry.disposed || anchors().center) {
+							if (anchorPollTimer !== null) { clearInterval(anchorPollTimer); anchorPollTimer = null }
+							if (!registry.disposed) scheduleMaintain(ctx)
+						}
+					}, 1000)
+					registry.pollTimers.push(anchorPollTimer)
+				}
+			}
+			function scheduleMaintain(ctx) {
+				if (maintainScheduled || registry.disposed) return
+				maintainScheduled = true
+				Promise.resolve().then(function () {
+					maintainScheduled = false
+					maintain(ctx)
+				})
+			}
+
+			/* ══ 启动恢复（条件轮询：目录 ready 才判失配丢弃；15s 未就绪保留全部 + warn 一次）══ */
+			function restore(ctx) {
+				var persisted = readPersisted()
+				if (persisted === null || (persisted.tabs.length === 0 && !persisted.corrupt)) return
+				if (persisted.corrupt) {
+					/* 损坏按空集并覆盖写回（shellWritable 后由首次 commit 收口） */
+					try { window.localStorage.removeItem(STORE_KEY) } catch (e) { /* 存储不可用：会话内记忆 */ }
+					return
+				}
+				pollUntil(ctx, function () {
+					var snap = null
+					try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+					return !!(snap && snap.phase === 'ready')
+				}, function () {
+					if (registry.disposed) return
+					var snap = ctx.sessions.list.getSnapshot()
+					var kept = persisted.tabs.filter(function (id) {
+						if (id.indexOf('session:') !== 0) return true /* panel 页签不依赖目录 */
+						return snap.byId[id.slice(8)] !== undefined /* 目录就绪后仍不存在 → 丢弃 */
+					})
+					var active = persisted.active !== null && kept.indexOf(persisted.active) !== -1 ? persisted.active : null
+					/* active 非法（含被丢弃页签）→ 回官方视图（active=null） */
+					store.replace(kept, active, false)
+					if (kept.length !== persisted.tabs.length) {
+						console.info(LOG + '恢复时丢弃官方目录中已不存在的页签: ' + (persisted.tabs.length - kept.length) + ' 个')
+					}
+				}, function () {
+					if (registry.disposed) return
+					console.warn(LOG + '官方会话目录 ' + GRACE_MS / 1000 + 's 未就绪，保留全部会话页签恢复')
+					store.replace(persisted.tabs, persisted.active, false)
+				}, GRACE_MS)
+			}
+
+			/* ══ teardown（ctx dispose / 组件卸载同源；往返幂等、零残留）══ */
+			function teardown() {
+				if (registry.disposed) return
+				registry.disposed = true
+				shellWritable = false
+				registry.observers.forEach(function (mo) { try { mo.disconnect() } catch (e) { /* 幂等 */ } })
+				registry.observers.length = 0
+				registry.pollTimers.forEach(function (timer) { try { clearInterval(timer) } catch (e) { /* 幂等 */ } })
+				registry.pollTimers.length = 0
+				anchorPollTimer = null
+				registry.docListeners.forEach(function (l) {
+					try { l.target.removeEventListener(l.type, l.handler, l.capture) } catch (e) { /* 幂等 */ }
+				})
+				registry.docListeners.length = 0
+				registry.disposables.forEach(function (fn) { try { fn() } catch (e) { /* 幂等 */ } })
+				registry.disposables.length = 0
+				/* 舞台与全部 iframe */
+				if (stageEl) { stageEl.remove(); stageEl = null }
+				frames.forEach(function (f) { f.remove() })
+				frames.clear()
+				/* 自有 style */
+				if (styleEl) { styleEl.remove(); styleEl = null }
+				document.querySelectorAll('style[' + MARK + ']').forEach(function (el) { el.remove() })
+				/* 官方主面板内联 display */
+				var a = anchors()
+				removeMainPanelDisplay(a.mainPanel)
+				document.querySelectorAll(SEL.mainPanel).forEach(removeMainPanelDisplay)
+				/* 行内 📌 与标记、补挂 draggable */
+				teardownRowDecorations()
+				/* 状态清零（不持久化） */
+				store.replace([], null, true)
+				anchorStore.set(false)
+				dropState.set({ index: null, hint: false })
+				informedClosed.clear()
+				warnedAnchors = {}
+				graceStart = 0
+			}
+
+			/* ══════════════ 页签栏 React 组件（shell.bottom 插槽）══════════════
+			 * root 作用域标准 props：useSessions / useSessionStatus / usePanelInfo
+			 * （renderer 按 root hooks 源合成 useX 选择器 hook）+ t（register 选项
+			 * locale 命名空间注入）。状态来自模块级 store，React 只做呈现。 */
+			function PinnedTabsBar(props) {
+				var t = typeof props.t === 'function' ? props.t : fallbackT
+				var state = useSyncExternalStore(store.subscribe, store.get)
+				var anchorOk = useSyncExternalStore(anchorStore.subscribe, anchorStore.get)
+				var meta = useSyncExternalStore(metaStore.subscribe, metaStore.get)
+				var drop = useSyncExternalStore(dropState.subscribe, dropState.get)
+				/* 官方根级源（缺席按 undefined 降级：状态点/标题回退路径） */
+				var sessionStatusMap = null
+				var sessionsState = null
+				try { if (typeof props.useSessionStatus === 'function') sessionStatusMap = props.useSessionStatus(function (s) { return s }) } catch (e) { sessionStatusMap = null }
+				try { if (typeof props.useSessions === 'function') sessionsState = props.useSessions(function (s) { return s }) } catch (e) { sessionsState = null }
+
+				var menuState = useState(null) // { x, y, tabId }
+				var listOpenState = useState(false)
+				var barRef = useRef(null)
+
+				/* 菜单/列表开启时点外关闭 + Escape 关闭（组件自有监听，卸载即摘） */
+				useEffect(function () {
+					if (!menuState[0] && !listOpenState[0]) return undefined
+					function onDocMouseDown(e) {
+						if (menuState[0] && e.target && e.target.closest && !e.target.closest('.fdx-ptb-menu')) menuState[1](null)
+						if (listOpenState[0] && e.target && e.target.closest && !e.target.closest('.fdx-ptb-list') && !e.target.closest('.fdx-ptb-tail')) listOpenState[1](false)
+					}
+					function onKey(e) {
+						if (e.key === 'Escape') { menuState[1](null); listOpenState[1](false) }
+					}
+					document.addEventListener('mousedown', onDocMouseDown, true)
+					document.addEventListener('keydown', onKey)
+					return function () {
+						document.removeEventListener('mousedown', onDocMouseDown, true)
+						document.removeEventListener('keydown', onKey)
+					}
+				}, [menuState[0], listOpenState[0]])
+
+				/* store 变化 → 行标记刷新（shell 侧订阅在组件卸载后仍需生效，双通道幂等） */
+				useEffect(function () {
+					refreshAllRowMarks()
+				}, [state])
+
+				if (!anchorOk) return null /* 舞台锚点失配：零渲染 */
+
+				/* ── 状态点（与官方侧栏行同源：pending > running > completed）── */
+				function dotOf(id) {
+					if (id.indexOf('session:') !== 0 || !sessionStatusMap) return null
+					var st = sessionStatusMap.get ? sessionStatusMap.get(id.slice(8)) : undefined
+					if (!st) return null
+					if (st.pendingInteraction) return 'pending'
+					if (st.running) return 'running'
+					if (st.completionUnread === true) return 'done'
+					return null
+				}
+				/* ── 页签中点 → 插入位 ── */
+				function insertionIndex(clientX) {
+					var bar = barRef.current
+					if (!bar) return state.tabs.length
+					var tabEls = bar.querySelectorAll('[' + MARK + '="tab"]')
+					for (var i = 0; i < tabEls.length; i++) {
+						var rect = tabEls[i].getBoundingClientRect()
+						if (clientX < rect.left + rect.width / 2) return i
+					}
+					return tabEls.length
+				}
+				function onBarDragOver(e) {
+					if (!dragSource) return /* 不可解析来源：不响应（浏览器默认行为不被阻止以外无副作用） */
+					e.preventDefault()
+					if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+					var empty = state.tabs.length === 0
+					dropState.set({ index: empty ? null : insertionIndex(e.clientX), hint: empty })
+				}
+				function onBarDrop(e) {
+					if (!dragSource) return
+					e.preventDefault()
+					var src = dragSource
+					dragSource = null
+					dropState.set({ index: null, hint: false })
+					if (src.kind === 'tab') {
+						store.reorder(src.id, insertionIndex(e.clientX))
+						return
+					}
+					var idx = insertionIndex(e.clientX)
+					if (store.get().tabs.indexOf(src.target) !== -1) {
+						store.reorder(src.target, idx) /* 已固定目标拖入 = 移动到插入位（不新增） */
+						return
+					}
+					store.pin(src.target) /* 追加到末尾并激活 */
+					var size = store.get().tabs.length
+					if (idx < size - 1) store.reorder(src.target, idx) /* 按插入位归位 */
+				}
+				function clearDrop() {
+					dragSource = null
+					dropState.set({ index: null, hint: false })
+				}
+
+				var tabs = state.tabs
+				var hasTabs = tabs.length > 0
+				var flashId = meta.flash ? meta.flash.id : null
+
+				if (!hasTabs) {
+					/* 空态：30px 提示行，尾部区隐藏；同时作为 HTML5 拖放落点（空栏拖入首个页签） */
+					return createElement('div', {
+						className: 'fdx-ptb-empty',
+						role: 'status',
+						ref: barRef,
+						onDragOver: onBarDragOver,
+						onDrop: onBarDrop,
+						onDragLeave: function (e) {
+							if (!e.relatedTarget || !barRef.current || !barRef.current.contains(e.relatedTarget)) clearDrop()
+						},
+					}, drop.hint
+						? createElement('div', { key: 'hint', className: 'fdx-ptb-dropzone' }, t('dropHint'))
+						: t('emptyHint'))
+				}
+
+				var tabEls = tabs.map(function (id, i) {
+					var dot = dotOf(id)
+					var active = id === state.active
+					var children = [
+						createElement('span', { key: 'title', className: 'fdx-ptb-title' }, tabTitle(id)),
+					]
+					if (dot) children.push(createElement('span', { key: 'dot', className: 'fdx-ptb-dot', 'data-dot': dot }))
+					children.push(createElement('button', {
+						key: 'close',
+						className: 'fdx-ptb-close',
+						type: 'button',
+						'aria-label': t('closeTabAria'),
+						onClick: function (e) { e.stopPropagation(); store.close(id) },
+						onMouseDown: function (e) { e.stopPropagation() },
+					}, '×'))
+					return createElement('div', {
+						key: id,
+						role: 'tab',
+						'aria-selected': active ? 'true' : 'false',
+						className: 'fdx-ptb-tab',
+						'data-active': active ? 'true' : 'false',
+						'data-has-dot': dot ? 'true' : 'false',
+						'data-flash': flashId === id ? 'true' : 'false',
+						'data-fdx-pinned-tabs': 'tab',
+						'data-fdx-pinned-tabs-id': id,
+						tabIndex: 0,
+						draggable: true,
+						title: tabTitle(id),
+						onClick: function () { store.activate(id) },
+						onAuxClick: function (e) {
+							if (e.button === 1) { e.preventDefault(); e.stopPropagation(); store.close(id) } /* 中键关闭 */
+						},
+						onMouseDown: function (e) { if (e.button === 1) e.preventDefault() /* 压制中键 autoscroll */ },
+						onContextMenu: function (e) {
+							e.preventDefault()
+							e.stopPropagation()
+							menuState[1]({ x: e.clientX, y: e.clientY, tabId: id })
+						},
+						onDragStart: function (e) {
+							dragSource = { kind: 'tab', id: id }
+							if (e.dataTransfer) {
+								e.dataTransfer.effectAllowed = 'move'
+								try { e.dataTransfer.setData('text/plain', id) } catch (err) { /* 零异常 */ }
+							}
+						},
+					}, children.concat())
+				})
+
+				var indicator = null
+				if (drop.index !== null) {
+					/* 按插入位计算指示线 x（基于当前 DOM 中点测量在 dragover 已算好 index，
+					 * 渲染时在相邻页签边界取 x：index 前一个页签右缘或首个页签左缘） */
+					indicator = createElement('div', {
+						className: 'fdx-ptb-indicator',
+						key: 'indicator',
+						ref: function (el) {
+							if (!el) return
+							var bar = barRef.current
+							if (!bar) return
+							var tabEls2 = bar.querySelectorAll('[' + MARK + '="tab"]')
+							/* 指示线挂在 .fdx-ptb-tabs（position:relative，可能横向滚动）内，
+							 * 坐标必须以该容器为基准并计入 scrollLeft（原先误用 bar 基准，偏移 lead 34px） */
+							var wrap = bar.querySelector('.fdx-ptb-tabs') || bar
+							var base = wrap.getBoundingClientRect()
+							var scroll = wrap.scrollLeft || 0
+							var x
+							if (tabEls2.length === 0) x = 0
+							else if (drop.index >= tabEls2.length) {
+								var last = tabEls2[tabEls2.length - 1].getBoundingClientRect()
+								x = last.right - base.left + scroll - 1
+							} else {
+								var rect = tabEls2[drop.index].getBoundingClientRect()
+								x = rect.left - base.left + scroll - 1
+							}
+							el.style.left = x + 'px'
+						},
+					})
+				}
+
+				return createElement('div', {
+					className: 'fdx-ptb-bar',
+					role: 'tablist',
+					'aria-label': t('tablistAria'),
+					ref: barRef,
+					onDragOver: onBarDragOver,
+					onDrop: onBarDrop,
+					onDragLeave: function (e) {
+						if (!e.relatedTarget || !barRef.current || !barRef.current.contains(e.relatedTarget)) clearDrop()
+					},
+				}, [
+					createElement('span', { key: 'lead', className: 'fdx-ptb-lead', 'aria-hidden': 'true' }, '📌'),
+					createElement('div', { key: 'tabs', className: 'fdx-ptb-tabs' },
+						drop.hint && drop.index === null
+							? [createElement('div', { key: 'hint', className: 'fdx-ptb-dropzone' }, t('dropHint'))]
+							: tabEls.concat([indicator])),
+					createElement('button', {
+						key: 'tail',
+						className: 'fdx-ptb-tail',
+						type: 'button',
+						'aria-label': t('toggleListAria'),
+						onClick: function () { listOpenState[1](!listOpenState[0]) },
+					}, String(tabs.length) + ' ▾'),
+					listOpenState[0] ? renderAllTabsList(t, state, dotOf, listOpenState[1]) : null,
+					menuState[0] ? renderTabMenu(t, menuState[0], store, menuState[1]) : null,
+				].filter(Boolean))
+			}
+			function renderTabMenu(t, menu, storeApi, close) {
+				var items = [
+					{ key: 'close', label: t('menuClose'), run: function () { storeApi.close(menu.tabId) } },
+					{ key: 'others', label: t('menuCloseOthers'), run: function () { storeApi.closeOthers(menu.tabId) } },
+					{ key: 'right', label: t('menuCloseRight'), run: function () { storeApi.closeRight(menu.tabId) } },
+				]
+				return createElement('div', { className: 'fdx-ptb-menu', role: 'menu', 'aria-label': t('tabMenuAria'), style: { left: menu.x, top: menu.y } },
+					items.map(function (item) {
+						return createElement('button', {
+							key: item.key,
+							className: 'fdx-ptb-menu-item',
+							role: 'menuitem',
+							type: 'button',
+							onClick: function () { close(null); item.run() },
+						}, item.label)
+					}))
+			}
+			function renderAllTabsList(t, state, dotOf, close) {
+				return createElement('div', { className: 'fdx-ptb-list', role: 'listbox', 'aria-label': t('listTitle') }, [
+					createElement('div', { key: 'title', className: 'fdx-ptb-list-title' }, t('listTitle')),
+				].concat(state.tabs.map(function (id) {
+					var dot = dotOf(id)
+					return createElement('button', {
+						key: id,
+						className: 'fdx-ptb-list-item',
+						role: 'option',
+						type: 'button',
+						'data-current': id === state.active ? 'true' : 'false',
+						onClick: function () { close(false); store.activate(id) },
+					}, [
+						createElement('span', { key: 'm', className: 'fdx-ptb-list-marker' }, id === state.active ? '●' : ''),
+						createElement('span', { key: 't', className: 'fdx-ptb-title', style: { flex: '1 1 auto' } }, tabTitle(id)),
+						dot ? createElement('span', { key: 'd', className: 'fdx-ptb-dot', 'data-dot': dot }) : null,
+					].filter(Boolean))
+				})))
+			}
+
+			/* ══════════════ shell 角色（顶层实例）══════════════ */
+			function runShell(ctx) {
+				/* locale：词典注册 + bind（缺席降级 zh 直出；服务闸教训——ctx.locale 只对
+				 * inject 声明过的 apply ctx 可用，本插件已声明） */
+				var t = fallbackT
+				try {
+					ctx.effect(function () { return ctx.locale.register(LOCALE_NS, DICT) }, PLUGIN_ID + ': dictionaries')
+					var bound = ctx.locale.bind(LOCALE_NS)
+					if (typeof bound === 'function') t = bound
+				} catch (e) { /* 语言能力缺席：降级 zh 词典 */ }
+				tShared = t
+
+				ctx.effect(function () {
+					/* 1. 页签栏组件占位 shell.bottom（single/root；若被其他占位者抢先按注册顺序） */
+					var disposeSlot = ctx.slots.inject('shell.bottom', function () {
+						return ctx.slots.register(
+							{ name: 'shell.bottom', id: PLUGIN_ID, locale: LOCALE_NS },
+							PinnedTabsBar,
+						)
+					})
+					registry.disposables.push(function () { try { disposeSlot() } catch (e) { /* 幂等 */ } })
+
+					/* 2. 目录订阅（自动关闭 / 标题镜像 / 面板标题）+ 共存分流 + 点击意图 + 右键菜单 */
+					attachDirectoryWatch(ctx)
+					attachCoexistence(ctx)
+					attachClickIntent()
+					registerContextMenu(ctx, t)
+
+					/* 3. document 级监听（拖拽来源记录 / 拖拽收尾清指示） */
+					listen(document, 'dragstart', onDragStart, true)
+					listen(document, 'dragend', onDragEnd, true)
+					listen(document, 'drop', function () { dropState.set({ index: null, hint: false }) }, true)
+
+					/* 4. 自愈观察器：documentElement 子树 childList（重挂舞台/重贴 display/重贴 📌/
+					 *    重补 draggable）+ 侧栏根 attributes[class]（收起窄轨翻转）；microtask 去抖 */
+					observe(document.documentElement, { childList: true, subtree: true }, function () {
+						scheduleMaintain(ctx)
+					})
+					var sidebarRootObs = null
+					var sidebarRootEl = null
+					var ensureSidebarObserver = function () {
+						var nav = document.querySelector(SEL.panelList)
+						var rootEl = nav ? nav.closest('[class*="sidebarCol"]') || nav.parentElement : null
+						if (!rootEl || rootEl === sidebarRootEl) return
+						if (sidebarRootObs) { sidebarRootObs.disconnect(); registry.observers = registry.observers.filter(function (m) { return m !== sidebarRootObs }) }
+						sidebarRootEl = rootEl
+						sidebarRootObs = observe(rootEl, { attributes: true, attributeFilter: ['class'] }, function () {
+							scheduleMaintain(ctx)
+						})
+					}
+					ensureSidebarObserver()
+					sidebarObserverHook = ensureSidebarObserver /* maintain 顺带补挂（根重建后重发现） */
+					registry.disposables.push(function () {
+						if (sidebarRootObs) sidebarRootObs.disconnect()
+					})
+
+					/* 5. store 订阅 → 舞台显隐 + 行标记（组件卸载后仍生效） */
+					var unsubStore = store.subscribe(function () {
+						applyActiveState()
+						refreshAllRowMarks()
+					})
+					registry.disposables.push(unsubStore)
+
+					/* 6. 首次维护 + 宽限起点 + 启动恢复 */
+					graceStart = Date.now()
+					maintain(ctx)
+					restore(ctx)
+
+					return function dispose() {
+						teardown()
+					}
+				}, PLUGIN_ID + ': shell activation')
+			}
+
+			/* ══════════════ embedded 角色（iframe 内实例）══════════════ */
+			var embeddedStyleEl = null
+			var embeddedFrameEl = null
+			function parseHashTarget() {
+				var hash = location.hash || ''
+				var m = /(?:^|&)fenix-pinned-tabs=([^&]*)/.exec(hash.charAt(0) === '#' ? hash.slice(1) : hash)
+				if (!m) return null
+				var raw = m[1]
+				var id
+				try { id = decodeURIComponent(raw) } catch (e) { id = raw }
+				if (typeof id !== 'string' || !/^(session|panel):/.test(id)) return null
+				return id
+			}
+			function findFrameEl() {
+				var candidates = document.querySelectorAll(SEL.frame + '[style]')
+				for (var i = 0; i < candidates.length; i++) {
+					var el = candidates[i]
+					if (el.style && el.style.gridTemplateColumns && el.querySelector(SEL.sidebarCol) && el.querySelector(SEL.centerCol)) return el
+				}
+				return null
+			}
+			function sidebarExpanded(frameEl) {
+				/* 官方内联首轨 > 0 才是展开态；已收起（56px 窄轨）再 toggle 会展开 —— 跳过 */
+				var cols = frameEl.style.gridTemplateColumns.split(/\s+/).filter(Boolean)
+				if (cols.length === 0) return true
+				var first = parseFloat(cols[0])
+				return !(first === 0)
+			}
+			/* 首轨归零：读官方内联 gridTemplateColumns 现算（保留中/右轨几何，只改首轨），
+			 * 样式表 !important 压过官方非 important 内联声明（React 重写内联也赢不了） */
+			function applyEmbeddedColumns() {
+				var frameEl = embeddedFrameEl || findFrameEl()
+				if (!frameEl) return false
+				embeddedFrameEl = frameEl
+				var inline = frameEl.style.gridTemplateColumns || getComputedStyle(frameEl).gridTemplateColumns
+				var cols = inline.split(/\s+/).filter(Boolean)
+				if (cols.length === 0) return false
+				cols[0] = '0px'
+				frameEl.setAttribute(MARK + '-embed', '')
+				if (!embeddedStyleEl) {
+					embeddedStyleEl = document.createElement('style')
+					embeddedStyleEl.setAttribute(MARK, 'embedded')
+					document.head.appendChild(embeddedStyleEl)
+				}
+				embeddedStyleEl.textContent = [
+					'[' + MARK + '-embed]{grid-template-columns:' + cols.join(' ') + ' !important;}',
+					'[' + MARK + '-embed] > ' + SEL.sidebarCol + '{display:none !important;}',
+				].join('')
+				return true
+			}
+			function teardownEmbedded() {
+				if (embeddedFrameEl) { try { embeddedFrameEl.removeAttribute(MARK + '-embed') } catch (e) { /* 幂等 */ } }
+				if (embeddedStyleEl) { embeddedStyleEl.remove(); embeddedStyleEl = null }
+			}
+			function runEmbedded(ctx) {
+				var target = parseHashTarget()
+				ctx.effect(function () {
+					if (!target) return undefined /* 无 hash 目标：嵌套实例零动作（防递归页签） */
+					var kind = target.slice(0, target.indexOf(':'))
+					var key = target.slice(target.indexOf(':') + 1)
+					var done = false
+					function finishNavigate() {
+						if (done || registry.disposed) return
+						done = true
+						/* 隐藏 chrome：官方收起（展开态才 toggle；已收起再 toggle 会展开）+ 首轨归零 */
+						try {
+							var frameEl = findFrameEl()
+							if (frameEl && sidebarExpanded(frameEl)) ctx.layout.toggleSidebar()
+						} catch (e) { console.warn(LOG + 'toggleSidebar 失败（保留官方侧栏形态）', e) }
+						if (!applyEmbeddedColumns()) {
+							/* frame 未就绪：宽限内轻轮询重试；仍失败 = 仅收起降级形态 */
+							var started = Date.now()
+							var retry = setInterval(function () {
+								if (registry.disposed || applyEmbeddedColumns() || Date.now() - started > GRACE_MS) {
+									clearInterval(retry)
+									if (!applyEmbeddedColumns()) {
+										console.warn(LOG + '嵌入模式 frame 归零失败，降级为仅收起（官方 56px 窄轨）')
+										registry.pollTimers = registry.pollTimers.filter(function (t) { return t !== retry })
+									}
+								}
+							}, POLL_MS)
+							registry.pollTimers.push(retry)
+						}
+					}
+					if (kind === 'session') {
+						/* 等目录就绪且目标在位 → uiWorkspace.openSession；就绪后不在位（已删）→ warn 停在会话视图 */
+						pollUntil(ctx, function () {
+							var snap = null
+							try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+							return !!(snap && snap.phase === 'ready' && snap.byId && snap.byId[key] !== undefined)
+						}, function () {
+							if (registry.disposed) return
+							try { ctx.uiWorkspace.openSession(key) } catch (e) {
+								console.warn(LOG + 'openSession 失败（停在会话视图）', e)
+								return
+							}
+							/* 导航完成判定：当前会话 = 目标（best effort ≤10s）后隐藏 chrome */
+							pollUntil(ctx, function () {
+								var snap = null
+								try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+								return currentSessionIdOf(snap) === key
+							}, finishNavigate, finishNavigate, 10000)
+						}, function () {
+							console.warn(LOG + '嵌入会话目标未就绪或不存在: ' + key + '（停在会话视图）')
+						}, GRACE_MS)
+					} else {
+						/* panel：selectPanel 对未知键抛错且不改选中 → 条件轮询等注册表 */
+						pollUntil(ctx, function () {
+							try {
+								var keys = new Set()
+								ctx.slots.entries('main').forEach(function (entry) {
+									var k = entry && entry.options && entry.options.key
+									if (typeof k === 'string') keys.add(k)
+								})
+								return keys.has(key)
+							} catch (e) { return false }
+						}, function () {
+							if (registry.disposed) return
+							try {
+								ctx.layout.selectPanel(key)
+								finishNavigate()
+							} catch (e) {
+								console.warn(LOG + 'selectPanel 失败（停在会话视图）', e)
+							}
+						}, function () {
+							console.warn(LOG + '嵌入面板目标长期未注册: ' + key + '（停在会话视图）')
+						}, GRACE_MS)
+					}
+					/* frame 内联 style 被 React 重写（右栏开合等）→ attributes[style] 自愈重算 */
+					var frameWatch = setInterval(function () {
+						if (registry.disposed) { clearInterval(frameWatch); return }
+						var frameEl = embeddedFrameEl || findFrameEl()
+						if (frameEl && frameEl !== embeddedFrameEl) {
+							embeddedFrameEl = frameEl
+							var mo = observe(frameEl, { attributes: true, attributeFilter: ['style'] }, function () {
+								applyEmbeddedColumns()
+							})
+							if (mo) applyEmbeddedColumns()
+							clearInterval(frameWatch)
+						}
+					}, POLL_MS)
+					registry.pollTimers.push(frameWatch)
+					return function dispose() {
+						teardownEmbedded()
+					}
+				}, PLUGIN_ID + ': embedded navigation')
+			}
+
+			/* ══ 装配（loader 以对象插件装载本模块返回值）══ */
+			return {
+				inject: ['slots', 'layout', 'uiWorkspace', 'sessions', 'locale', 'contextMenus'],
+				apply: function (ctx) {
+					if (EMBEDDED) runEmbedded(ctx)
+					else runShell(ctx)
+				},
+			}
+		},
+	})
+})()

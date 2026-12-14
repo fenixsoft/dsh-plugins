@@ -1,0 +1,34 @@
+{
+  "name": "fenix-dsh-pinned-tabs",
+  "version": "0.1.0",
+  "description": "dsh web 主区下方常驻固定页签栏：占位官方根插槽 shell.bottom（React 组件、主题/locale/亮暗原生），把工作区会话与功能面板固定为同源 iframe 常驻页签（display 级切换零重载、关闭才销毁），悬停 📌 / 官方右键菜单 / HTML5 拖拽三种固定入口，与官方导航共存分流；固定集合 localStorage 单键持久化，升级锚点漂移零注入退出",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "dsh": ">=0.2.0-rc.0 <0.3"
+  },
+  "keywords": [
+    "deepseek",
+    "harness",
+    "dsh",
+    "dsh-plugin"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-context-menu",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  }
+}
