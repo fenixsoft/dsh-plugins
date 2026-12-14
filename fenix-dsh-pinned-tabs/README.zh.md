@@ -22,7 +22,7 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
   - 会话 → 条件轮询等 `ctx.sessions.list` 的 `phase === 'ready'` 且 `byId` 含目标 → `uiWorkspace.openSession(sessionId)`；就绪后目标不在位（已被删除）→ `console.warn` 一次停在会话视图；
   - 面板 → 条件轮询等 `ctx.slots.entries('main')` 注册键含目标 → `ctx.layout.selectPanel(panelId)`（`selectPanel` 对未知键抛错且不改选中，故必须先等注册表）；15s 超时 → `console.warn` 一次停在会话视图。
 - **导航完成后隐藏 chrome**：官方侧栏展开态（内联首轨 > 0）才 `ctx.layout.toggleSidebar()`（已收起再 toggle 会展开），再注入 `<style data-fdx-pinned-tabs="embedded">`：以 `!important` 把 frame 的 `grid-template-columns` **首轨归零**（其余轨道按官方内联现值保留——每次 frame 内联 style 被 React 重写时经 `attributes[style]` 观察器重算，右栏开合自适应）并 `display:none` 官方侧栏列 `[class*="sidebarCol"]`。样式表 `!important` 压过官方非 important 内联声明。归零失败时降级为仅收起（官方 56px 窄轨）并 warn。
-  - > 实测注记（7.1 真机走查回填）：见「验收与实测记录」。
+  - > 实测注记（7.1 真机走查回填，dsh 0.2.2-rc.5）：归零成功，computed `grid-template-columns` = `0px 1000px 0px`、侧栏列 `display: none`；打开右侧栏后官方内联写为 `56px minmax(400px, 1fr) minmax(0px, 450px)`，插件重算为 `0px 550px 450px`（右栏 450px 保留、中列 550px），关闭后回 `0px 1000px 0px`，布局完好、未落降级。
 - 嵌入实例不读写外层窗口 DOM、不写外层 localStorage。
 
 ### 三种固定入口
@@ -57,7 +57,7 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 
 ## 签名字证与重钉指引
 
-实证基线 **dsh 0.2.2-rc.5**（安装版 `/usr/lib/node_modules/@deepseek-ai/dsh`，2026-12-14 对安装版 src 源码逐键实证；真机锚点命中记录见「验收与实测记录」）：
+实证基线 **dsh 0.2.2-rc.5**（安装版 `/usr/lib/node_modules/@deepseek-ai/dsh`，2026-12-14 对安装版 src 源码逐键实证 + 隔离 profile 真机命中实证：centerCol / mainPanel / sidebarCol / panelList / regionArea / shell.bottom 六锚全部实锚命中）：
 
 | 锚点 / 契约 | 键名与位置 | 用途 | 失配表现 |
 | --- | --- | --- | --- |
@@ -71,6 +71,7 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 | 右键目标 | `ctx.contextMenus.register({ id, target, order, resolve })` — dsh-client-ui-context-menu `src/client/registry.ts:30`；目标种类全集 session/file/directory/url/image/tab（`types.ts:28-42`），session 值 = `{ sessionId, displayTitle }` | 右键固定条目 | 入口缺席 + warn |
 | 会话目录 | `ctx.sessions.list`：`{ ids, byId, phase: 'pending'\|'ready', projectionsBySession }` — dsh-api-session-controller `src/client/sessions/service.ts:61-69`；`SessionSummary.displayTitle / running / retainedBy.mainView`（`:27-57`） | 标题跟随 / 自动关闭 / 当前会话判定 / 失配等待 | 标题回退 id、恢复走 15s 保留分支 |
 | 会话状态 | root hook `useSessionStatus` → `ReadonlyMap<id, { running, pendingInteraction, completionUnread }>` — dsh-client-ui-session `src/client/index.ts:58-67/299/700`；优先级语义 = dsh-client-ui-workspace `rows/Rows.tsx` `sessionStatuses` | 页签状态点 | 状态点缺席（标题不受影响） |
+| 侧栏列 | `[class*="sidebarCol"]` — dsh-client-ui-sidebar `SidebarRoot.tsx`；与 `centerCol` 同帧 | 嵌入模式隐藏侧栏列 | 归零失败降级（56px 轨）+ warn |
 | 侧栏几何 | frame 内联 `gridTemplateColumns = "${cols.sidebar}px minmax(…px,1fr) minmax(0px,…px)"` — AppFrame.tsx:295-297（React 每次渲染重写）；收起态 `data-sidebar-collapsed` | 嵌入模式首轨归零 | 降级仅收起（56px 轨）+ warn |
 | 模块形态 | `window.__ModuleLoader__.load({ id, factory(require) })`；`require('react')`（React 18.2）— dsh-doc `templates/decoration/client.js` 同款；`require('@deepseek-ai/…')` 仓内先例 fenix-dsh-auth/client.js:50 | 装载 | 插件不激活（loader 报错） |
 
@@ -89,7 +90,7 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 - 仅固定项开实例、缺省空集零代价；页签数由用户自控；休眠 / 内存回收为非目标后续项。
 - 页面刷新 = 全部 iframe 重载（顺序恢复、各实例独立并行加载）；固定集合大时启动变重。
 
-实测记录（7.1 真机走查回填）：见「验收与实测记录」。
+实测记录（7.1 真机走查回填，2026-12-14，dsh 0.2.2-rc.5 隔离 profile，headless Chromium 1280×720）：0 页签基线浏览器进程树 RSS 680,148 KB、ESTAB（:3444）4 条；固定 5 页签（2 面板 + 3 会话）并全部加载完成后 RSS 808,804 KB（增量 128,656 KB ≈ 125.6 MiB），ESTAB 24 条（增量 20 条 ≈ 每 iframe 4 条连接），5 个 iframe 均命中嵌入模式样式且侧栏列隐藏。
 
 ## 与共装注入插件的共存
 
@@ -102,11 +103,21 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 
 验收走查在隔离验证 profile（临时 `DSH_HOME` + 独立端口 + `pnpm add link:` 链接 + insert 注册 + 复刻 live 关键面含 `dsh-plugin-loopback-trust` 与 `--trusted-host`）内经 playwright-cli 完成，全部 Scenario 断言取真实运行时实测值 + 条件轮询（禁固定 sleep），不触碰 live 实例（127.0.0.1:3080）。
 
-**真机实测记录（2026-12-14，dsh 0.2.2-rc.5 隔离 profile）**：
+**真机实测记录（2026-12-14，dsh 0.2.2-rc.5 隔离 profile：`DSH_HOME=/root/.fenix-verify/dsh-web-home-pinned-tabs`、端口 3444、`--trusted-host home.icyfenix.cn:3444`、insert 注册 + 共装 sidebar-tabs / sidebar-menu-order / settings-dock / session-advanced-search + loopback-trust；headless Chromium 经 playwright-cli 驱动，断言取运行时实测值 + 条件轮询；原始记录见 `.fenix/verify-evidence/add-pinned-tabs-bar/`）**：
 
-- 锚点命中：全部实锚命中（centerCol / mainPanel / panelList / regionArea / shell.bottom；证据见 `.fenix/verify-evidence/add-pinned-tabs-bar/`）。
-- 嵌入模式归零：真机验收覆盖右侧栏开合 / 全屏下布局完好性，结论见 7.1 走查记录（若破坏右栏轨道则降级仅收起并在此记录）。
-- 资源实测：5 页签时的内存增量与连接数见 7.1 走查记录。
+- **锚点命中与失配回退**：centerCol / mainPanel / sidebarCol / panelList / regionArea / shell.bottom 全部实锚命中；页签栏空态 30px 提示行、非空 38px（lead 34px + 页签 + 尾部计数）。模拟失配（克隆替换主列节点改类名）：页签栏零渲染、同一锚点 warn 各一次（`锚点失配: [class*="centerCol"] 未命中` / `[class*="mainPanel"] 未命中`），恢复原节点后页签栏回归并 `console.info 锚点恢复命中`。
+- **嵌入模式**：会话页签与面板页签（Plugins / Automation tasks）均按 hash 导航成功；侧栏列 `display:none`、首轨归零 computed `0px 1000px 0px`；右侧栏开合实测 `0px 550px 450px`（右栏 450 保留）→ 关闭回 `0px 1000px 0px`；嵌套实例无页签栏 / 固定按钮、不写外层 `fenix-pinned-tabs.v1`；顶层实例无嵌入行为。
+- **常驻与切换**：A→B→A 切换 iframe 节点为同一对象（`contentWindow` 标记不变）、`src` 未变、输入草稿 `DRAFT-PERSIST-7.1` 保留；活动页签存在时 `mainPanel` 内联 `display:none`、舞台 `block`，全部失活后反向恢复；右侧栏开合重建主列后舞台重挂回主列末位、iframe 未重载。
+- **三种固定入口**：悬停 📌（会话行 / 导航行，点击已固定行 = 取消固定）；官方右键菜单贡献（未固定「Pin to tab bar」；已固定「Jump to pinned tab」+「Unpin (close tab)」，与官方 Rename / Fork / Copy ID / Open in / Archive 同菜单共存、不拦截）；拖拽固定（会话行 / 导航行 → 页签栏按中点显示 2px 指示线，指示线屏幕位置与插入边界重合；空栏显示虚线「Drop to pin here」落点，拖入首签成功；导航行补挂 `draggable=true`）。
+- **关闭与邻位**：× 关闭、中键 `auxclick` 关闭、页签右键「Close tab / Close others / Close tabs to the right」全部生效并移除对应 iframe；关闭活动页签右邻优先、无右邻取左邻、唯一页签关闭后回空态并清空 localStorage 键；重复固定不新增（拖动既有目标 = 移动到插入位）。
+- **共存分流**：点击已固定会话行 / 已固定导航行 → 激活对应页签（`mainPanel` 保持隐藏）；点击未固定功能项 → 全部页签失活、舞台 `display:none`、主区回官方视图并显示该面板。
+- **持久化与恢复**：刷新按序恢复（活动页签隐藏其余）；损坏 JSON → 空态且键被清除；`Storage.setItem` 模拟抛错 → 本次会话内固定 / 切换 / 渲染照常、localStorage 保持未写、刷新回空集；删除会话目录并重启实例后重载 → 缺失会话页签被丢弃、localStorage 修正为剩余页签且 `active:null`、`console.info 恢复时丢弃官方目录中已不存在的页签: 1 个`。
+- **溢出与排序**：360px 视口 4 页签 → 页签收缩到 76px、标题 `text-overflow: ellipsis`、页签区横向滚动（`scrollWidth 304 > clientWidth 294`，滚动条隐藏）、尾部「4 ▾」固定可见不遮挡；▾ 列表含标题 / 当前标记 `●`、点击激活并关闭列表；页签拖动排序生效、活动页签不变、顺序持久化。
+- **停用零动作**：移除 profile `cordis.patch.yml` 的 insert 条目后重启 → 组合 bundle 不含本插件、页面 `data-fdx-pinned-tabs` 标记 0、自有 style 0、不写 `fenix-pinned-tabs.v1`、console 无本插件日志。
+- **共装回归（7.2）**：与 fenix-dsh-sidebar-tabs 共装：功能 / 工作区两态切换正常（`fenix-dsh-sidebar-tabs.tab` 随之 `func`/`workspace`），功能态导航行 📌 与工作区态会话行 📌 均在位，页签栏两态常驻；与 fenix-dsh-sidebar-menu-order 共装：导航内拖拽仅排序（指示线 `fdx-smo-dropBefore`、存储顺序更新、页签数不变），拖导航行到页签栏仅固定 / 移动页签（导航顺序与存储不变）；与 fenix-dsh-settings-dock 共装：设置停靠几何在页签激活（主面板 `display:none`）与全部失活两态一致（`x=280 y=0 w=1000 h720`、`--fdx-dock-left:280px`）；与 fenix-dsh-session-advanced-search 共装：Workspaces 工具栏注入点「Advanced Search」按钮在位。
+- **资源实测**：见「资源代价」节。
+- **本轮真机走查发现并修复的产品缺陷**：① `SEL` 缺 `sidebarCol` 键导致嵌入模式 `findFrameEl()` 恒空、归零降级为仅收起（补键后归零成功）；② `dropState.set` 裸调未定义的 `notify()` 导致 dragover 抛 `ReferenceError`、指示线永不渲染（改为 IIFE 内具名函数后指示线正常）；③ 空态分支提前返回无拖放处理器导致无法拖入首个页签、不显示落点提示（空态补拖放处理器与虚线落点）；④ 页签缺 `box-sizing:border-box` 使最小宽度实为 76+padding=93px、且最小宽度后页签溢出覆盖尾部计数（补 `border-box` 并把横向滚动收进页签区、尾部固定）；⑤ 指示线 `left` 相对 bar 计算却挂在 `.fdx-ptb-tabs` 内偏移 lead 34px（改为相对页签容器并计入 scrollLeft 后与插入边界重合）。
+- **本轮未能在真机驱动的验收项（已登记替代验收 / 偏差）**：① 状态点三态（运行中 / 待处理 / 刚完成）——隔离 profile 的 deepseek-official 报 `MISSING_CREDENTIAL`、bigmodel.cn 报 `AUTH`（API key 无效），无法产生真实运行 / 待审批 / 完成未读状态；`useSessionStatus` 字段映射、`data-dot` 与 token 样式经源码与 DOM 静态核对，真机三态待有可用模型凭据的环境复验；② 会话在官方目录中实时消失触发的自动关闭——rc.5 公开 UI 无删除会话入口（归档保留目录成员），仅经磁盘删除 + 重启实测「恢复时丢弃」分支，实时目录移除与其共用同一目录订阅 sync 路径；③ ctx dispose 运行的零残留——rc.5 插件页的启用开关 / 卸载不即时卸载运行中 client 模块（需重启，等同 enabled=false 零动作已实测），`teardown()` 按资源登记表逐项核对（观察器 / document 监听 / 轮询定时器 / iframe / 自有 style / 主面板内联 display / 行装饰 / contextMenus disposer）但未在真机触发 live dispose。
 
 ## 已知限制
 

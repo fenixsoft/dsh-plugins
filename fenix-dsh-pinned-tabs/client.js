@@ -129,6 +129,7 @@
 			var SEL = {
 				centerCol: '[class*="centerCol"]',
 				mainPanel: '[class*="mainPanel"]',
+				sidebarCol: '[class*="sidebarCol"]',
 				panelList: 'nav[class*="panelList"]',
 				panelEntry: '[class*="panelEntry"]',
 				regionArea: '[class*="regionArea"]',
@@ -666,17 +667,37 @@
 			var dropState = (function () {
 				var state = { index: null, hint: false }
 				var listeners = new Set()
+				function notify() { listeners.forEach(function (fn) { fn(state) }) }
 				return {
 					get: function () { return state },
 					subscribe: function (fn) { listeners.add(fn); return function () { listeners.delete(fn) } },
-					notify: function () { listeners.forEach(function (fn) { fn(dropState.get()) }) },
+					notify: notify,
 					set: function (next) {
-						var changed = next.index !== state.index || next.hint !== state.hint
+						if (next.index === state.index && next.hint === state.hint) return
 						state = { index: next.index, hint: next.hint }
-						if (changed) notify()
+						notify()
 					},
 				}
 			})()
+
+			/* ══ 行点击意图观察（共存分流的补充通道）══
+			 * 官方选中订阅的盲区：目标已是官方当前会话时，行点击不产生任何官方
+			 * 选中变化（retainedBy 计数不变、无事件），已固定页签无法被行点击唤回。
+			 * 补一个 document 捕获 click 只读观察器：命中已装饰行且目标已固定 →
+			 * 激活对应页签。零拦截（不 preventDefault / 不 stopPropagation，官方
+			 * 行为照常）；📌 按钮自身点击跳过（其自有 toggle 语义）。
+			 */
+			function attachClickIntent() {
+				var handler = function (e) {
+					if (registry.disposed || !e.target || !e.target.closest) return
+					if (e.target.closest('[' + MARK + '="pin"]') || e.target.closest('.fdx-ptb-bar')) return
+					var rowEl = e.target.closest(ROW_SELECTOR)
+					if (!rowEl) return
+					var id = rowMap.get(rowEl)
+					if (id && store.get().tabs.indexOf(id) !== -1) store.activate(id)
+				}
+				listen(document, 'click', handler, true)
+			}
 
 			/* ══ 官方导航共存分流（不拦截；订阅选中变化；目录首推就绪前只建基线）══ */
 			function attachCoexistence(ctx) {
@@ -798,12 +819,13 @@
 				/* ── 页签栏（38px；空态 30px 提示行）── */
 				'.fdx-ptb-bar{height:38px;flex:none;display:flex;align-items:stretch;width:100%;',
 				'background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l2);',
-				'overflow-x:auto;overflow-y:hidden;scrollbar-width:none;position:relative;}',
-				'.fdx-ptb-bar::-webkit-scrollbar{display:none}',
+				'overflow:hidden;position:relative;}',
+				'.fdx-ptb-tabs{display:flex;align-items:stretch;flex:1 1 auto;min-width:0;position:relative;',
+				'overflow-x:auto;overflow-y:hidden;scrollbar-width:none;}',
+				'.fdx-ptb-tabs::-webkit-scrollbar{display:none}',
 				'.fdx-ptb-lead{flex:none;width:34px;display:flex;align-items:center;justify-content:center;',
 				'color:var(--dsw-alias-state-business-primary);font-size:14px;}',
-				'.fdx-ptb-tabs{display:flex;align-items:stretch;flex:0 1 auto;min-width:0;position:relative;}',
-				'.fdx-ptb-tab{position:relative;flex:0 1 ' + TAB_MAX + 'px;min-width:' + TAB_MIN + 'px;display:flex;',
+				'.fdx-ptb-tab{box-sizing:border-box;position:relative;flex:0 1 ' + TAB_MAX + 'px;min-width:' + TAB_MIN + 'px;display:flex;',
 				'align-items:center;gap:6px;padding:0 8px;margin:0;font-size:12px;line-height:1;',
 				'color:var(--dsw-alias-label-secondary);background:transparent;border:0;',
 				'border-right:1px solid var(--dsw-alias-border-l3);cursor:pointer;overflow:hidden;',
@@ -1125,8 +1147,19 @@
 				var flashId = meta.flash ? meta.flash.id : null
 
 				if (!hasTabs) {
-					/* 空态：30px 提示行，尾部区隐藏 */
-					return createElement('div', { className: 'fdx-ptb-empty', role: 'status' }, t('emptyHint'))
+					/* 空态：30px 提示行，尾部区隐藏；同时作为 HTML5 拖放落点（空栏拖入首个页签） */
+					return createElement('div', {
+						className: 'fdx-ptb-empty',
+						role: 'status',
+						ref: barRef,
+						onDragOver: onBarDragOver,
+						onDrop: onBarDrop,
+						onDragLeave: function (e) {
+							if (!e.relatedTarget || !barRef.current || !barRef.current.contains(e.relatedTarget)) clearDrop()
+						},
+					}, drop.hint
+						? createElement('div', { key: 'hint', className: 'fdx-ptb-dropzone' }, t('dropHint'))
+						: t('emptyHint'))
 				}
 
 				var tabEls = tabs.map(function (id, i) {
@@ -1189,16 +1222,19 @@
 							var bar = barRef.current
 							if (!bar) return
 							var tabEls2 = bar.querySelectorAll('[' + MARK + '="tab"]')
+							/* 指示线挂在 .fdx-ptb-tabs（position:relative，可能横向滚动）内，
+							 * 坐标必须以该容器为基准并计入 scrollLeft（原先误用 bar 基准，偏移 lead 34px） */
+							var wrap = bar.querySelector('.fdx-ptb-tabs') || bar
+							var base = wrap.getBoundingClientRect()
+							var scroll = wrap.scrollLeft || 0
 							var x
 							if (tabEls2.length === 0) x = 0
 							else if (drop.index >= tabEls2.length) {
 								var last = tabEls2[tabEls2.length - 1].getBoundingClientRect()
-								var barRect = bar.getBoundingClientRect()
-								x = last.right - barRect.left - 1
+								x = last.right - base.left + scroll - 1
 							} else {
 								var rect = tabEls2[drop.index].getBoundingClientRect()
-								var barRect2 = bar.getBoundingClientRect()
-								x = rect.left - barRect2.left - 1
+								x = rect.left - base.left + scroll - 1
 							}
 							el.style.left = x + 'px'
 						},
@@ -1291,9 +1327,10 @@
 					})
 					registry.disposables.push(function () { try { disposeSlot() } catch (e) { /* 幂等 */ } })
 
-					/* 2. 目录订阅（自动关闭 / 标题镜像 / 面板标题）+ 共存分流 + 右键菜单 */
+					/* 2. 目录订阅（自动关闭 / 标题镜像 / 面板标题）+ 共存分流 + 点击意图 + 右键菜单 */
 					attachDirectoryWatch(ctx)
 					attachCoexistence(ctx)
+					attachClickIntent()
 					registerContextMenu(ctx, t)
 
 					/* 3. document 级监听（拖拽来源记录 / 拖拽收尾清指示） */
