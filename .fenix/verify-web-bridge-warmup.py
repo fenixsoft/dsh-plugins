@@ -69,8 +69,24 @@ def main() -> int:
     # 完整渲染、零 console 错误，仅 selector 永久失配——warmup 30s 必超时 →
     # serve fail-fast kill 全组 → ready 探针 Connection refused）。CSS 逗号
     # 分组任一命中即过，新旧官方版本都兼容；页面健康时秒级空过不变。
+    # 2026-12-14 修复（admin，spec=add-pinned-tabs-bar verify_env_blocked 第 1 轮
+    # 根治）：装配链扩入共存插件 fenix-dsh-sidebar-tabs 后，其缺省 tab 为
+    # 「工作区」（localStorage fenix-dsh-sidebar-tabs.tab 缺省 workspace），
+    # 工作区态下官方导航容器 nav[class*="panelList"] 整体 display:none →
+    # 「概览」按钮在 DOM 但包围盒 0×0，Playwright state=visible 永不命中 →
+    # warmup 30s 超时 → serve fail-fast 杀进程组 → ready 探针 Connection refused
+    # （isolated 实例实测：壳层完整渲染、0 console error、仅 panelList
+    # display:none）。壳层就绪判据改为两 tab 态均常显的侧栏「新建会话」按钮
+    # （sidebar-tabs README：controls 按钮不在切换目标内；双语 label 并列），
+    # 并保留旧「概览/Overview」作为兼容兜底——任一可见即证明官方壳层已挂载。
+    # 账户区仍随后单独等待（footArea 两态常显）。
     steps = (
-        ("壳层", 'button[aria-label="概览"], button[aria-label="Overview"]', SHELL_TIMEOUT_MS),
+        (
+            "壳层",
+            'button[aria-label="新建会话"],button[aria-label="New session"],'
+            'button[aria-label="概览"],button[aria-label="Overview"]',
+            SHELL_TIMEOUT_MS,
+        ),
         # 账户区按钮 label 双形态并列（admin 2026-12-03，rc.5 语言跟随实证）：
         # dsh ≤0.2.2-rc.4 固定英文「Account menu」；rc.5 起随 locale 本地化，
         # zh-CN 下为「账号菜单」（label_probe 实测全量按钮枚举）。CSS 逗号
