@@ -29,7 +29,7 @@
 - [ ] 2.1 `client.js` 模块骨架与角色判定：启动即以 `window.top !== window` 判定 shell / embedded 角色；shell 角色以 `inject: ['slots', 'layout', …]` 声明依赖并经 `ctx.slots.inject('shell.bottom', () => ctx.slots.register({ name: 'shell.bottom', id: 'fenix-pinned-tabs' }, PinnedTabsBar))` 注册页签栏组件；组件按 `ctx.locale` 注册内联中英词典取文案（空态提示、菜单项、▾ 列表标题、aria 标签）；`ctx.effect` 登记全部资源清理函数
 - [ ] 2.2 页签栏渲染（React，仅引用官方 token）：38px 栏 = 34px 固定图标引导区 + 页签序列 + 尾部「计数 + ▾」；空态 30px 提示行隐藏尾部；页签 76–240px 弹性收缩 + 省略号标题 + 类别图标 + 状态点位 + 关闭 ×（hover / 活动 / 有状态点时可见）；活动页签底色与主区融合、顶部 2px 品牌色短线；横向滚动隐藏滚动条；▾ 打开「全部页签」列表（标题 + 状态点 + 当前标记，点击激活）；舞台锚点失配时组件渲染为空并按锚点名限流 warn、侧栏列 15s 宽限
 - [ ] 2.3 状态 store（ADR-009 pub/sub，模块级单例）：`tabs`（有序页签 id：`session:<id>` / `panel:<id>`）与 `active`；提供 `pin / activate / close / reorder / closeOthers / closeRight` 动作（含重复固定 → 激活既有页签、关闭活动页签的右邻 → 左邻 → 空集邻位规则、目标至多一个页签）；订阅官方会话目录：会话页签标题跟随重命名、会话消失 → 自动关闭并 `console.info` 一次、状态点取值（运行中 / 待处理 / 刚完成，功能页签无状态点）；面板页签标题取官方面板注册显示名
-- [ ] 2.4 持久化：localStorage 单键 `fenix-pinned-tabs.v1`（`{ tabs, active }`，空集不写键，ADR-009）；启动恢复（丢弃目录中已不存在的会话页签并修正写回、`active` 非法回官方视图）；损坏按空集、写入抛错降级会话内记忆，全路径 try/catch 零异常冒泡
+- [ ] 2.4 持久化：localStorage 单键 `fenix-pinned-tabs.v1`（`{ tabs, active }`，空集不写键，ADR-009）；启动恢复（失配丢弃等待官方会话目录首推就绪后判定——条件轮询，目录 15s 未就绪则保留全部会话页签并 `console.warn` 一次，MUST NOT 在目录到达前以「不存在」误删；丢弃后修正写回、`active` 非法回官方视图）；损坏按空集、写入抛错降级会话内记忆，全路径 try/catch 零异常冒泡
 - [ ] 2.5 页签交互：单击激活；× / 中键（`auxclick` button 1）关闭；页签右键菜单（自绘，页签栏是插件自有 React 元素）「关闭页签 / 关闭其他 / 关闭右侧全部」；页签内 HTML5 拖动排序（中点判定插入位 + 2px 品牌色指示线），顺序变更即时持久化
 
 ## 3. 常驻舞台与嵌入模式

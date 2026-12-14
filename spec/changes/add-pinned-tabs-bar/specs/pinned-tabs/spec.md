@@ -158,7 +158,7 @@ client 半启动时 SHALL 以 `window.top !== window` 判定嵌入模式：嵌�
 
 ### Requirement: 持久化与恢复
 
-固定集合（有序页签 id 列表）与活动页签 id SHALL 持久化到 localStorage 单键 `fenix-pinned-tabs.v1`（JSON 对象 `{ tabs: string[], active: string | null }`，ADR-009 client 半自持口径），集合为空时 MUST 不写键（缺省即空）。启动时 SHALL 恢复：按序重建页签与 iframe，丢弃官方目录中已不存在的会话页签，`active` 非法则回官方视图。存储不可用或写入抛错时 MUST 降级为会话内记忆且零异常；值损坏（非 JSON / 非对象 / 字段非法）按空集处理并覆盖写回。页面刷新即浏览器重启语义：iframe 重新加载并各自重开目标。
+固定集合（有序页签 id 列表）与活动页签 id SHALL 持久化到 localStorage 单键 `fenix-pinned-tabs.v1`（JSON 对象 `{ tabs: string[], active: string | null }`，ADR-009 client 半自持口径），集合为空时 MUST 不写键（缺省即空）。启动时 SHALL 恢复：按序重建页签与 iframe，丢弃官方目录中已不存在的会话页签，`active` 非法则回官方视图。「目录中已不存在」的失配判定 SHALL 等待官方会话目录首次推送就绪后执行（条件轮询，同嵌入模式导航的注册表等待约定）；目录未就绪前 MUST NOT 以「目录中不存在」为由丢弃任何会话页签，目录等待超过 15s（与舞台锚点宽限同量级）则保留全部会话页签并 `console.warn` 一次。存储不可用或写入抛错时 MUST 降级为会话内记忆且零异常；值损坏（非 JSON / 非对象 / 字段非法）按空集处理并覆盖写回。页面刷新即浏览器重启语义：iframe 重新加载并各自重开目标。
 
 #### Scenario: 刷新恢复固定集合
 - **WHEN** 固定 A、B、C 且 B 活动后刷新页面
