@@ -16,6 +16,16 @@
 # 无 bundle 声明须显式 insert 带缺省 config）进实例 profile，6 个 fm-web-*
 # 浮窗场景依赖 float-maximize 装载。按 SAS 先例同构扩入产物守卫 / plugin add /
 # insert 条目 / serve 在场守卫四件套。）
+# 增补：Administrator 2026-12-14（spec=add-pinned-tabs-bar 验证环境阻塞第 1
+# 轮：31 个 web 场景整轮 env——被测插件 fenix-dsh-pinned-tabs 与共存前提
+# fenix-dsh-sidebar-tabs / fenix-dsh-sidebar-menu-order 从未登记进装配链，
+# 隔离 profile 仅装四旧插件，被测 client.js 从未执行（页面插件引用=0、
+# console error=0 实证）。三插件均声明 dsh.bundle.patch: ./cordis.patch.yml
+# （add 自动并入组合 tree，同 SAS 先例仅需链接、无需显式 insert——场景集
+# 无 profile 层 cordis.patch.yml 断言面，实测逐一核对），源文件即交付无构建
+# 步（verify.yaml prepare 无需 pnpm 步，同 float-maximize 形态），engines
+# >=0.2.0-rc.0 <0.3 与 runtime 0.2.2-rc.5 兼容（无需 allow-version）。按
+# SAS/FM 先例同构扩入产物守卫 / plugin add / 装配自检 / serve 在场守卫。）
 #
 # 设计（对齐 docs/help/fenix-dashboard-bridge-install.md 人工步骤，验证隔离化）：
 # - 隔离 DSH_HOME=/root/.fenix-verify/dsh-web-home：与生产 /root/.dsh（生产
@@ -54,6 +64,13 @@ SAS_PLUGIN_DIR="$ROOT/fenix-dsh-session-advanced-search"
 # 构建、无 bundle 声明（同 bridge 形态），须显式 insert 且带缺省 config。
 FM_PLUGIN_DIR="$ROOT/fenix-dsh-float-maximize"
 RESUME_PLUGIN_DIR="$ROOT/fenix-dsh-session-resume"
+# 2026-12-14 扩展（admin，spec=add-pinned-tabs-bar 验证环境阻塞）：装配链再扩
+# 「+ pinned-tabs（被测）+ sidebar-tabs + sidebar-menu-order（共存场景前提，
+# ptb-coexist-* 与 dark-theme 场景依赖）」。三插件同 SAS 形态：bundle.patch
+# 声明自动并入、源文件即交付、engines 兼容 rc.5，仅需链接。
+PTB_PLUGIN_DIR="$ROOT/fenix-dsh-pinned-tabs"
+STABS_PLUGIN_DIR="$ROOT/fenix-dsh-sidebar-tabs"
+SMO_PLUGIN_DIR="$ROOT/fenix-dsh-sidebar-menu-order"
 VHOME="/root/.fenix-verify/dsh-web-home"
 
 cmd="${1:-}"
@@ -123,6 +140,14 @@ PY
       echo "[verify-web-bridge] session-resume lib/ 缺失：先跑 pnpm --dir fenix-dsh-session-resume install && pnpm --dir fenix-dsh-session-resume run build" >&2
       exit 1
     fi
+    # 2026-12-14 扩展：pinned-tabs（被测）+ sidebar-tabs / sidebar-menu-order
+    # （共存场景前提）均源文件即交付（根级 index.js/client.js，无构建步）
+    for dir in "$PTB_PLUGIN_DIR" "$STABS_PLUGIN_DIR" "$SMO_PLUGIN_DIR"; do
+      if [ ! -f "$dir/index.js" ] || [ ! -f "$dir/client.js" ]; then
+        echo "[verify-web-bridge] $(basename "$dir") index.js/client.js 缺失（源文件即交付物，不应缺失）" >&2
+        exit 1
+      fi
+    done
     # 1) 官方 web 模板初始化隔离 profile（幂等：profile 已在则直接复用）
     DSH_HOME="$VHOME" dsh --profile web --dump-config >/dev/null 2>&1
     # 2) 链接插件包进 profile workspace（幂等；插件无 prod 依赖，离线秒级）
@@ -149,6 +174,15 @@ PY
     #     cordis.patch.yml 文件含其字样——由 3c 的显式 insert 满足。
     DSH_HOME="$VHOME" dsh plugin --profile web add "$FM_PLUGIN_DIR" >/dev/null
     DSH_HOME="$VHOME" dsh plugin --profile web add "$RESUME_PLUGIN_DIR" >/dev/null
+    # 2d) 链接 pinned-tabs + sidebar-tabs + sidebar-menu-order（admin
+    #     2026-12-14，spec=add-pinned-tabs-bar 验证环境阻塞）：三插件均声明
+    #     dsh.bundle.patch（add 自动并入组合 tree，同 SAS 无需显式 insert——
+    #     显式重写会与其自动条目重复）；装配核实由 4) 装配自检 dump-config
+    #     断言（auto 条目不落 profile cordis.patch.yml 文件，serve 在场守卫
+    #     按 node_modules 链接凭证，同 SAS）。
+    DSH_HOME="$VHOME" dsh plugin --profile web add "$PTB_PLUGIN_DIR" >/dev/null
+    DSH_HOME="$VHOME" dsh plugin --profile web add "$STABS_PLUGIN_DIR" >/dev/null
+    DSH_HOME="$VHOME" dsh plugin --profile web add "$SMO_PLUGIN_DIR" >/dev/null
     # 3) loader insert 条目（确定性覆写：隔离 profile 是验证生成物，无人工层；
     #    插件未声明 dsh.bundle，须显式 insert 才会被装载——cordis-plugin-include
     #    语义：顶层非 insert 形态是「改已有条目」，会 warn entry not found）
@@ -243,6 +277,14 @@ PNG
       echo "[verify-web-bridge] 装配自检失败：组合树无 fenix-dsh-session-advanced-search 条目（dsh.bundle.patch 未并入？）" >&2
       exit 1
     fi
+    # 4d) 2026-12-14 扩展：三新插件 bundle.patch 自动条目必须并入组合树
+    #     （auto 条目不落 profile 文件，此为唯一装配核实点，fail-fast 不带病启动）
+    for pid in fenix-dsh-pinned-tabs fenix-dsh-sidebar-tabs fenix-dsh-sidebar-menu-order; do
+      if ! grep -q "id: $pid" <<<"$TREE"; then
+        echo "[verify-web-bridge] 装配自检失败：组合树无 $pid 条目（dsh.bundle.patch 未并入？）" >&2
+        exit 1
+      fi
+    done
     # 4b) 引导态预注自检（admin 2026-11-13）：三条 ack 覆写必须并入组合树，
     #     否则壳层首启引导模态将全屏拦截 web 场景点击（env 复发根因）
     if ! grep -q "welcomeNoticeVersion" <<<"$TREE" \
@@ -258,7 +300,7 @@ PNG
       echo "[verify-web-bridge] 装配自检失败：open-in-app vscode 图标夹具缺失/损坏（$XDG）" >&2
       exit 1
     fi
-    echo "[verify-web-bridge] prepare ok: 隔离 profile 双插件装配就绪（$VHOME）"
+    echo "[verify-web-bridge] prepare ok: 隔离 profile 七插件装配就绪（$VHOME）"
     ;;
   serve)
     port="${1:-${FENIX_VERIFY_PORT:-}}"
@@ -268,14 +310,18 @@ PNG
     fi
     # 装配在场守卫（跳过 prepare 直接 serve 时 fail-fast，而非裸启动无插件实例）：
     # bridge/float-maximize/session-resume 走 profile cordis.patch.yml 显式
-    # insert；SAS 走 bundle patch 自动并入（不落 profile 文件），以
-    # node_modules 链接为在场凭证（2026-12-03 扩为四插件全查）
+    # insert；SAS 与 2026-12-14 扩入的三插件（pinned-tabs/sidebar-tabs/
+    # sidebar-menu-order）走 bundle patch 自动并入（不落 profile 文件），以
+    # node_modules 链接为在场凭证（2026-12-14 扩为七插件全查）
     if ! grep -q "fenix-dsh-dashboard-bridge" "$VHOME/profiles/web/cordis.patch.yml" 2>/dev/null \
        || ! grep -q "fenix-dsh-float-maximize" "$VHOME/profiles/web/cordis.patch.yml" 2>/dev/null \
        || ! grep -q "fenix-dsh-session-resume" "$VHOME/profiles/web/cordis.patch.yml" 2>/dev/null \
        || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-session-advanced-search" ] \
        || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-float-maximize" ] \
-       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-session-resume" ]; then
+       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-session-resume" ] \
+       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-pinned-tabs" ] \
+       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-sidebar-tabs" ] \
+       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-sidebar-menu-order" ]; then
       echo "[verify-web-bridge] 隔离 profile 未装配（先执行 $0 prepare）" >&2
       exit 1
     fi
