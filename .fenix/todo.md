@@ -1545,6 +1545,7 @@
 
 ### 浪费
 - **API 停滞吞噬约 63 分钟墙钟，单 gap 最高 457 秒**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：全窗口 11 个 run 的 API 停滞（模型往返长时间无响应的空等）合计约 3761 秒（≈63 分钟）墙钟，其中 5 个 run 触发越线告警、合计 2662.5 秒（≈44 分钟）；最严重单次 gap 457.3 秒、单 run 停滞占比最高 61.9%——均为 provider 侧慢响应的纯等待，无产出。
   - 证据：越线告警 run_stall_budget_warning（单 run 停滞累计越线的分级告警）5 条全部 handled:False，数字逐一取自告警 evidence 里的 run_metrics 终态行：spec-review-add-pinned-tabs-bar-076ca2-1797234507（spec 评审车道 run）155.5 秒占墙钟 52.3%、impl-add-pinned-tabs-bar-1797234804-a1（实现车道首跑）753.1 秒占 33.2%（251 轮）、planner-judge 两 run 467.6 秒占 56.8% 与 632.5 秒占 61.9%、admin-add-pinned-tabs-bar-1797244339-1（admin 处置 run）653.8 秒占 44.0% 且单 gap 457.3 秒；窗口合计取自数据摘要第 6 节 api-stall 聚合（daemon run_metrics 汇总行）；编排救回痕迹（fenixd.log 关键词归组）显示换道仅 2 次、均由 429 硬错触发（16:31 bigmodel→deepseek、18:36 车道候选环 429 换道），停滞型慢全程零干预。
   - 调查评估：问题源：add-pinned-tabs-bar 全车道（plan/impl/planner-judge/admin/spec-review 全中招）。已核实：5 条越线告警的 run_metrics 终态数字逐一从 .fenix/admin_alerts.json evidence 字段读出，窗口合计行与告警行交叉一致。直接形态是 API 往返空等，其中限流（429）实证 2 次，其余 gap 的 provider 归属无逐 gap 字段可取证、是否同为限流未定——本条不依赖该归因。根因：编排层已有换道机制（车道候选环按 chain_index 顺序换候选 provider，429 路径已实证），但停滞型慢不触发换道、只在 run 结束后出分级告警，过程零干预。与存量关系：秒挂冷却与 stall 分级两项既有进化分别覆盖秒挂防重与告警分级，12-14 自省「人工裁决通道」条目覆盖告警堆积——本条指向停滞的动作面（自动换道），均不重复。结论：约 63 分钟纯空等够格立项。
@@ -1552,12 +1553,14 @@
 
 ### 失误
 - **验证契约漏登记被测插件与共存前提，首轮 31 场景整轮 env**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：立项失败 · 删除：否
   - 影响：add-pinned-tabs-bar 首轮正式验证 31 个 web 场景整轮 env 失败（34 场景仅 3 过），浪费一整轮验证与后续处置轮；被测插件 fenix-dsh-pinned-tabs 的 client.js 在隔离 profile 里从未执行过。
   - 证据：处置告警 36ebc757ad8a（verify_env_blocked 类处置记录：验证实例未装载被测插件及共存前提 sidebar-tabs/sidebar-menu-order）；修复提交 b82a559（12-14 17:53，git show 已核实）新增注释自证根因——「被测插件…从未登记进装配链，隔离 profile 仅装四旧插件，被测 client.js 从未执行（页面插件引用=0、console error=0 实证）」，同提交 +50/-4 把三插件扩入 .fenix/verify-web-bridge.sh 装配链；verify-progress/add-pinned-tabs-bar/report.json（12-14 17:45 快照）summary 为 3 通过/31 失败。
   - 调查评估：问题源：add-pinned-tabs-bar 的验证契约（verify.yaml prepare 与装配脚本）编制环节。已核实事实如上；spec-review（run spec-review-add-pinned-tabs-bar-076ca2-1797234507，15:53 完成）未能拦截该漏项。根因归属：执行层遗漏叠加系统性缺口——「新插件及其共存前提登记进装配链」目前靠 SAS/FM（add-session-advanced-search、add-float-maximize 两个已归档 SPEC）先例口传，知识域 plugin-rollout 能力页（已通读对账）只有 loader 注册语法、隔离 profile、装载核实姿势等规则，无装配链登记清单条目。与存量关系：b82a559 已按先例把三插件扩入（执行层已补），但沉淀层空白未补。结论：单次失误已修复，防复发靠沉淀，够格小立项。
   - 建议：在知识域 plugin-rollout 增补「验证装配链登记」能力条目（被测插件+共存前提必须进 prepare 装配链，产物守卫/plugin add/装配自检/serve 在场守卫随登记落地），并考虑并进 spec 验证契约模板或 spec-review 检查项。
 
 - **429 限流致死 run 被 salvage 记成 success 终态**
+  - 自进化：问题成立 / 建议不合理 / — 不需要
   - 影响：实现车道首跑 impl-add-pinned-tabs-bar-1797234804-a1 实际死于 bigmodel 429 限流，却被记成 success 终态——当日 17 个 run「零失败」统计含此假阳性，失败面失真；同类形态每次 provider 限流致死都会复现。
   - 证据：run jsonl 尾部事件（.fenix/runs/archive/impl-add-pinned-tabs-bar-1797234804-a1.jsonl 已读）：assistant 事件 error=rate_limit → result 事件 subtype=success 且 result 文本即错误原文「API Error: Request rejected (429) · [1302][您的账户已达到速率限制…]」→ error 事件 Exit code: 1；升级告警 346a1fa5d2f2（self_review_phantom_failure，产物侧与 daemon 终态归因分叉的幻影失败探测）12-14 18:00 UTC 落库未处理；编排层 08:31:22Z（16:31 本地）provider switched bigmodel→deepseek 与该 run 死亡时刻吻合（数据摘要救回痕迹）。
   - 调查评估：问题源：add-pinned-tabs-bar 实现车道的 CLI 收尾/salvage（失败后抢救登记）链。已核实：result 文本就是 429 错误串却被标 subtype=success，daemon run_metrics terminal=success，产物侧 Exit 1——三方归因分叉成立（告警与 jsonl 互证）；编排层已正确救回（换 provider 重派 a2，a2 于 16:50 完成），无交付损失，损失在统计准确性与分类器信用。根因：salvage 把错误文本写入 success 形态的 result，且分类词表（_business_fail_marker/_BUSINESS_FAIL_SIGNALS）未含「API Error」前缀形态——告警 recommended_action 已给出核对路径，具体落点行未核实到、不裁决单点。与存量关系：知识域与 spec/changes 活跃区无分类器词表立项。结论：失误确凿、修复面明确。
@@ -1565,18 +1568,21 @@
 
 ### 可改进
 - **warmup 预热门超时被误归因为应用不可达，4 轮才定位根因**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：warmup 预热门（验证 serve 启动前的页面预热守门）自身 30 秒超时杀掉 serve 进程后，下游就绪探针仍空等 240 秒并报「应用不可达」，同一根因连烧 4 轮验证——纯探针等待合计约 960 秒（≈16 分钟），另加每轮 serve 启动与 prepare 开销；第 2 轮即触发 daemon_errors critical 升级，根因定位实际消耗 3 轮失败加 1 次 admin 诊断 run。
   - 证据：fail_history.json（verify-progress/add-pinned-tabs-bar/ 验证失败台账）4 轮全部 cause_type=infra、failed_scenarios=[]（场景执行数 0 实证）；fenixd ERROR 三连（10:24:01/10:28:10/10:32:18Z，端口 37767/59007/48739，就绪探针超时 240s）；告警 005367f1cefc（daemon_errors critical：同指纹 593d2306 十分钟窗口两现即升）；处置记录 8c5d893836e8 给出根因链：warmup 等「概览」按钮 visible，共存插件 sidebar-tabs 缺省工作区态把它合理隐藏（nav.panelList display:none）→ warmup 30s 超时 fail-fast（快速失败）杀 serve 进程组 → 端口关闭；修复 ab43d65（12-14 18:41，git show 核实）仅 +17/-1 改 warmup 选择器，探针误归因面未动；b82a559 的「serve 在场守卫」按 node_modules 链接凭证判装（diff 注释自述），不覆盖 serve 进程存活面。
   - 调查评估：问题源：add-pinned-tabs-bar 验证 harness（.fenix/verify-web-bridge.sh 与 verify-web-bridge-warmup.py）的失败面分层。已核实事实如上；第 4 轮的独立时间戳未在可回收证据中找到，按 fail_history 计数与修复提交时点（18:41）落在 18:24-18:41 区间，不单列断言。根因：系统性缺口——预热门失败在其自有层快速失败，但该失败不落命名信号、下游探针不知道 serve 已死，只能等满 240 秒并以误导性的「应用不可达」归因。与存量关系：plugin-rollout 能力页已通读，其隔离 profile 规则不含失败面分层；b82a559/ab43d65 分别补了装配链与选择器，均未补失败面呈现。结论：本轮以 4 轮学费实证该缺口，够格立项。
   - 建议：起草进化提案：warmup 预热门超时快速失败时直接落命名信号（如 warmup_gate_timeout 加 warmup 日志末行摘录）进验证契约错误面；探针启动前先查 serve 进程与端口监听在场，serve 已死则立即短路报 warmup 根因，不再空等 240 秒。
 
 - **场景修订预算 2 次耗尽无落账，spec 冻结转人工待拍板**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：add-pinned-tabs-bar 实现与替代验收已全部完成（21/21 任务、26 场景隔离 profile 全过、verification-report 已入库），却卡死在正式验证门禁：场景修订次数达上限（2）冻结转人工，自 12-14 18:57 起至窗口结束已挂起 7 小时余（回顾时点 STATE 仍 blocked），单 spec 累计成本已达 $36.77（STATE _cost_usd 实测）。
   - 证据：STATE.md 该条目 status=blocked、frozen=True，error 原文「用户指令冻结：原状态 testing · 场景修订次数达上限（2）：修订出口耗尽转人工——场景设计不可行须人工重审验证方案」；处置失败日志 10:57:04Z（revise_scenario_reverify 选项执行时上限守卫拦截）；处置记录 e880c5450b8e：重验证连续 4 轮应用不可达，连带需修订 18 个依赖官方导航缺省可见的场景；fail_history.json 末 4 轮全 infra 类零场景执行；judge_attribution.json（17:40 归因快照）把 ptb-* 失败判为 env 类 accept；STATE 字段 _judge_repair_claim_rounds=1、_judge_real_dispatches=4。
   - 调查评估：问题源：add-pinned-tabs-bar 验证门禁的场景修订出口。已核实：冻结由修订上限守卫按规则触发（防死循环设计本身正当），冻结时待决问题具体明确——18 个导航依赖场景加至少 1 个过度指定断言（ptb-empty-state-hint-line 断言 .fdx-ptb-bar 而实现空态渲染 .fdx-ptb-empty，处置记录 2a3e0bb9cde7）。归因边界：2 次修订预算被哪些轮次消耗在可回收证据中不可回溯（判据文件无逐次修订落账），judge 修复轮与 spec-review 轮修订均有可能、不下单因结论；末 4 轮 infra 类失败不消费该预算有实证，说明预算是在更早的混合形态轮次中耗尽的。与存量关系：知识域无修订预算条款；verify-progress 已有 fail_history、judge_attribution 等结构化台账但无修订账本。结论：冻结处置合规，缺口在预算透明度与移交质量，够格立项。
   - 建议：起草进化提案：verify-progress 增设场景修订账本（每次修订记录触发轮、judge 归因类 env/test-defect、修订场景清单）；冻结转人工时聚合移交包（待决场景清单、已过替代验收证据指针、剩余修订需求），让人工一次拍板即可执行。
 
 - **核销锚 8 天 3 次续审未收敛清锚，零进展判定无明细**
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
   - 影响：12-06 常规窗口审查的核销锚（pending-writeoff，审查未收敛时挂起待续审的锚点）历经 8 天、3 次续审派发仍未解锁，末两轮被判零进展达上限清锚——窗口内又烧 1 次派发 run 与 1 条 critical 告警（未处理），原审查窗口的核销转入下一常规周期，核销周期被拉长到 9 天以上。
   - 证据：三次续审 manifest（.fenix/code-review/）redispatch_of 均为 code-review-1796547639（12-06 窗口审查，17 文件）：12-07 覆 1 文件 fenix-dsh-auth/index.js、12-11 覆 2 文件 bridge host/index.ts 与 upgrade.ts、12-14 15:54 覆最后 1 文件 specs/add-pinned-tabs-bar/prototype/annotator.js；末轮 run 产出 4 条新发现（1 minor + 3 info，result 自述）；升级告警 901d849c1277（code_review_writeoff_resume_unresolved：连续 2 轮派发未收敛已清锚）；代码锚点 _claim_writeoff_resume_dispatch（.fenix/core/admin_monitor.py:3650）自述 attempts 只封顶「零进展重派」，续审轮落部分覆盖会被抢救重写为新锚并清零计数。
   - 调查评估：问题源：code-review 台账的核销续审车道。已核实：派发链、末轮覆盖对象与新发现、清锚升级均成立；机制有界收敛（attempts 封顶零进展），清锚后「下一常规周期兜底」为设计内出口。未裁决点（多假说并存）：末轮已审完最后 1 文件并落了 4 条发现却仍记零进展，具体失配在落账写入失败还是覆盖判定口径，证据不足以裁决。与存量关系：知识域无核销锚条目；12-14 自省「人工裁决通道无收敛机制」覆盖告警堆积形态，本条是特定车道的收敛细节、不重复。结论：单次损失小（窗口内 1 次派发，run 仅 173KB），但「审完最后文件仍零进展」的形态值得取证，够格小立项。
