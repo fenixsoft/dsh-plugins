@@ -1303,14 +1303,14 @@
 
 ### 失误
 - **12-06五次重启杀在飞双run，自省产物完整却被弃**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：12-06 晚间运维重启风暴（supervisor 五次起停）杀掉两个在飞 run：每日周期代码评审与 12-06 每日自省均在约 270 秒处被 SIGTERM（Exit 143）；自省产物四节齐全且已完整写出却被判失败改名 .failed 整份丢弃，其中四项发现（push 滞留、verify.yaml 未提交、五条告警挂账、token 预算 114M 穿透）零消费者——直接后果是 push 滞留从 42 恶化到 52 个提交无人察觉。
   - 证据：supervisor.log 12-06 五次「supervisor starting」（09:00:27Z、09:09:32Z、10:18:26Z、13:01:16Z、14:36:48Z），其中仅 10:18 一次有留痕原因（daemon 自愈「持旧代码且连续空闲 601s」）；09:05:06Z「shutdown signal received — SIGTERM daemon for supervisor exit」后 fenixd.log 09:05:10.084Z「Sent SIGTERM to running agent: code-review-1796547639 / review-2026-12-06」两连发，两 run 档案均以「interrupted: daemon shutdown」+「Exit code: 143」（143=128+15，进程终止信号）收场（runs/archive 两 jsonl 尾部核实），被杀时刻两 run 各带 8 连发 429 限流重试在身；review-2026-12-06（12-06 每日自省会话）48 turns 含 1 次 Write，产物即盘上 self_review_out-review-2026-12-06.json.failed——结构合法、waste/mistakes/improvements/resolved/summary 齐全（我完整解析核实）；fenixd.log 09:05:10.5Z「每日自省失败：2026-12-06」WARNING；todo.md 现存最后一节为 12-03（无 12-06 节）；13:01 与 14:36 两次 bounce 时在飞 agent 为零（SIGTERM-to-agent 计数 0），仅 09:05 一次有伤亡。
   - 调查评估：问题源：12-06 17:00-22:36（本地）的人工运维会话——重启、项目路径迁移（/root/dsh-plugins 符号链接化指向 /mnt/docker-nvme/root/dsh-plugins，readlink 实测）、同期告警 8c0920a1819b（arbiter/repair 车道环境不可用：claude CLI 探针 13:02-14:35Z 不可达后自动关闭）——执行时未先等待在飞 run 收工。已核实事实：supervisor 的「退出」路径对在飞 agent 即时 SIGTERM 零等待，而「计划内重启」路径有 300 秒排水窗（重启前等待在飞 run 收工的宽限窗，10:18 一次 Drain 日志在位）——同一守护层两条停机路径保护力度不一致；被杀的评审 run 由 admin_monitor（守护内台账监控器）走「error 收场抢救落账」捞回 3 条台账但自记「部分覆盖待核销（未做全仓快照核销）」，即 12-06 周期评审以残卷收场且未重派。根因归属：bounce 本身是运维操作（外因，且五次起停仅一次留痕原因，restart_history 仅 1 条自愈记录），「退出路径不排水」与「产物合法仍丢弃」是框架侧系统性缺口。与存量关系：10-16 既有条目闭环的是「重启打断自省后终态误记 success」的记账缺陷，本窗终态已正确记 failed（前缺陷不复现）；「产物整份丢弃」是其未登记的后一半（见可改进对应条）。结论：运维窗口与自动化共存需要排水纪律加产物收编，两者均为小改。
   - 建议：①运维会话前先查 dashboard 在飞 run，或统一走计划内重启路径（享受排水窗）；②supervisor 退出路径复用排水窗（等待或正确记账中断在飞 run）；③重启原因一律落 restart_history（本次五次起停仅一次留痕）；④shutdown-interrupted 的自省 run 若已写出合法产物 JSON 则照常收编（详见可改进条）。
 
 - **push三连败静默放弃，52个提交滞留本地4.6天未上远端**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：本仓 main 领先远端 52 个提交（含浮窗最大化 spec 全部交付链、运维徽标修复 57f8301 与多个自进化回写）滞留本地约 4.6 天未上 GitHub（自 12-02 10:48 最后已知成功推送起）——全部成果为单机孤本，spec add-float-maximize-and-session-resume 状态停在 done（完成待推送）而非 pushed，且前轮自省已报 42 个提交后继续恶化 10 个无人发现。
   - 证据：STATE.md（规格状态账）该 spec error 字段自述「! [rejected] main -> main (fetch first)…[push_attempts=3] [push_source=auto] [push_failed — 已停止自动重试]」；fenixd.log 三败可回源：12-03T07:13:33Z attempt 1/3 被拒（日志自述 next retry +300s）、07:19:02Z 第二次续推投递（随后同因被拒）、12-06T09:00:39Z 重启后续推投递 → 09:00:48Z「Push retries exhausted (3/3)」加 push_failed 信号写入 admin store；git 实测：ls-remote 远端 main=99729f2（该提交不在本地历史，merge-base 校验失败）、fetch --dry-run 显示 dc4f7c4..99729f2 待整合、rev-list --count origin/main..main=52、origin/main 本地引用停在 dc4f7c4（2026-12-02 10:48+0800）。
   - 调查评估：问题源：spec add-float-maximize-and-session-resume（浮窗最大化与会话自动恢复插件包）收尾推送时远端已被外部推进（远端存在本地缺失的新提交，来源未核实，疑为用户另一台机器推送）。已核实事实：「fetch first」拒绝属需要先 fetch 加整合才能消除的永久性错误，而重派逻辑把它当普通失败计数，3 次预算（300 秒退避）全部烧在同一种不可自愈错误上后静默放弃；期间叠加 12-03 磁盘满停摆把第 3 次重试推迟了 73.5 小时；放弃后仅 ERROR 日志加 push_failed 信号（admin 信号面条目），该信号现不在告警 store、窗末摘要第 3 节计 0 条——失败后没有任何会被消费的挂账面。根因归属：远端分歧是外因，「永久性错误按临时错误退避烧预算」加「失败信号无消费闭环」是系统性缺口。与存量关系：前轮（12-06 被丢弃的）自省产物已完整登记本问题并建议人工 pull --rebase 收口，因产物被弃零消费者，属同因恶化的新实证；spec/changes 活跃区与知识域均无 push 韧性相关条目。结论：52 提交收口是当前第一优先人工动作（fetch 后 rebase 或 merge 整合远端 99729f2 再推，远端内容未知需防冲突），机制面另立 SPEC（见建议）。
@@ -1325,7 +1325,7 @@
   - 建议：SPEC 立项：①systemd unit 补 Restart=on-failure/always（覆盖 exit 75）；②磁盘水位 80%/90% 两级预警，写盘失败自动降级走带外通道（agently-mail/wechat 基建已在）；③独立于 fenixd 的 cron 探针：自省产物缺失 ≥2 天或 daemon 心跳超龄即带外通知。
 
 - **被中断自省的完整产物应收编进todo而非丢弃**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：复发敞口：每次停机或重启打断自省 run（本窗实证一次）都会把已完整写出的回顾产物整份丢弃——本次四项发现（push 滞留 42→52 恶化、回归白名单修复滞留 verify.yaml 未提交、五条升级告警挂账、token 预算 114M 穿透）零消费，仅 push 一项的漏拦就放大了 10 个提交的滞留。
   - 证据：run review-2026-12-06（12-06 每日自省会话）档案尾部：48 turns、工具 24 次含 1 次 Write、interrupted 于 daemon shutdown、Exit 143；其产物 self_review_out-review-2026-12-06.json.failed（正常产物名加 .failed 后缀）为结构合法的完整 JSON（date/waste[1]/mistakes[3]/improvements[1]/resolved/summary 齐全，我解析核实）；fenixd.log 09:05:10.5Z「每日自省失败：2026-12-06: [shutdown-interrupted] claude CLI failed: Exit code: 143」；todo.md 无 12-06 节（最后一节 12-03）。
   - 调查评估：问题源：每日自省（本车道）的产物收编门。已核实：判废依据是 run 终态（error）而非产物质量，产物改名 .failed 后无任何消费者路径——而回顾 JSON 内容在 Write 落盘时即已定稿，与终态如何被打断无关。根因归属：系统性缺口（以终态代产物质量做收编判定）。与存量关系：10-16 既有条目闭环的是「中断 run 误记 success 终态」的记账缺陷，本窗终态已正确记 failed、前缺口不复现；本条是其未登记的后一半——记账修对了，产物面还在整份倒掉已完成的工作。结论：小改即可把单次中断损失从「整轮自省报废」降到「标记 partial 照常入账」。
