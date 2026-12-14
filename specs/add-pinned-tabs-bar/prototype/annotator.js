@@ -144,6 +144,30 @@
     return doFetch(url, opts);
   }
 
+  // 批注端点统一请求通道：8 秒 AbortController 超时 + 结构化失败归因，
+  // 列表/删除/更新/提交四条请求路径共用——超时预算与归因规则只改这一处，
+  // 防止多路径手写同一骨架后漏改一处即行为漂移。永不 reject，resolve 为
+  // { kind:"ok", resp } | { kind:"timeout" } | { kind:"http", status } |
+  // { kind:"network", err }；业务文案与特判（如 404）留在调用侧
+  function fetchFeedback(url, options) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 8000);
+    return nativeFetch(url, Object.assign({}, options, {
+      signal: controller.signal,
+    })).then(
+      function (resp) {
+        clearTimeout(timer);
+        if (!resp.ok) return { kind: "http", status: resp.status };
+        return { kind: "ok", resp: resp };
+      },
+      function (err) {
+        clearTimeout(timer);
+        if (err && err.name === "AbortError") return { kind: "timeout" };
+        return { kind: "network", err: err };
+      }
+    );
+  }
+
   function resolveAnchor(node) {
     if (UIDEBUG) {
       // uidebug：任意元素皆可为锚（批注器自身 UI 与 shadow host 除外）
@@ -181,7 +205,14 @@
   function cssSelectorFor(node) {
     var esc = (window.CSS && CSS.escape)
       ? function (s) { return CSS.escape(s); }
-      : function (s) { return String(s).replace(/([^\w-])/g, "\\$1"); };
+      : function (s) {
+          // CSS 标识符不允许以数字开头：回退实现对首字符为数字的 id 额外
+          // 按 CSS.escape 形态转义（\3X = 代码点 0x3X，X 为该数字），否则
+          // "123abc" 会生成非法 selector "#123abc"，白白损失 id 截断精化
+          var str = String(s).replace(/([^\w-])/g, "\\$1");
+          return /^[0-9]/.test(str)
+            ? "\\3" + str.charAt(0) + " " + str.slice(1) : str;
+        };
     var chain = [];
     var cur = node;
     while (cur && cur.nodeType === 1) {
@@ -329,7 +360,10 @@
     }
     entries.forEach(function (entry) {
       var item = el("div", "fpa-item");
-      var label = (entry.anchor || "(无锚)") + " · 轮次" + entry.round +
+      // round/anchor 与 anchor 同款兜底：服务器契约缺字段时不渲染
+      // 「轮次undefined」垃圾文案
+      var label = (entry.anchor || "(无锚)") +
+        " · 轮次" + (entry.round == null ? "-" : entry.round) +
         (entry.edited ? " · 已编辑" : "");
       var anchorLine = el("div", "fpa-item-anchor", label);
       // 完整 selector 与来源页放进 title（可见行保持单行省略）
@@ -341,7 +375,14 @@
       var editBtn = el("button", "fpa-btn fpa-item-btn", "编辑");
       editBtn.addEventListener("click", function () { setEditing(entry); });
       var delBtn = el("button", "fpa-btn fpa-item-btn", "删除");
-      delBtn.addEventListener("click", function () { deleteEntry(entry.id); });
+      if (entry.id == null) {
+        // 列表数据异常兜底：缺 id 时 DELETE ?id=undefined 必败（靠服务器
+        // 404 兜底会掩盖真实成因），禁用按钮并标注成因
+        delBtn.disabled = true;
+        delBtn.title = "该条目缺少 id，无法删除（列表数据异常）";
+      } else {
+        delBtn.addEventListener("click", function () { deleteEntry(entry.id); });
+      }
       actions.appendChild(editBtn);
       actions.appendChild(delBtn);
       item.appendChild(actions);
@@ -351,27 +392,35 @@
 
   function refreshServerList() {
     if (!UIDEBUG) return;
-    // 超时纪律与提交/更新路径对齐：服务器长时间不回包时 8 秒中止，避免
-    // 列表 promise 永不 settle、面板停留旧数据且状态行无任何反馈
-    var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, 8000);
-    nativeFetch(FEEDBACK_URL, {
-      method: "GET",
-      signal: controller.signal,
-    }).then(function (resp) {
-      clearTimeout(timer);
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
-      return resp.json();
-    }).then(function (data) {
-      renderServerList((data && data.feedback) || []);
-    }).catch(function (err) {
-      clearTimeout(timer);
-      if (err && err.name === "AbortError") {
+    // 失败归因与提交/更新/删除路径一致（fetchFeedback 统一给出）：区分
+    // 超时中止 / HTTP 状态段 / 网络不可达，用户与 agent 才能判断该对症
+    // 重试还是修正环境
+    fetchFeedback(FEEDBACK_URL, { method: "GET" }).then(function (r) {
+      if (r.kind === "timeout") {
         renderServerList([], "列表加载超时（8 秒无响应）。");
         setStatus("列表加载超时（8 秒无响应），请稍后重试。", true);
         return;
       }
-      renderServerList([], "无法加载已提交批注（服务器不可达）。");
+      if (r.kind === "http") {
+        var msg = r.status >= 500
+          ? "列表加载失败（服务器错误 HTTP " + r.status + "）。"
+          : "列表加载被拒绝（HTTP " + r.status + "），请确认会话与端点。";
+        renderServerList([], msg);
+        setStatus(msg + "请稍后重试。", true);
+        return;
+      }
+      if (r.kind === "network") {
+        renderServerList([], "无法加载已提交批注（服务器不可达）。");
+        setStatus("无法加载已提交批注（服务器不可达），请稍后重试。", true);
+        return;
+      }
+      return r.resp.json().then(function (data) {
+        renderServerList((data && data.feedback) || []);
+      });
+    }).catch(function () {
+      // 200 但响应体非 JSON（如反代错误页）：归因为响应解析失败而非
+      // 「服务器不可达」
+      renderServerList([], "无法加载已提交批注（响应解析失败）。");
     });
   }
 
@@ -392,33 +441,28 @@
   function deleteEntry(id) {
     if (deleteInFlight) return; // 在飞防重：8 秒超时窗口内重复点击不再重复 DELETE
     if (!window.confirm("删除这条批注？删除后不可恢复。")) return;
-    // 超时纪律与提交/更新路径对齐：服务器长时间不回包时 8 秒中止，避免
-    // 删除请求永不 settle、点击后无任何结果反馈
-    var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, 8000);
     deleteInFlight = true;
-    nativeFetch(FEEDBACK_URL + "?id=" + encodeURIComponent(id), {
+    fetchFeedback(FEEDBACK_URL + "?id=" + encodeURIComponent(id), {
       method: "DELETE",
-      signal: controller.signal,
-    }).then(function (resp) {
-      clearTimeout(timer);
+    }).then(function (r) {
       deleteInFlight = false;
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      if (r.kind !== "ok") {
+        // 失败归因与提交/更新路径一致：区分超时中止 / HTTP 非 2xx / 网络不可达
+        if (r.kind === "timeout") {
+          setStatus("删除超时（8 秒无响应），请重试。", true);
+          return;
+        }
+        var notFound = r.kind === "http" && r.status === 404;
+        setStatus(notFound ? "该批注已不存在（可能已被删除），列表已刷新。"
+                           : "删除失败（" +
+                             (r.kind === "http" ? "HTTP " + r.status : "网络不可达") +
+                             "），请重试。", !notFound);
+        refreshServerList();
+        return;
+      }
       if (editingId === id) setEditing(null); // 删的正是编辑中条目 → 退出编辑态
       refreshServerList();
       setStatus("已删除批注。");
-    }).catch(function (err) {
-      clearTimeout(timer);
-      deleteInFlight = false;
-      // 失败归因与提交/更新路径一致：区分超时中止 / HTTP 非 2xx / 网络不可达
-      if (err && err.name === "AbortError") {
-        setStatus("删除超时（8 秒无响应），请重试。", true);
-        return;
-      }
-      var notFound = err && err.message === "HTTP 404";
-      setStatus(notFound ? "该批注已不存在（可能已被删除），列表已刷新。"
-                         : "删除失败，请重试。", !notFound);
-      refreshServerList();
     });
   }
 
@@ -502,52 +546,69 @@
     if (!text) { setStatus("意见不能为空", true); return; }
     if (editingId) {
       // uidebug 重编辑：按 id 只更新 text（无需重新点选区块——锚点不动）
-      // 超时纪律与新批注提交路径对齐：服务器长时间不回包时 8 秒中止，
-      // 避免按钮永久禁用、状态行停在「更新中…」致面板不可再提交/编辑
-      var controller = new AbortController();
-      var timer = setTimeout(function () { controller.abort(); }, 8000);
       submitBtn.disabled = true;
       setStatus("更新中…");
-      nativeFetch(FEEDBACK_URL, {
+      fetchFeedback(FEEDBACK_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: editingId, text: text }),
-        signal: controller.signal,
-      }).then(function (resp) {
-        clearTimeout(timer);
+      }).then(function (r) {
         submitBtn.disabled = false;
-        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        if (r.kind !== "ok") {
+          // 失败归因与新提交路径一致：区分超时中止 / HTTP 非 2xx / 网络不可达
+          var reason = r.kind === "timeout" ? "更新超时（8 秒无响应）"
+            : r.kind === "http" ? "HTTP " + r.status : "网络不可达";
+          setStatus(reason === "HTTP 404"
+            ? "更新失败：该批注已不存在，已退出编辑态。"
+            : "更新失败（" + reason + "），请重试。", true);
+          if (reason === "HTTP 404") setEditing(null);
+          return;
+        }
         setEditing(null);
         refreshServerList();
         setStatus("已更新批注。");
-      }).catch(function (err) {
-        clearTimeout(timer);
-        submitBtn.disabled = false;
-        // 失败归因与新提交路径一致：区分超时中止 / HTTP 非 2xx / 网络不可达
-        var reason;
-        if (err && err.name === "AbortError") reason = "更新超时（8 秒无响应）";
-        else reason = (err && err.message) || "网络不可达";
-        setStatus(reason === "HTTP 404"
-          ? "更新失败：该批注已不存在，已退出编辑态。"
-          : "更新失败（" + reason + "），请重试。", true);
-        if (reason === "HTTP 404") setEditing(null);
       });
       return;
     }
     if (!state.selected) { setStatus("请先点选页面中的区块", true); return; }
     var annotation = buildAnnotation(text);
-    var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, 8000);
     submitBtn.disabled = true; // 在飞防重：8 秒超时窗口内重复点击不再重复 POST
     setStatus("提交中…");
-    nativeFetch(FEEDBACK_URL, {
+    fetchFeedback(FEEDBACK_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(annotation),
-      signal: controller.signal,
-    }).then(function (resp) {
-      clearTimeout(timer);
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
+    }).then(function (r) {
+      if (r.kind !== "ok") {
+        // 失败归因：区分超时中止 / HTTP 非 2xx / 网络不可达，便于用户对症重试
+        var reason = r.kind === "timeout" ? "提交超时（8 秒无响应）"
+          : r.kind === "http" ? "HTTP " + r.status : "网络不可达";
+        var refused = r.kind === "http" && r.status >= 400 && r.status < 500;
+        if (UIDEBUG) {
+          // 服务器列表即真相源（renderServerList 整表重绘）：失败条目不进
+          // 意见列表——下一次 refreshServerList（删除/后续成功提交触发）会把
+          // 它无声抹掉。只记入 state.pending 供导出回流，未送达痕迹由
+          // setStatus 的状态行持久标注承载
+          annotation.delivered = "local-only";
+          state.pending.push(annotation);
+        } else {
+          // 意见列表注记按真实降级路径区分：4xx 拒绝不触发本地导出（见下），
+          // 条目不得声称「已入本地导出」误导用户/agent 去找不存在的导出文件
+          remember(annotation, false,
+            refused ? "（未送达：服务器拒绝，未导出）" : "（未送达，已入本地导出）");
+        }
+        // 服务器明确拒绝（HTTP 4xx，如参数校验失败/端点不存在）：原样重试同
+        // 样必败，自动导出文件对回流无帮助且多次失败会连续触发多次下载——
+        // 只提示修正后重试；超时/网络不可达/服务器故障才降级为自动导出
+        if (refused) {
+          setStatus("提交失败（" + reason + "），服务器拒绝了该批注，请修正后再提交。", true);
+        } else {
+          exportLocal();
+          setStatus("提交失败（" + reason + "），已导出未送达批注 feedback.json，可修正后重试。", true);
+        }
+        submitBtn.disabled = false;
+        return;
+      }
       if (UIDEBUG) {
         // 服务器列表即真相源：成功后整表刷新（含其他轮次/页面条目），
         // 不再走本地 remember 渲染
@@ -584,37 +645,6 @@
       }
       textarea.value = ""; // 仅在确认送达后清空；失败时保留原文便于用户修正重试
       setStatus("已提交到服务器。");
-      submitBtn.disabled = false;
-    }).catch(function (err) {
-      clearTimeout(timer);
-      // 失败归因：区分超时中止 / HTTP 非 2xx / 网络不可达，便于用户对症重试
-      var reason;
-      if (err && err.name === "AbortError") reason = "提交超时（8 秒无响应）";
-      else if (err && err.message && err.message.indexOf("HTTP ") === 0) reason = err.message;
-      else reason = "网络不可达";
-      var refused = reason.indexOf("HTTP 4") === 0;
-      if (UIDEBUG) {
-        // 服务器列表即真相源（renderServerList 整表重绘）：失败条目不进
-        // 意见列表——下一次 refreshServerList（删除/后续成功提交触发）会把
-        // 它无声抹掉。只记入 state.pending 供导出回流，未送达痕迹由
-        // setStatus 的状态行持久标注承载
-        annotation.delivered = "local-only";
-        state.pending.push(annotation);
-      } else {
-        // 意见列表注记按真实降级路径区分：4xx 拒绝不触发本地导出（见下），
-        // 条目不得声称「已入本地导出」误导用户/agent 去找不存在的导出文件
-        remember(annotation, false,
-          refused ? "（未送达：服务器拒绝，未导出）" : "（未送达，已入本地导出）");
-      }
-      // 服务器明确拒绝（HTTP 4xx，如参数校验失败/端点不存在）：原样重试同
-      // 样必败，自动导出文件对回流无帮助且多次失败会连续触发多次下载——
-      // 只提示修正后重试；超时/网络不可达/服务器故障才降级为自动导出
-      if (refused) {
-        setStatus("提交失败（" + reason + "），服务器拒绝了该批注，请修正后再提交。", true);
-      } else {
-        exportLocal();
-        setStatus("提交失败（" + reason + "），已导出未送达批注 feedback.json，可修正后重试。", true);
-      }
       submitBtn.disabled = false;
     });
   }
