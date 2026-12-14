@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原型 · 主区下方常驻固定页签栏（add-pinned-tabs-bar）</title>
+<style>
+/* ===== 从 dsh web bundle 提取的真实 design token（dsh-client-ui-theme 0.2.2-rc.5）===== */
+:root, html[data-theme="dark"] {
+  --bg-base: #151517;            /* --dsw-alias-bg-base dark = bluish-950 */
+  --sidebar-fill: #1b1b1c;       /* --dsw-specific-sidebar-fill dark = bluish-900 */
+  --item-hover: #353638;         /* --dsw-static-neutral-bluish-800 */
+  --item-active: #43454a;        /* --dsw-specific-sidebar-nav-item-active dark = bluish-750 */
+  --seg-track: #2c2c2e;          /* bluish-850 */
+  --seg-active: #61666b;         /* bluish-700 */
+  --text-primary: #e9ecf2;       /* --dsw-alias-label-primary dark = bluish-50 */
+  --text-secondary: #979da6;     /* bluish-500 */
+  --text-faint: #81858c;         /* bluish-600 */
+  --border-weak: rgba(255,255,255,.06);  /* --dsw-alias-border-inverted dark */
+  --border-l2: rgba(255,255,255,.12);    /* --dsw-alias-border-l2 dark */
+  --accent: #7aaaff;             /* --dsw-static-deepseek-400 */
+  --accent-strong: #4176e6;      /* --dsw-static-deepseek-500 */
+  --accent-soft: #283142;        /* --dsw-static-deepseek-900 */
+  --green: #4ed17e;              /* --dsw-static-green-400 */
+  --amber: #f7ad31;              /* --dsw-static-amber-400 */
+  --red: #f25a5a;                /* --dsw-static-red-400 */
+  --menu-bg: #2c2c2e;
+  --mask: #272730b3;
+}
+html[data-theme="light"] {
+  --bg-base: #ffffff;            /* bluish-00 */
+  --sidebar-fill: #f9fafb;       /* bluish-50 */
+  --item-hover: #f1f3f5;         /* bluish-75 */
+  --item-active: #ebeef2;        /* bluish-100 */
+  --seg-track: #e9ecf2;          /* bluish-150 */
+  --seg-active: #ffffff;         /* bluish-00 */
+  --text-primary: #1b1b1c;       /* bluish-900 */
+  --text-secondary: #61666b;     /* bluish-700 */
+  --text-faint: #81858c;         /* bluish-600 */
+  --border-weak: rgba(0,0,0,.04);        /* --dsw-alias-border-l1 */
+  --border-l2: rgba(0,0,0,.1);           /* --dsw-alias-border-l2 */
+  --accent: #4176e6;             /* deepseek-500 */
+  --accent-strong: #4176e6;
+  --accent-soft: #dbeafe;        /* deepseek-100 */
+  --green: #22c55e;              /* green-500 */
+  --amber: #f59e0b;              /* amber-500 */
+  --red: #ef4444;                /* red-500 */
+  --menu-bg: #ffffff;
+  --mask: #ffffffb3;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  background: var(--bg-base); color: var(--text-primary); font-size: 13px; overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+svg { display: block; }
+[hidden] { display: none !important; }
+
+/* ===== 仿样横幅（plain 层强制）与演示工具条（非被原型界面的一部分）===== */
+.proto-banner {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 99;
+  background: repeating-linear-gradient(45deg, #b45309, #b45309 12px, #92400e 12px, #92400e 24px);
+  color: #fff7ed; font-size: 12px; line-height: 1; padding: 7px 14px; text-align: center; letter-spacing: .04em;
+}
+.proto-toolbar {
+  position: fixed; top: 32px; left: 0; right: 0; z-index: 98;
+  display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap;
+  background: rgba(0,0,0,.72); color: #e9ecf2; font-size: 12px; padding: 6px 12px;
+}
+.proto-toolbar .hint { color: #979da6; margin-right: 4px; }
+.proto-toolbar button { border: 1px solid #43454a; border-radius: 6px; padding: 4px 10px; color: #e9ecf2; background: #2c2c2e; }
+.proto-toolbar button:hover { background: #43454a; }
+.proto-toolbar .stat { color: #9fd3a8; margin-left: 6px; font-variant-numeric: tabular-nums; }
+
+/* ===== 应用框架：复刻官方 AppFrame 三列 grid + shell.bottom 行（grid-template-rows: minmax(0,1fr) auto）===== */
+.app {
+  position: absolute; top: 72px; left: 0; right: 0; bottom: 0;
+  display: grid; grid-template-columns: 276px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+  height: auto; overflow: hidden; background: var(--bg-base);
+  transition: grid-template-columns .2s ease-in-out;
+}
+.app.collapsed { grid-template-columns: 56px minmax(0, 1fr); }
+.sidebar {
+  grid-column: 1; grid-row: 1; min-width: 0; display: flex; flex-direction: column;
+  background: var(--sidebar-fill); border-right: 1px solid var(--border-l2); overflow: hidden;
+}
+.main { grid-column: 2; grid-row: 1; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+/* ===== 侧栏（现状元素，沿用 sidebar-tabs 原型复刻）===== */
+.brand { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; }
+.brand-logo {
+  flex: 1; min-width: 0; background: linear-gradient(135deg, #4176e6, #7aaaff); color: #fff; border-radius: 8px; height: 36px;
+  display: flex; flex-direction: column; justify-content: center; padding: 0 12px; letter-spacing: .12em;
+}
+.brand-logo .t1 { font-size: 11px; font-weight: 700; }
+.brand-logo .t2 { font-size: 7.5px; opacity: .85; letter-spacing: .18em; margin-top: 2px; }
+.app.collapsed .brand-logo { display: none; }
+.icon-btn { width: 28px; height: 28px; flex: none; border-radius: 6px; display: grid; place-items: center; color: var(--text-secondary); }
+.icon-btn:hover { background: var(--item-hover); color: var(--text-primary); }
+.new-session {
+  margin: 2px 12px 8px; height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  border: 1px solid var(--border-l2); border-radius: 8px; color: var(--text-primary); font-weight: 500;
+}
+.new-session:hover { background: var(--item-hover); }
+.app.collapsed .new-session { margin: 2px 10px 8px; padding: 0; justify-content: center; }
+.app.collapsed .new-session .label { display: none; }
+.seg { margin: 0 12px 8px; flex: none; background: var(--seg-track); border-radius: 8px; padding: 3px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.app.collapsed .seg { display: none; }
+.seg button { height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--text-secondary); font-weight: 500; }
+.seg button:hover { color: var(--text-primary); }
+.seg button[aria-selected="true"] { background: var(--seg-active); color: var(--text-primary); }
+.pane { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 8px 8px; scrollbar-width: thin; }
+.nav-item, .session {
+  width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 7px;
+  color: var(--text-primary); text-align: left; position: relative;
+}
+.nav-item { height: 34px; gap: 10px; padding: 0 10px; }
+.nav-item:hover, .session:hover { background: var(--item-hover); }
+.nav-item.active, .session.selected { background: var(--item-active); }
+.nav-item .ico, .session .ico { color: var(--text-secondary); flex: none; }
+.nav-item .label, .session .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session .title { font-size: 12.5px; padding-left: 18px; }
+.session .time { color: var(--text-faint); font-size: 11.5px; flex: none; }
+.app.collapsed .nav-item { justify-content: center; padding: 0; }
+.app.collapsed .nav-item .label, .app.collapsed .nav-item .pin-btn, .app.collapsed .nav-item .chev,
+.app.collapsed .pane-workspace, .app.collapsed .ws-head { display: none; }
+.ws-head { padding: 4px 8px 8px; }
+.ws-title-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.ws-title { font-size: 12px; font-weight: 600; color: var(--text-secondary); letter-spacing: .02em; flex: 1; }
+.ws-search { display: flex; align-items: center; gap: 6px; height: 30px; background: var(--bg-base); border: 1px solid var(--border-l2); border-radius: 8px; padding: 0 8px; color: var(--text-secondary); }
+.ws-search input { flex: 1; min-width: 0; background: none; border: none; outline: none; color: var(--text-primary); font-size: 12.5px; }
+.ws-search input::placeholder { color: var(--text-faint); }
+.tree-item { width: 100%; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 7px; color: var(--text-primary); text-align: left; font-weight: 500; }
+.tree-item:hover { background: var(--item-hover); }
+.tree-item .chev { color: var(--text-faint); flex: none; transition: transform .15s; }
+.tree-item.open .chev { transform: rotate(90deg); }
+.tree-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-item .cnt { color: var(--text-faint); font-size: 11.5px; }
+.tree-group.open::before { content: ""; display: block; height: 0; }
+.tree-more { width: 100%; margin: 6px 0 2px; height: 28px; border-radius: 7px; color: var(--text-secondary); font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.tree-more:hover { background: var(--item-hover); color: var(--text-primary); }
+.account { margin: 8px 12px 12px; flex: none; height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-top: 1px solid var(--border-l2); color: var(--text-primary); text-align: left; }
+.account:hover { background: var(--item-hover); }
+.account .avatar { width: 24px; height: 24px; border-radius: 50%; flex: none; background: linear-gradient(135deg, #4176e6, #22c55e); display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
+.account .label { flex: 1; font-size: 12.5px; color: var(--text-secondary); }
+.app.collapsed .account { padding: 0; justify-content: center; margin: 8px 10px 12px; }
+.app.collapsed .account .label { display: none; }
+
+/* ===== ★ 固定按钮：行 hover 时在右端浮现；已固定的行常显实心 pin ===== */
+.pin-btn {
+  width: 22px; height: 22px; flex: none; border-radius: 5px; display: grid; place-items: center;
+  color: var(--text-secondary); opacity: 0; transition: opacity .12s; position: relative; z-index: 1;
+}
+.nav-item:hover .pin-btn, .session:hover .pin-btn, .nav-item:focus-within .pin-btn, .session:focus-within .pin-btn { opacity: 1; }
+.pin-btn:hover { background: var(--item-active); color: var(--text-primary); }
+.nav-item.pinned .pin-btn, .session.pinned .pin-btn { opacity: 1; color: var(--accent); }
+.nav-item.pinned .pin-btn:hover, .session.pinned .pin-btn:hover { color: var(--red); }
+.nav-item:hover .time, .session:hover .time { display: none; }
+.nav-item[draggable="true"], .session[draggable="true"] { cursor: grab; }
+.nav-item.dragging, .session.dragging { opacity: .45; }
+
+/* ===== 主内容区：官方默认视图 + 常驻页签视图（display 级切换）===== */
+.view { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
+.view:not(.active) { display: none; }
+.v-head { height: 46px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--border-l2); }
+.v-head .kind { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+.v-head .t { flex: 1; min-width: 0; }
+.v-head .t .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-head .t .s { font-size: 11.5px; color: var(--text-faint); margin-top: 1px; }
+.tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-l2); color: var(--text-secondary); flex: none; }
+.tag.iframe { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.proof { flex: none; font-size: 11.5px; color: var(--text-faint); padding: 5px 16px; border-bottom: 1px dashed var(--border-l2); font-variant-numeric: tabular-nums; }
+.proof b { color: var(--text-secondary); font-weight: 600; }
+.proof .ok { color: var(--green); }
+.scroller { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px; scrollbar-width: thin; }
+.bubble { max-width: 78%; padding: 9px 12px; border-radius: 10px; margin-bottom: 10px; line-height: 1.55; font-size: 12.8px; }
+.bubble.user { margin-left: auto; background: var(--accent-soft); color: var(--text-primary); }
+.bubble.bot { background: var(--sidebar-fill); border: 1px solid var(--border-l2); }
+.bubble.bot .who { font-size: 11px; color: var(--text-faint); margin-bottom: 4px; }
+.composer { flex: none; margin: 0 16px 14px; border: 1px solid var(--border-l2); border-radius: 12px; background: var(--sidebar-fill); padding: 10px 12px; }
+.composer textarea { width: 100%; height: 44px; resize: none; background: none; border: none; outline: none; color: var(--text-primary); font: inherit; font-size: 12.8px; }
+.composer .meta { display: flex; justify-content: space-between; color: var(--text-faint); font-size: 11px; margin-top: 6px; }
+.row-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-l2); border-radius: 10px; margin-bottom: 8px; background: var(--sidebar-fill); }
+.row-card .ic { width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+.row-card .n { font-weight: 600; }
+.row-card .d { font-size: 11.5px; color: var(--text-faint); margin-top: 2px; }
+.row-card .sw { margin-left: auto; width: 34px; height: 20px; border-radius: 999px; background: var(--green); position: relative; flex: none; }
+.row-card .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.hero { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; padding: 24px 18%; }
+.hero .t { text-align: center; font-size: 20px; font-weight: 600; margin-bottom: 18px; opacity: .9; }
+.hero .box { border: 1px solid var(--border-l2); border-radius: 14px; background: var(--sidebar-fill); padding: 14px; color: var(--text-faint); }
+.official-head { height: 46px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--border-l2); color: var(--text-secondary); font-size: 12.5px; }
+.official-head b { color: var(--text-primary); }
+
+/* ===== ★ 新增：shell.bottom 固定页签栏（本原型核心提案，横跨三列下方）===== */
+.tabbar {
+  grid-column: 1 / -1; grid-row: 2; height: 38px; min-width: 0; display: flex; align-items: stretch;
+  background: var(--sidebar-fill); border-top: 1px solid var(--border-l2);
+}
+.tabbar.empty { height: 30px; }
+.tabbar-lead { width: 34px; flex: none; display: grid; place-items: center; color: var(--text-faint); border-right: 1px solid var(--border-weak); }
+.tabbar-lead svg { opacity: .8; }
+.tabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; gap: 2px; padding: 4px 6px 0 4px; overflow-x: auto; overflow-y: visible; scrollbar-width: none; position: relative; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  flex: 0 1 240px; min-width: 76px; height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 6px 0 10px;
+  border-radius: 8px 8px 0 0; color: var(--text-secondary); position: relative; cursor: default; user-select: none;
+  border: 1px solid transparent; border-bottom: none; margin-top: -1px;
+}
+.tab:hover { background: var(--item-hover); color: var(--text-primary); }
+.tab.active { background: var(--bg-base); color: var(--text-primary); border-color: var(--border-l2); }
+.tab.active::before { content: ""; position: absolute; left: 8px; right: 8px; top: -1px; height: 2px; border-radius: 0 0 2px 2px; background: var(--accent); }
+.tab .k { flex: none; color: var(--text-secondary); opacity: .9; }
+.tab.active .k { color: var(--accent); }
+.tab .n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.tab .st { width: 8px; height: 8px; border-radius: 50%; flex: none; display: none; }
+.tab .st.running { display: block; background: var(--green); animation: pulse 1.4s ease-in-out infinite; }
+.tab .st.attention { display: block; background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 22%, transparent); }
+.tab .st.done { display: block; background: var(--accent); }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 55%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 0%, transparent); } }
+.tab .x { width: 20px; height: 20px; flex: none; border-radius: 5px; display: grid; place-items: center; color: var(--text-secondary); opacity: 0; }
+.tab:hover .x, .tab.active .x, .tab .st.running ~ .x, .tab .st.attention ~ .x, .tab .st.done ~ .x { opacity: 1; }
+.tab .x:hover { background: var(--item-active); color: var(--text-primary); }
+.tab.dragging { opacity: .4; }
+.tab.flash { animation: flash .5s ease-out; }
+@keyframes flash { 0% { background: color-mix(in srgb, var(--accent) 30%, transparent); } 100% { background: transparent; } }
+.drop-indicator { width: 2px; flex: none; margin: 6px -2px 4px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.drop-ghost { position: absolute; inset: 4px 6px 0 4px; border: 1px dashed var(--accent); border-radius: 8px; color: var(--accent); display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; pointer-events: none; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.tabbar-empty { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--text-faint); font-size: 12px; }
+.tabbar-empty kbd { font: inherit; border: 1px solid var(--border-l2); border-radius: 5px; padding: 0 5px; color: var(--text-secondary); }
+.tabbar-tail { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px; border-left: 1px solid var(--border-weak); }
+.tabbar-tail .cnt { color: var(--text-faint); font-size: 11.5px; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.tabbar:not(.overflowing) .tabbar-tail .arr { display: none; }
+
+/* ===== 右键菜单（固定 / 页签操作）===== */
+.ctxmenu {
+  position: fixed; z-index: 100; min-width: 180px; padding: 4px; border-radius: 10px; background: var(--menu-bg);
+  border: 1px solid var(--border-l2); box-shadow: 0 10px 30px rgba(0,0,0,.35); font-size: 12.5px;
+}
+.ctxmenu button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; text-align: left; color: var(--text-primary); }
+.ctxmenu button:hover { background: var(--item-hover); }
+.ctxmenu button.danger:hover { color: var(--red); }
+.ctxmenu .sep { height: 1px; margin: 4px 6px; background: var(--border-l2); }
+.ctxmenu .disabled { color: var(--text-faint); pointer-events: none; }
+.ctxmenu .head { padding: 5px 10px 3px; font-size: 11px; color: var(--text-faint); }
+.toast { position: fixed; right: 16px; bottom: 50px; z-index: 101; background: var(--menu-bg); color: var(--text-primary); border: 1px solid var(--border-l2); border-radius: 10px; padding: 8px 12px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,.35); animation: toast-in .18s ease-out; }
+@keyframes toast-in { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+</style>
+</head>
+<body>
+
+<div class="proto-banner">仿样原型 · 视觉参照、无约束力　|　dsh web 非 antd 栈：本原型按 bundle 提取的真实 design token 手刻复刻，界面布局/交互决策以本原型迭代结论为准，落 SPEC 时声明「无约束力」</div>
+
+<div class="proto-toolbar">
+  <span class="hint">原型演示控制（非提案 UI）：</span>
+  <button id="btn-theme">亮 / 暗主题</button>
+  <button id="btn-collapse">收起 / 展开侧栏</button>
+  <button id="btn-status">轮转会话状态</button>
+  <button id="btn-bulk">＋ 批量固定 8 个（演示溢出）</button>
+  <button id="btn-delete">模拟：删除「侧栏菜单拖动排序验证」会话</button>
+  <button id="btn-clear">清空页签</button>
+  <button id="btn-reset">恢复初始</button>
+  <span class="stat" id="dom-stat"></span>
+</div>
+
+<div class="app" id="app" data-proto-id="pinned-tabs-app-frame">
+  <!-- ===== 侧栏列（现状 + 固定入口） ===== -->
+  <aside class="sidebar" data-proto-id="pinned-tabs-sidebar">
+    <div class="brand" data-proto-id="pinned-tabs-sidebar-brand">
+      <div class="brand-logo"><span class="t1">FENIX</span><span class="t2">DEEPSEEK HARNESS</span></div>
+      <button class="icon-btn" id="btn-collapse2" title="Collapse sidebar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></button>
+    </div>
+    <button class="new-session" data-proto-id="pinned-tabs-sidebar-new-session"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"/></svg><span class="label">新会话</span></button>
+    <!-- 现有插件 fenix-dsh-sidebar-tabs 的分段控件（现状保留，与本提案共存） -->
+    <div class="seg" role="tablist" data-proto-id="pinned-tabs-sidebar-seg">
+      <button role="tab" aria-selected="false" data-pane="func">功能</button>
+      <button role="tab" aria-selected="true" data-pane="workspace">工作区</button>
+    </div>
+
+    <div class="pane pane-func" data-proto-id="pinned-tabs-sidebar-nav" hidden>
+      <button class="nav-item" draggable="true" data-pin-id="f-overview" data-pin-kind="feature" data-pin-title="概览" data-proto-id="pinned-tabs-sidebar-nav-overview"><span class="ico">◎</span><span class="label">概览</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-f-overview" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+      <button class="nav-item" draggable="true" data-pin-id="f-config" data-pin-kind="feature" data-pin-title="配置" data-proto-id="pinned-tabs-sidebar-nav-config"><span class="ico">⚙</span><span class="label">配置</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-f-config" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+      <button class="nav-item pinned" draggable="true" data-pin-id="f-plugins" data-pin-kind="feature" data-pin-title="Plugins" data-proto-id="pinned-tabs-sidebar-nav-plugins"><span class="ico">▣</span><span class="label">Plugins</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-f-plugins" title="已在页签栏（点击跳转 / 右键取消）"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+      <button class="nav-item" draggable="true" data-pin-id="f-ops" data-pin-kind="feature" data-pin-title="运维" data-proto-id="pinned-tabs-sidebar-nav-ops"><span class="ico">▤</span><span class="label">运维</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-f-ops" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+      <button class="nav-item" draggable="true" data-pin-id="f-cmd" data-pin-kind="feature" data-pin-title="命令" data-proto-id="pinned-tabs-sidebar-nav-cmd"><span class="ico">❯</span><span class="label">命令</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-f-cmd" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+      <button class="nav-item" draggable="true" data-pin-id="f-auto" data-pin-kind="feature" data-pin-title="自动化" data-proto-id="pinned-tabs-sidebar-nav-auto"><span class="ico">⟳</span><span class="label">自动化</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-f-auto" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+      <button class="nav-item" draggable="true" data-pin-id="f-help" data-pin-kind="feature" data-pin-title="帮助" data-proto-id="pinned-tabs-sidebar-nav-help"><span class="ico">?</span><span class="label">帮助</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-f-help" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+      <button class="nav-item" data-pin-id="f-more" data-pin-kind="feature" data-pin-title="更多" data-proto-id="pinned-tabs-sidebar-nav-more"><span class="ico">⋮</span><span class="label">更多</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-f-more" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+    </div>
+
+    <div class="pane pane-workspace" data-proto-id="pinned-tabs-sidebar-workspace">
+      <div class="ws-head" data-proto-id="pinned-tabs-sidebar-workspace-head">
+        <div class="ws-title-row"><span class="ws-title">WORKSPACES</span><button class="icon-btn" title="View options"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button><button class="icon-btn" title="Add workspace"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"/></svg></button></div>
+        <div class="ws-search" data-proto-id="pinned-tabs-sidebar-search"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input placeholder="搜索会话…"><span title="高级搜索">⌕+</span></div>
+      </div>
+      <div class="tree" data-proto-id="pinned-tabs-sidebar-session-tree">
+        <button class="tree-item open" data-group="g-fenixd" data-proto-id="pinned-tabs-sidebar-ws-fenixd"><span class="chev">▸</span><span class="ico">◆</span><span class="name">fenixd</span><span class="cnt">28</span></button>
+        <div class="tree-group" data-group-body="g-fenixd">
+          <button class="session pinned selected" draggable="true" data-pin-id="s1" data-pin-kind="session" data-pin-title="修复 dashboard 读路径性能" data-pin-ws="fenixd" data-proto-id="pinned-tabs-sidebar-session-s1"><span class="title">修复 dashboard 读路径性能</span><span class="time">运行中</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-s1" title="已在页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+          <button class="session pinned" draggable="true" data-pin-id="s2" data-pin-kind="session" data-pin-title="add-session-grouper 迁移器与回滚" data-pin-ws="fenixd" data-proto-id="pinned-tabs-sidebar-session-s2"><span class="title">add-session-grouper 迁移器与回滚</span><span class="time">待审批</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-s2" title="已在页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+          <button class="session" draggable="true" data-pin-id="s3" data-pin-kind="session" data-pin-title="侧栏菜单拖动排序验证" data-pin-ws="fenixd" data-proto-id="pinned-tabs-sidebar-session-s3"><span class="title">侧栏菜单拖动排序验证</span><span class="time">2h</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-s3" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+          <button class="session" draggable="true" data-pin-id="s4" data-pin-kind="session" data-pin-title="每日自检报告 12-14" data-pin-ws="fenixd" data-proto-id="pinned-tabs-sidebar-session-s4"><span class="title">每日自检报告 12-14</span><span class="time">5h</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-s4" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+        </div>
+        <button class="tree-item open" data-group="g-plugins" data-proto-id="pinned-tabs-sidebar-ws-dsh-plugins"><span class="chev">▸</span><span class="ico">◆</span><span class="name">dsh-plugins</span><span class="cnt">41</span></button>
+        <div class="tree-group" data-group-body="g-plugins">
+          <button class="session pinned" draggable="true" data-pin-id="s5" data-pin-kind="session" data-pin-title="add-sidebar-tabs-toggle 总开关联动" data-pin-ws="dsh-plugins" data-proto-id="pinned-tabs-sidebar-session-s5"><span class="title">add-sidebar-tabs-toggle 总开关联动</span><span class="time">昨天</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-s5" title="已在页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+          <button class="session" draggable="true" data-pin-id="s6" data-pin-kind="session" data-pin-title="bridge 主题通道跨帧契约" data-pin-ws="dsh-plugins" data-proto-id="pinned-tabs-sidebar-session-s6"><span class="title">bridge 主题通道跨帧契约</span><span class="time">昨天</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-s6" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+          <button class="session" draggable="true" data-pin-id="s7" data-pin-kind="session" data-pin-title="会话高级搜索降级态修复" data-pin-ws="dsh-plugins" data-proto-id="pinned-tabs-sidebar-session-s7"><span class="title">会话高级搜索降级态修复</span><span class="time">周一</span><span class="pin-btn" data-proto-id="pinned-tabs-pin-s7" title="固定到页签栏"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></span></button>
+        </div>
+        <button class="tree-item" data-group="g-desktop" data-proto-id="pinned-tabs-sidebar-ws-fenix-desktop"><span class="chev">▸</span><span class="ico">◆</span><span class="name">fenix-desktop</span><span class="cnt">17</span></button>
+        <button class="tree-item" data-group="g-showcase" data-proto-id="pinned-tabs-sidebar-ws-scheduling-showcase"><span class="chev">▸</span><span class="ico">◆</span><span class="name">scheduling-showcase</span><span class="cnt">9</span></button>
+        <button class="tree-item" data-group="g-phone" data-proto-id="pinned-tabs-sidebar-ws-cloud-phone"><span class="chev">▸</span><span class="ico">◆</span><span class="name">cloud-phone</span><span class="cnt">12</span></button>
+        <button class="tree-item" data-group="g-server" data-proto-id="pinned-tabs-sidebar-ws-fenix-server"><span class="chev">▸</span><span class="ico">◆</span><span class="name">fenix-server</span><span class="cnt">23</span></button>
+        <button class="tree-more" data-proto-id="pinned-tabs-sidebar-ws-more">显示全部 14 个工作区</button>
+      </div>
+    </div>
+
+    <button class="account" data-proto-id="pinned-tabs-sidebar-account"><span class="avatar">F</span><span class="label">fenix@icyfenix.cn</span><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg></button>
+  </aside>
+
+  <!-- ===== 主内容列：官方默认视图（无页签激活时） + 常驻页签视图 ===== -->
+  <main class="main" data-proto-id="pinned-tabs-main">
+    <section class="view view-default" data-proto-id="pinned-tabs-main-default">
+      <div class="official-head" data-proto-id="pinned-tabs-main-default-head">官方视图（未固定）· 当前：<b id="official-title">新会话</b></div>
+      <div class="hero">
+        <div class="t">有什么可以帮你？</div>
+        <div class="box">给 dsh 发消息…<div style="margin-top:26px;display:flex;gap:8px"><span style="border:1px solid var(--border-l2);border-radius:999px;padding:4px 10px;font-size:12px">工作区 fenixd</span><span style="border:1px solid var(--border-l2);border-radius:999px;padding:4px 10px;font-size:12px">GLM-5.4</span></div></div>
+        <div style="text-align:center;color:var(--text-faint);font-size:11.5px;margin-top:14px">这是官方默认视图：点击侧栏未固定项时显示，所有页签失活；页签栏仍常驻下方</div>
+      </div>
+    </section>
+
+    <section class="view" data-tab="s1" data-proto-id="pinned-tabs-main-view-s1">
+      <div class="proof" data-proto-id="pinned-tabs-view-proof-s1">常驻视图实证（演示辅助，非提案 UI）· 已挂载 <b class="t-sec">0.0s</b> · 滚动 <b class="t-scroll">0px</b> · 重建 <b class="ok">0</b> 次 · 容器 <b>iframe</b> · 切走仅 display:none，后台继续流式</div>
+      <header class="v-head"><span class="kind">💬</span><div class="t"><div class="n">修复 dashboard 读路径性能</div><div class="s">fenixd · 会话 · dsh web 嵌入实例（侧栏已隐藏）</div></div><span class="tag iframe">iframe · 常驻</span></header>
+      <div class="scroller" data-scroller><div class="bubble user">dashboard 读路径在 300+ 会话时首屏要 4s，先定位瓶颈</div><div class="bubble bot"><div class="who">dsh · 2 分钟前</div>已定位：<code>data.py</code> 的 <code>list_sessions</code> 每次全量扫 STATE.md 并同步解析 14 个工作区的会话索引。热点在 JSON 解析占 78%。建议改为增量索引 + LRU 缓存，预计首屏降到 600ms 以内。</div><div class="bubble user">按这个方案改，补一个基准测试</div><div class="bubble bot"><div class="who">dsh · 正在执行</div>正在修改 <code>core/dashboard/data.py</code>，已完成 3/5 个编辑…</div><div class="bubble bot"><div class="who">dsh · 正在执行</div><span style="color:var(--green)">● 运行中</span> 运行基准测试 <code>tests/bench_read_path.py</code>…</div></div>
+      <div class="composer" data-proto-id="pinned-tabs-composer-s1"><textarea placeholder="输入消息…（这里打的草稿在切换页签后原样保留）"></textarea><div class="meta"><span>GLM-5.4 · fenixd</span><span>Enter 发送</span></div></div>
+    </section>
+
+    <section class="view" data-tab="s2" data-proto-id="pinned-tabs-main-view-s2">
+      <div class="proof" data-proto-id="pinned-tabs-view-proof-s2">常驻视图实证（演示辅助，非提案 UI）· 已挂载 <b class="t-sec">0.0s</b> · 滚动 <b class="t-scroll">0px</b> · 重建 <b class="ok">0</b> 次 · 容器 <b>iframe</b> · 切走仅 display:none，后台继续流式</div>
+      <header class="v-head"><span class="kind">💬</span><div class="t"><div class="n">add-session-grouper 迁移器与回滚</div><div class="s">fenixd · 会话 · dsh web 嵌入实例</div></div><span class="tag" style="color:var(--amber);border-color:color-mix(in srgb,var(--amber) 45%,transparent)">待审批</span><span class="tag iframe">iframe · 常驻</span></header>
+      <div class="scroller" data-scroller><div class="bubble bot"><div class="who">dsh · 5 分钟前</div>迁移器会把散落在根目录的会话按工作区规则归档到 <code>spec/</code> 子树。执行前需要确认：对 14 个工作区全量运行，还是只处理 <code>dsh-plugins</code>？</div><div class="bubble bot" style="border-color:color-mix(in srgb,var(--amber) 50%,transparent)"><div class="who" style="color:var(--amber)">⚠ 等待你的审批</div><div style="display:flex;gap:8px;margin-top:8px"><button style="border:1px solid var(--border-l2);border-radius:7px;padding:4px 10px;background:var(--accent);color:#fff">全部运行</button><button style="border:1px solid var(--border-l2);border-radius:7px;padding:4px 10px">仅 dsh-plugins</button><button style="border:1px solid var(--border-l2);border-radius:7px;padding:4px 10px">拒绝</button></div></div></div>
+      <div class="composer" data-proto-id="pinned-tabs-composer-s2"><textarea placeholder="输入消息…"></textarea><div class="meta"><span>GLM-5.4 · fenixd</span><span>Enter 发送</span></div></div>
+    </section>
+
+    <section class="view" data-tab="f-plugins" data-proto-id="pinned-tabs-main-view-f-plugins">
+      <div class="proof" data-proto-id="pinned-tabs-view-proof-f-plugins">常驻视图实证（演示辅助，非提案 UI）· 已挂载 <b class="t-sec">0.0s</b> · 滚动 <b class="t-scroll">0px</b> · 重建 <b class="ok">0</b> 次 · 容器 <b>iframe</b> · 功能面板与官方同源</div>
+      <header class="v-head"><span class="kind">▣</span><div class="t"><div class="n">Plugins</div><div class="s">功能面板 · dsh web 嵌入实例</div></div><span class="tag iframe">iframe · 常驻</span></header>
+      <div class="scroller" data-scroller><div class="row-card"><span class="ic">▣</span><div><div class="n">fenix-dsh-sidebar-tabs</div><div class="d">侧栏「功能 / 工作区」双 Tab 切换 · 0.2.0</div></div><span class="sw"></span></div><div class="row-card"><span class="ic">▣</span><div><div class="n">fenix-dsh-session-grouper</div><div class="d">会话按工作区规则归档与分组 · 0.1.2</div></div><span class="sw"></span></div><div class="row-card"><span class="ic">▣</span><div><div class="n">fenix-dsh-dashboard-bridge</div><div class="d">fenix dashboard 以 iframe 嵌入 dsh web · 0.3.1</div></div><span class="sw"></span></div><div class="row-card"><span class="ic">▣</span><div><div class="n">fenix-dsh-pinned-tabs</div><div class="d">主区下方常驻固定页签栏 · <span style="color:var(--accent)">本提案</span></div></div><span class="sw"></span></div></div>
+    </section>
+
+    <section class="view" data-tab="s5" data-proto-id="pinned-tabs-main-view-s5">
+      <div class="proof" data-proto-id="pinned-tabs-view-proof-s5">常驻视图实证（演示辅助，非提案 UI）· 已挂载 <b class="t-sec">0.0s</b> · 滚动 <b class="t-scroll">0px</b> · 重建 <b class="ok">0</b> 次 · 容器 <b>iframe</b> · 切走仅 display:none，后台继续流式</div>
+      <header class="v-head"><span class="kind">💬</span><div class="t"><div class="n">add-sidebar-tabs-toggle 总开关联动</div><div class="s">dsh-plugins · 会话 · dsh web 嵌入实例</div></div><span class="tag iframe">iframe · 常驻</span></header>
+      <div class="scroller" data-scroller><div class="bubble bot"><div class="who">dsh · 昨天</div>总开关联动的 18 个场景已在隔离 profile 全部通过，证据在 <code>.fenix/verify-evidence/add-sidebar-tabs-toggle/</code>。等你确认后合并。</div></div>
+      <div class="composer" data-proto-id="pinned-tabs-composer-s5"><textarea placeholder="输入消息…"></textarea><div class="meta"><span>GLM-5.4 · dsh-plugins</span><span>Enter 发送</span></div></div>
+    </section>
+  </main>
+
+  <!-- ===== ★ 新增：shell.bottom 固定页签栏 ===== -->
+  <footer class="tabbar" id="tabbar" data-proto-id="pinned-tabs-bar">
+    <div class="tabbar-lead" title="固定页签（悬停侧栏项点 📌 / 右键 / 拖拽到这里）" data-proto-id="pinned-tabs-bar-lead"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg></div>
+    <div class="tabs" id="tabs" data-proto-id="pinned-tabs-bar-tabs">
+      <div class="tab active" draggable="true" data-tab="s1" data-proto-id="pinned-tabs-tab-s1"><span class="k">💬</span><span class="n" title="修复 dashboard 读路径性能">修复 dashboard 读路径性能</span><span class="st running" data-proto-id="pinned-tabs-tab-s1-status" title="运行中"></span><button class="x" data-close="s1" data-proto-id="pinned-tabs-tab-s1-close" title="关闭（销毁 DOM）"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+      <div class="tab" draggable="true" data-tab="s2" data-proto-id="pinned-tabs-tab-s2"><span class="k">💬</span><span class="n" title="add-session-grouper 迁移器与回滚">add-session-grouper 迁移器与回滚</span><span class="st attention" data-proto-id="pinned-tabs-tab-s2-status" title="待审批"></span><button class="x" data-close="s2" data-proto-id="pinned-tabs-tab-s2-close" title="关闭（销毁 DOM）"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+      <div class="tab" draggable="true" data-tab="f-plugins" data-proto-id="pinned-tabs-tab-f-plugins"><span class="k">▣</span><span class="n">Plugins</span><button class="x" data-close="f-plugins" data-proto-id="pinned-tabs-tab-f-plugins-close" title="关闭（销毁 DOM）"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+      <div class="tab" draggable="true" data-tab="s5" data-proto-id="pinned-tabs-tab-s5"><span class="k">💬</span><span class="n" title="add-sidebar-tabs-toggle 总开关联动">add-sidebar-tabs-toggle 总开关联动</span><button class="x" data-close="s5" data-proto-id="pinned-tabs-tab-s5-close" title="关闭（销毁 DOM）"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+    </div>
+    <div class="tabbar-empty" id="tabbar-empty" data-proto-id="pinned-tabs-bar-empty-hint" hidden>还没有固定页签 — 悬停左侧会话或功能菜单点 <kbd>📌</kbd>、右键「固定到页签栏」，或直接拖拽到这里。固定后常驻不销毁，关闭页签才销毁。</div>
+    <div class="tabbar-tail"><span class="cnt" id="tab-cnt" data-proto-id="pinned-tabs-bar-count">4</span><button class="icon-btn arr" id="btn-overflow" data-proto-id="pinned-tabs-bar-overflow" title="全部页签"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg></button></div>
+  </footer>
+</div>
+
+<div class="ctxmenu" id="ctxmenu" data-proto-id="pinned-tabs-context-menu" hidden></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const PIN_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5l5 5-1.4 1.4-.7-.2-2.8 2.8.3 2.5-1.4 1.4-2.8-2.8-3.5 3.5-.9-.9 3.5-3.5-2.8-2.8L3.4 6.7l2.5.3 2.8-2.8-.2-.7z"/></svg>';
+  const X_SVG = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
+  const KIND_ICON = { session: '💬', feature: '▣' };
+  const STATUS_LABEL = { running: '运行中', attention: '待审批', done: '刚完成', idle: '' };
+  const STATUS_ROW = { running: '运行中', attention: '待审批', done: '刚完成' };
+  const app = $('#app'), tabbar = $('#tabbar'), tabsEl = $('#tabs'), mainEl = $('.main'), ctxmenu = $('#ctxmenu');
+
+  // 页签状态（固定集合顺序即页签顺序；视图 DOM 常驻于 .main，仅 close 时移除）
+  const state = { order: ['s1', 's2', 'f-plugins', 's5'], active: 's1', mounted: {}, rebuild: {}, sidebarPane: 'workspace' };
+  const initialOrder = state.order.slice();
+  let idSeq = 0;
+
+  const rowOf = id => $(`[data-pin-id="${id}"]`, $('.sidebar'));
+  const viewOf = id => $(`.view[data-tab="${id}"]`, mainEl);
+  const metaOf = id => { const r = rowOf(id); return r ? { kind: r.dataset.pinKind, title: r.dataset.pinTitle, ws: r.dataset.pinWs || '' } : null; };
+
+  function activate(id, flash) {
+    state.active = id;
+    $$('.view', mainEl).forEach(v => v.classList.toggle('active', v.dataset.tab === id));
+    $$('.tab', tabsEl).forEach(t => { t.classList.toggle('active', t.dataset.tab === id); t.setAttribute('aria-selected', t.dataset.tab === id ? 'true' : 'false'); });
+    $$('.session', $('.sidebar')).forEach(s => s.classList.toggle('selected', s.dataset.pinId === id));
+    const off = $('.view-default', mainEl);
+    if (off) off.classList.toggle('active', !id);
+    if (flash) { const t = $(`.tab[data-tab="${id}"]`, tabsEl); if (t) { t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash'); } }
+    updateOverflow();
+  }
+
+  function buildView(id, meta) {
+    const v = document.createElement('section');
+    v.className = 'view'; v.dataset.tab = id; v.setAttribute('data-proto-id', `pinned-tabs-main-view-${id}`);
+    const isS = meta.kind === 'session';
+    v.innerHTML = `<div class="proof" data-proto-id="pinned-tabs-view-proof-${id}">常驻视图实证（演示辅助，非提案 UI）· 已挂载 <b class="t-sec">0.0s</b> · 滚动 <b class="t-scroll">0px</b> · 重建 <b class="ok">0</b> 次 · 容器 <b>iframe</b> · 切走仅 display:none</div>
+      <header class="v-head"><span class="kind">${KIND_ICON[meta.kind]}</span><div class="t"><div class="n">${esc(meta.title)}</div><div class="s">${esc(meta.ws || '功能')}${isS ? ' · 会话 · dsh web 嵌入实例' : '面板 · dsh web 嵌入实例'}</div></div><span class="tag iframe">iframe · 常驻</span></header>
+      <div class="scroller" data-scroller><div class="bubble bot"><div class="who">dsh · 示例</div>「${esc(meta.title)}」的会话内容在此（假数据）。本视图自固定起常驻 DOM，切换页签只做 display 切换，不重新加载。</div></div>
+      ${isS ? `<div class="composer" data-proto-id="pinned-tabs-composer-${id}"><textarea placeholder="输入消息…（草稿跨切换保留）"></textarea><div class="meta"><span>GLM-5.4 · ${esc(meta.ws)}</span><span>Enter 发送</span></div></div>` : ''}`;
+    mainEl.appendChild(v);
+    state.mounted[id] = performance.now(); state.rebuild[id] = 0;
+    v.querySelector('[data-scroller]').addEventListener('scroll', updateProof);
+    return v;
+  }
+
+  function pin(id, index, via) {
+    const meta = metaOf(id); if (!meta) return;
+    const existing = state.order.includes(id);
+    if (existing) { if (typeof index === 'number') { state.order.splice(state.order.indexOf(id), 1); state.order.splice(Math.max(0, Math.min(index, state.order.length)), 0, id); } activate(id, true); renderTabs(); return; }
+    if (!viewOf(id)) buildView(id, meta);
+    if (typeof index === 'number') state.order.splice(Math.max(0, Math.min(index, state.order.length)), 0, id); else state.order.push(id);
+    rowOf(id)?.classList.add('pinned');
+    renderTabs(); activate(id, true);
+    toast(`已固定：${meta.title}${via ? `（${via}）` : ''}`);
+  }
+
+  function closeTab(id, via) {
+    const i = state.order.indexOf(id); if (i < 0) return;
+    const meta = metaOf(id); const wasActive = state.active === id;
+    state.order.splice(i, 1);
+    const v = viewOf(id); if (v) v.remove();  // ★ 只有这里销毁视图 DOM
+    delete state.mounted[id]; delete state.rebuild[id];
+    rowOf(id)?.classList.remove('pinned');
+    if (wasActive) { const next = state.order[i] ?? state.order[i - 1] ?? null; state.active = next; activate(next); }
+    renderTabs(); updateOverflow();
+    toast(`已关闭并销毁：${meta ? meta.title : id}（视图 DOM 节点已移除）${via ? ` · ${via}` : ''}`);
+  }
+
+  function renderTabs() {
+    tabsEl.innerHTML = '';
+    state.order.forEach(id => {
+      const meta = metaOf(id) || { kind: 'session', title: id };
+      const row = rowOf(id); const st = row?.dataset.status || (id === 's1' ? 'running' : id === 's2' ? 'attention' : 'idle');
+      const t = document.createElement('div');
+      t.className = 'tab'; t.draggable = true; t.dataset.tab = id; t.setAttribute('role', 'tab'); t.setAttribute('data-proto-id', `pinned-tabs-tab-${id}`);
+      t.innerHTML = `<span class="k">${KIND_ICON[meta.kind] || '▣'}</span><span class="n" title="${esc(meta.title)}">${esc(meta.title)}</span><span class="st ${st}" data-proto-id="pinned-tabs-tab-${id}-status" title="${STATUS_LABEL[st] || ''}"></span><button class="x" data-close="${id}" data-proto-id="pinned-tabs-tab-${id}-close" title="关闭（销毁 DOM）">${X_SVG}</button>`;
+      tabsEl.appendChild(t);
+    });
+    $('#tabbar-empty').hidden = state.order.length > 0;
+    tabbar.classList.toggle('empty', state.order.length === 0);
+    $('#tab-cnt').textContent = state.order.length;
+    $$('.tab', tabsEl).forEach(t => { t.classList.toggle('active', t.dataset.tab === state.active); t.setAttribute('aria-selected', t.dataset.tab === state.active ? 'true' : 'false'); });
+    updateOverflow();
+  }
+
+  // ===== 溢出：页签收缩到 min-width 后横向滚动；尾部显示计数 =====
+  function updateOverflow() { tabbar.classList.toggle('overflowing', tabsEl.scrollWidth > tabsEl.clientWidth + 1); }
+
+  // ===== 侧栏行：单击=官方导航或跳转已固定页签；pin 按钮=固定/取消 =====
+  function onRowClick(e) {
+    const row = e.target.closest('[data-pin-id]'); if (!row) return;
+    const id = row.dataset.pinId;
+    if (e.target.closest('.pin-btn')) { e.stopPropagation(); state.order.includes(id) ? closeTab(id, '取消固定') : pin(id, undefined, '悬停 📌'); return; }
+    if (state.order.includes(id)) { activate(id, true); return; }
+    state.active = null; activate(null);
+    $('#official-title').textContent = row.dataset.pinTitle;
+    $$('.session', $('.sidebar')).forEach(s => s.classList.toggle('selected', s === row));
+  }
+  function onRowContext(e) {
+    const row = e.target.closest('[data-pin-id]'); if (!row) return;
+    e.preventDefault();
+    const id = row.dataset.pinId; const pinned = state.order.includes(id);
+    showMenu(e.clientX, e.clientY, [
+      { label: pinned ? '跳到已固定页签' : '固定到页签栏', icon: PIN_SVG, act: () => pinned ? activate(id, true) : pin(id, undefined, '右键菜单') },
+      ...(pinned ? [{ label: '取消固定（关闭页签）', icon: X_SVG, danger: true, act: () => closeTab(id, '右键菜单') }] : [])
+    ]);
+  }
+
+  // ===== 页签：单击激活 / 中键关闭 / 右键菜单 / 拖动排序 =====
+  function onTabClick(e) {
+    const t = e.target.closest('.tab'); if (!t) return;
+    if (e.target.closest('.x')) { closeTab(t.dataset.tab, '×'); return; }
+    activate(t.dataset.tab);
+  }
+  function onTabAux(e) { if (e.button !== 1) return; const t = e.target.closest('.tab'); if (!t) return; e.preventDefault(); closeTab(t.dataset.tab, '中键'); }
+  function onTabContext(e) {
+    const t = e.target.closest('.tab'); if (!t) return; e.preventDefault();
+    const id = t.dataset.tab; const i = state.order.indexOf(id);
+    showMenu(e.clientX, e.clientY, [
+      { head: metaOf(id)?.title || id },
+      { label: '关闭页签', icon: X_SVG, act: () => closeTab(id, '右键菜单') },
+      { label: '关闭其他', act: () => { [...state.order].filter(x => x !== id).forEach(x => closeTab(x)); } },
+      { label: '关闭右侧全部', cls: i >= state.order.length - 1 ? 'disabled' : '', act: () => { [...state.order.slice(i + 1)].forEach(x => closeTab(x)); } }
+    ]);
+  }
+
+  // ===== 拖拽：侧栏行 → 页签栏固定；页签 → 页签栏内排序 =====
+  let dragSrc = null;
+  document.addEventListener('dragstart', e => {
+    const row = e.target.closest('[data-pin-id]'); const tab = e.target.closest('.tab');
+    if (row) { dragSrc = { type: 'pin', id: row.dataset.pinId }; row.classList.add('dragging'); }
+    else if (tab) { dragSrc = { type: 'tab', id: tab.dataset.tab }; tab.classList.add('dragging'); }
+    else return;
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragSrc.id);
+  });
+  document.addEventListener('dragend', () => { dragSrc = null; $$('.dragging').forEach(el => el.classList.remove('dragging')); clearDrop(); });
+  function clearDrop() { $$('.drop-indicator,.drop-ghost', tabsEl).forEach(n => n.remove()); }
+  function dropIndexFor(x) {
+    const tabs = $$('.tab', tabsEl); let idx = tabs.length;
+    for (let i = 0; i < tabs.length; i++) { const r = tabs[i].getBoundingClientRect(); if (x < r.left + r.width / 2) { idx = i; break; } }
+    return idx;
+  }
+  tabsEl.addEventListener('dragover', e => {
+    if (!dragSrc) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    clearDrop();
+    if (dragSrc.type === 'pin' && state.order.includes(dragSrc.id)) return;
+    const idx = dropIndexFor(e.clientX);
+    if ($$('.tab', tabsEl).length === 0) { const g = document.createElement('div'); g.className = 'drop-ghost'; g.innerHTML = `${PIN_SVG} 松开固定到这里`; tabsEl.appendChild(g); return; }
+    const ind = document.createElement('div'); ind.className = 'drop-indicator'; ind.dataset.protoId = 'pinned-tabs-drop-indicator';
+    const tabs = $$('.tab', tabsEl); idx >= tabs.length ? tabsEl.appendChild(ind) : tabsEl.insertBefore(ind, tabs[idx]);
+  });
+  tabsEl.addEventListener('dragleave', e => { if (!tabsEl.contains(e.relatedTarget)) clearDrop(); });
+  tabsEl.addEventListener('drop', e => {
+    if (!dragSrc) return; e.preventDefault();
+    const idx = dropIndexFor(e.clientX); clearDrop();
+    if (dragSrc.type === 'pin') pin(dragSrc.id, idx, '拖拽到页签栏');
+    else { const from = state.order.indexOf(dragSrc.id); if (from >= 0) { state.order.splice(from, 1); const to = dropIndexFor(e.clientX); state.order.splice(Math.max(0, Math.min(to, state.order.length)), 0, dragSrc.id); renderTabs(); } }
+  });
+
+  // ===== 右键菜单 =====
+  let menuItems = [];
+  function showMenu(x, y, items) {
+    menuItems = items; ctxmenu.innerHTML = '';
+    items.forEach((it, i) => {
+      if (it.head) { const h = document.createElement('div'); h.className = 'head'; h.textContent = it.head; ctxmenu.appendChild(h); return; }
+      if (it.sep) { const s = document.createElement('div'); s.className = 'sep'; ctxmenu.appendChild(s); return; }
+      const b = document.createElement('button'); b.className = `${it.danger ? 'danger' : ''} ${it.cls || ''}`; b.innerHTML = `${it.icon || ''}<span>${esc(it.label)}</span>`; b.dataset.i = i; ctxmenu.appendChild(b);
+    });
+    ctxmenu.hidden = false;
+    const w = ctxmenu.offsetWidth, h = ctxmenu.offsetHeight;
+    ctxmenu.style.left = Math.min(x, innerWidth - w - 8) + 'px'; ctxmenu.style.top = Math.min(y, innerHeight - h - 8) + 'px';
+  }
+  ctxmenu.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b) return; hideMenu(); menuItems[+b.dataset.i]?.act?.(); });
+  function hideMenu() { ctxmenu.hidden = true; }
+  document.addEventListener('pointerdown', e => { if (!ctxmenu.contains(e.target)) hideMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hideMenu(); });
+
+  // ===== 溢出菜单（尾部 ▾）=====
+  $('#btn-overflow').addEventListener('click', e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    showMenu(r.right - 200, r.top - 8, [{ head: `全部页签（${state.order.length}）` }, ...state.order.map(id => ({ label: (metaOf(id)?.title || id) + (id === state.active ? '  · 当前' : ''), icon: `<span style="width:8px;height:8px;border-radius:50%;background:${id === state.active ? 'var(--accent)' : 'var(--border-l2)'};display:inline-block"></span>`, act: () => activate(id, true) }))]);
+    ctxmenu.style.top = (r.top - ctxmenu.offsetHeight - 6) + 'px';
+  });
+
+  // ===== 侧栏事件绑定（功能 / 工作区 pane 行共用）=====
+  $('.sidebar').addEventListener('click', onRowClick);
+  $('.sidebar').addEventListener('contextmenu', onRowContext);
+  tabsEl.addEventListener('click', onTabClick);
+  tabsEl.addEventListener('auxclick', onTabAux);
+  tabsEl.addEventListener('contextmenu', onTabContext);
+
+  // 现有插件 fenix-dsh-sidebar-tabs 的分段切换（现状复刻）
+  $$('.seg button').forEach(b => b.addEventListener('click', () => {
+    $$('.seg button').forEach(x => x.setAttribute('aria-selected', x === b ? 'true' : 'false'));
+    $('.pane-func').hidden = b.dataset.pane !== 'func'; $('.pane-workspace').hidden = b.dataset.pane !== 'workspace';
+  }));
+  $$('.tree-item[data-group]').forEach(t => t.addEventListener('click', () => { const body = $(`[data-group-body="${t.dataset.group}"]`); if (!body) return; const open = t.classList.toggle('open'); body.hidden = !open; }));
+
+  // ===== 常驻实证条：仅更新当前可见视图的数值；mounted/rebuild 不随切换变化 =====
+  function updateProof() {
+    const v = $('.view.active', mainEl); if (!v) return;
+    const id = v.dataset.tab; if (!(id in state.mounted)) return;
+    const sec = v.querySelector('.t-sec'); if (!sec) return;
+    sec.textContent = ((performance.now() - state.mounted[id]) / 1000).toFixed(1) + 's';
+    const sc = v.querySelector('[data-scroller]'); v.querySelector('.t-scroll').textContent = sc ? Math.round(sc.scrollTop) + 'px' : '0px';
+    v.querySelector('.ok').textContent = state.rebuild[id];
+  }
+  setInterval(updateProof, 200);
+
+  // ===== 演示控制 =====
+  let toastEl = null, toastTimer = null;
+  function toast(msg) {
+    if (!toastEl) { toastEl = document.createElement('div'); toastEl.className = 'toast'; document.body.appendChild(toastEl); }
+    toastEl.textContent = msg; toastEl.style.animation = 'none'; void toastEl.offsetWidth; toastEl.style.animation = '';
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl?.remove(); toastEl = null; }, 2600);
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function updateStat() { const n = $$('.view', mainEl).length - ($('.view-default') ? 1 : 0); $('#dom-stat').textContent = `常驻页签视图 DOM：${n} 个（关闭即减少）`; }
+  new MutationObserver(updateStat).observe(mainEl, { childList: true });
+
+  $('#btn-theme').addEventListener('click', () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'dark' ? 'light' : 'dark'; });
+  const toggleCollapse = () => app.classList.toggle('collapsed');
+  $('#btn-collapse').addEventListener('click', toggleCollapse); $('#btn-collapse2').addEventListener('click', toggleCollapse);
+  $('#btn-status').addEventListener('click', () => {
+    const cycle = { idle: 'running', running: 'attention', attention: 'done', done: 'idle' };
+    state.order.filter(id => (metaOf(id)?.kind === 'session')).forEach(id => { const row = rowOf(id); if (!row) return; const cur = row.dataset.status || (id === 's1' ? 'running' : id === 's2' ? 'attention' : 'idle'); const next = cycle[cur]; row.dataset.status = next; const t = $(`.time`, row); if (t) t.textContent = STATUS_ROW[next] || ''; });
+    renderTabs();
+  });
+  $('#btn-bulk').addEventListener('click', () => {
+    ['f-config', 'f-ops', 's3', 's4', 's6', 's7', 'f-cmd', 'f-help'].forEach(id => { if (!state.order.includes(id)) pin(id); });
+    toast('已批量固定 8 个页签（演示溢出收缩与横向滚动）');
+  });
+  $('#btn-delete').addEventListener('click', () => {
+    const row = rowOf('s3'); if (!row) { toast('会话已删除'); return; }
+    row.remove(); if (state.order.includes('s3')) closeTab('s3', '会话已删除 → 页签自动关闭'); else toast('「侧栏菜单拖动排序验证」已删除（未固定，无页签影响）');
+  });
+  $('#btn-clear').addEventListener('click', () => { [...state.order].forEach(id => closeTab(id)); state.active = null; activate(null); $('#official-title').textContent = '新会话'; });
+  $('#btn-reset').addEventListener('click', () => location.reload());
+  window.addEventListener('resize', updateOverflow);
+
+  // 初始：为初始页签登记挂载时刻（模拟冷启动恢复固定集合）
+  state.order.forEach(id => { state.mounted[id] = performance.now(); state.rebuild[id] = 0; });
+  $$('.view', mainEl).forEach(v => { const sc = v.querySelector('[data-scroller]'); if (sc) sc.addEventListener('scroll', updateProof); });
+  activate('s1'); updateStat();
+
+  // 批注器面板停靠位微调：其默认 right:12px/bottom:12px 会压住底部页签栏右端（本原型核心交互区）。
+  // annotator.js 原文件不改，仅向其 open shadow root 注入一条覆盖样式：面板上移到 38px 页签栏之上（+12px 间距）。
+  window.addEventListener('DOMContentLoaded', () => {
+    const host = document.getElementById('fpa-root');
+    if (!host || !host.shadowRoot) return;
+    const st = document.createElement('style');
+    st.textContent = '.fpa-panel{bottom:50px}';
+    host.shadowRoot.appendChild(st);
+  });
+})();
+</script>
+<script src="annotator.js" defer></script>
+</body>
+</html>
