@@ -1587,3 +1587,38 @@
   - 证据：三次续审 manifest（.fenix/code-review/）redispatch_of 均为 code-review-1796547639（12-06 窗口审查，17 文件）：12-07 覆 1 文件 fenix-dsh-auth/index.js、12-11 覆 2 文件 bridge host/index.ts 与 upgrade.ts、12-14 15:54 覆最后 1 文件 specs/add-pinned-tabs-bar/prototype/annotator.js；末轮 run 产出 4 条新发现（1 minor + 3 info，result 自述）；升级告警 901d849c1277（code_review_writeoff_resume_unresolved：连续 2 轮派发未收敛已清锚）；代码锚点 _claim_writeoff_resume_dispatch（.fenix/core/admin_monitor.py:3650）自述 attempts 只封顶「零进展重派」，续审轮落部分覆盖会被抢救重写为新锚并清零计数。
   - 调查评估：问题源：code-review 台账的核销续审车道。已核实：派发链、末轮覆盖对象与新发现、清锚升级均成立；机制有界收敛（attempts 封顶零进展），清锚后「下一常规周期兜底」为设计内出口。未裁决点（多假说并存）：末轮已审完最后 1 文件并落了 4 条发现却仍记零进展，具体失配在落账写入失败还是覆盖判定口径，证据不足以裁决。与存量关系：知识域无核销锚条目；12-14 自省「人工裁决通道无收敛机制」覆盖告警堆积形态，本条是特定车道的收敛细节、不重复。结论：单次损失小（窗口内 1 次派发，run 仅 173KB），但「审完最后文件仍零进展」的形态值得取证，够格小立项。
   - 建议：给续审零进展判定加日志明细（轮次、已审文件、落账增量、判零进展命中的条件），下轮复现即可裁决；并评估锚龄超 7 天且剩余不足等于 1 文件时并入下一常规窗口全量清单（免点派）。
+
+## 2026-12-16
+
+### 浪费
+- **判定车道停滞 2277 秒，告警触发仍零动作**
+  - 影响：planner-judge（验证场景计划的判定车道）本窗口 7 个 run 的 API 停滞（模型往返长时间无响应的纯空等）合计 2277 秒约 38 分钟，超过该车道 30 分钟日累计阈值，全部为无产出等待；较昨日窗口（全车道散布 3761 秒）形态收敛为单车道集中——判定循环 9 轮里 7 轮中招。
+  - 证据：车道级日汇总行（数据摘要第 6 节）：planner-judge total=2277.0s runs=7 max=252.3s 已超 30 分钟阈值；逐 run 回源：窗口内 4 个 judge run 的 run_metrics 终态行实测停滞 833.0s（planner-judge-add-pinned-tabs-bar-1797300765-a1，占墙钟 52.4%）/351.1s（1797302356-a1）/75.4s（1797303522-a1）/321.7s（1797304599-a1），窗口边缘 3 个取自 api-stall 聚合行 251.5s/305.2s/139.0s，合计 2276.9s 与汇总行自洽；新车道级告警 b100ae901cdb（lane_stall_daily_budget：车道 API 停滞日累计超阈值，info 级）02:58 触发时已报 1880s，处置动作仅「留痕供 Dashboard 展示」。
+  - 调查评估：问题源：add-pinned-tabs-bar 的验证场景判定循环（planner-judge 车道）。已核实：停滞数字逐 run 回源自 .fenix/runs/archive 各 jsonl 的 run_metrics 终态行与告警 evidence，车道汇总与逐 run 之和自洽。与存量工作关系：昨日回顾已立项「API 停滞吞噬 63 分钟墙钟」（建议车道候选环增停滞触发换道，状态待处理），本条不重复立项，仅补充两个增量事实——停滞从全车道散布收敛到 judge 单车道集中复发，且框架已新增 lane_stall_daily_budget 车道级聚合告警但动作面仍为零（info 只留痕）。根因归属与昨日条目一致：停滞型慢不触发换道、只在 run 后告警；provider 拥塞为候选归因、逐 gap 无字段可裁决，本条不依赖该归因。结论：复发证据确凿，价值在为昨日立项提供首批适用车道与告警动作面的落点。
+  - 建议：昨日已立项的停滞换道提案执行时，把 planner-judge 车道列为首批适用范围（本窗口日累计最高的车道）；同时将 lane_stall_daily_budget 从纯留痕升级为动作触发——超阈值后对同车道后续判定 run 启用合批判定或错峰重试，并在 run_metrics 记录动作次数供复盘。
+
+- **单 spec 烧至 92.6% 预算，告警后零处置**
+  - 影响：add-pinned-tabs-bar 单 spec 累计 input token 达 92.59M（预算 100M 的 92.6%），80% 提醒告警触发后到 spec 收尾又继续消耗约 11M；主体 run 实测成本合计约 $79.9（run 级 cost_usd 加总口径），其中判定循环 9 轮占 $36.71（46%）——预算告警在本框架中是死信：只落台账，无通知、无动作、无复盘。
+  - 证据：告警 33eea813924b（token_budget：spec 预算 80% 提醒）12-15 02:53 触发，evidence _tokens_in=81673741、ratio=81.7%，handled=False 至窗口结束无处置记录；STATE.md add-pinned-tabs-bar 条目 _tokens_in=92592309（终值 92.6%）；run 级成本实测（.fenix/runs/archive 各 jsonl result 行 total_cost_usd）：planner-judge 9 轮合计 $36.71、实现车道中断重跑两轮 $37.60（impl-add-pinned-tabs-bar-1797234804-a1 $16.68 + a2 $20.92）、验证修复轮 $3.87、admin $1.69，合计 $79.87；数据摘要第 3 节确认该告警为窗口内 2 条未处理升级之一。
+  - 调查评估：问题源：add-pinned-tabs-bar 的 token 预算监控闭环。已核实：告警数字与 STATE 终值均回源；$79.87 为 5 类 13 个 run 的 result 行 cost_usd 加总（不含 spec-review、knowledge-distiller 等无 cost 记录的 run，属下界）。成本构成评估：两轮巨型实现 run 中 a1 被 429 限流打断（昨日条目已查实）、a2 续用 a1 分支现场完成 merge，重跑浪费有限；真正占比最高的是判定循环 9 轮 $36.71——单轮均 $4.1、其中 1797296645-a1 单轮 $9.78（244 turns），判定轮全量重读上下文的模式值得审视。与存量工作关系：昨日「人工裁决通道无收敛机制」条目覆盖告警无响应的通道形态，本条不重复其结论；但 token 预算维度昨日与既有 todo 均无条目，属新缺口。结论：spec 已自然收尾未爆预算，无即时损失，但「预算告警零动作 + 消耗构成无复盘」的敞口在每个大 spec 都会复发（复发敞口=上次实测 92.59M token / 约 $80 单 spec）。
+  - 建议：预算告警接入外置通知渠道（与人工通道条目的触达机制一并落地）；spec 转 pushed 终态时自动在 STATE 或 verify-progress 落一份车道级成本构成快照（run 数、token、cost_usd 按 agent_type 拆分）；评估 planner-judge 判定轮的上下文瘦身（连续判定轮共享增量上下文而非每轮全量重读）。
+
+### 失误
+- **fast-track 结果文件被硬校验打回重派一轮**
+  - 影响：fix-pinned-tabs-popup-and-session-race 首轮 fast-track run（32 分钟、429 turns、$17.59）产出的结果文件因非 PASS 场景缺合法 classification/evidence 被框架硬校验整文件拒收，重派第二轮纯修复性 run 消耗 376 秒、$2.75；第一轮 run 内自校验（result_gate selfcheck）实际执行过却以 ModuleNotFoundError 失败退出，run 带着违规结果文件照常收尾。
+  - 证据：daemon ERROR（fenixd.log 行 17486）2026-12-15T03:56:36Z：fast-track 硬校验不通过，场景 ptb-coexist-sidebar-tabs-pin-both-modes（官方分段控件两态共装回归场景）非 PASS 却无合法 classification 与 evidence；首轮 run jsonl（impl-fix-pinned-tabs-popup-and-session-race-1797305063-a1）实测含 `selfcheck exit=1` 与 `ModuleNotFoundError: No module named 'core.agent_runner'`——selfcheck 从 worktree cwd 运行 import 必败；第二轮 jsonl（1797306997-a1）记录 agent 试错后定位「module lives there — cd /root/fenixd && python3 -m core.agent_runner.result_gate --selfcheck」，随后 selfcheck PASS；merge 提交 ed1db13（12-15 12:02 本地）自述「result_gate selfcheck PASS + validate_fast_track_result 对设计集15/15零违规」。重派零间隙：首轮 03:56:36Z 结束、次轮 03:56:37Z 开跑。
+  - 调查评估：问题源：fix-pinned-tabs-popup-and-session-race 验证收尾轮的 result_gate（fast-track 结果文件合规自校验器）运行环境约定。已核实事实构成完整因果链：run1 selfcheck exit=1（模块不可 import）→ 违规结果文件照常提交 → 框架侧 validate_fast_track_result 打回 → 零间隙重派 → run2 自行找到 /root/fenixd 运行点后 PASS。根因裁决为系统性缺口而非一次性失误：selfcheck 的正确 cwd（/root/fenixd，daemon 内嵌框架代码所在地，worktree 内无 core/）在 fast-track 任务载荷与知识域均无记载，第二轮靠 agent 试错恢复、属运气而非机制。与存量工作关系：verify 契约「非 PASS 场景 MUST 带 classification/evidence」是既有规则且框架硬校验防线有效拦截，缺的是 run 内自检可执行的 cwd 约定；spec/changes 活跃区无相关立项。结论：本轮损失 $2.75/376 秒，同类 run 每次都会复发同型失败。
+  - 建议：fast-track 车道任务载荷固化一行 cwd 约定：result_gate selfcheck 必须从 /root/fenixd 运行（`cd /root/fenixd && python3 -m core.agent_runner.result_gate --selfcheck <结果文件>`，第二轮已实证该路径可行）；同时把该约定蒸馏进验证相关知识域能力页，防后续车道再以整轮重派为学费。
+
+- **冻结场景文件 3 场景定义与备份双缺失，靠 run 内重建**
+  - 影响：fix-pinned-tabs-popup-and-session-race 首轮验证出题时，设计集 4 个新增场景中的 3 个（拖拽固定到页签栏、溢出收缩与下拉、右键菜单关闭其他）在冻结场景文件中无 steps 定义、备份文件同样缺定义，pm_engine（验证计划引擎）按「宁少验一个，不写必败文件」止损剔除；后由 run 内按 tasks.md 的 delta 指令重建，最终 15/15 全验——本轮无实际验证缩水，但暴露冻结场景文件写入原子性与备份兜底的双缺口，3 定义如何丢失的根因未定。
+  - 证据：daemon ERROR（fenixd.log 行 11371）2026-12-15T03:40:52Z：「无理由缺失且备份缺定义的场景定义不可恢复，从本轮验证集剔除」并列出 3 个场景 ID；当前 .fenix/verify-progress/fix-pinned-tabs-popup-and-session-race/test_scenarios.json 实测 15 场景全含完整 steps（含被剔除的 3 个，文件 mtime 11:44 本地即 run 内重建时刻）、无 .bak 备份文件在场；spec/changes/fix-pinned-tabs-popup-and-session-race/tasks.md 任务 4.1 明文「按 delta 的 WHEN/THEN 重建步骤」并列 4 新增场景 ID；走查提交 cf2290e（11:55 本地）「15/15通过（4新增场景全过）」与 ed1db13「validate_fast_track_result 对设计集15/15零违规」证实覆盖最终补齐。
+  - 调查评估：问题源：fix-pinned-tabs-popup-and-session-race 的冻结场景文件生命周期（出题→冻结→验证消费）。已核实：03:40 剔除时的缺失状态（ERROR 原文）、11:44 重建后的健康状态（当前文件逐条实测）、覆盖最终补齐（两份走查提交自述）均成立。归因证据边界：3 定义如何丢失不可裁决——假说含出题轮写入不完整、修订轮覆写截断、备份快照点早于残缺发生（备份「同样缺定义」说明残缺发生在备份创建之后且备份未随有效写同步刷新），当日证据不足以在假说间取舍，结论只到形态层：冻结文件可进入「定义缺失+备份缺失」的双重兜底失效状态。pm_engine 的止损决策本身正确（防写必败文件）。与存量工作关系：昨日「场景修订预算 2 次耗尽」条目覆盖修订出口治理，未覆盖场景文件写入完整性；verify-progress 已有 fail_history 等台账但剔除事件仅存日志单行。结论：有惊无险但缺口实存，值 small 立项。
+  - 建议：冻结场景文件写入走「validate_scenario_dicts 校验通过才原子替换」路径，备份随每次有效写同步刷新（保证任一时刻备份可用）；pm_engine 止损剔除时同步在 verify-progress 落剔除台账（场景 ID、原因、后续重建记录），不再只留日志行。
+
+### 可改进
+- **处置已闭环的告警不联动关闭，超龄清单混入已修复项稀释信号**
+  - 影响：窗口内至少 3 条 major 告警实际已收口或已处置，却以 handled=False 持续挂账计入超龄清单：两条验证环境阻塞告警对应的修复提交 12-14 当天已落地，一条场景墓碑告警的处置记录同刻已判 resolved——人工看超龄清单时无法区分「待拍板」与「已解决未关单」，信号被噪声稀释。
+  - 证据：告警 67b96691e46a（manual-intervention：冻结场景文件墓碑条目 ptb-session-delete-auto-closes-tab 致 add-pinned-tabs-bar 卡 blocked）12-15 02:03 创建 handled=False，而同刻同描述的处置记录 8d06eddbb372 已 result=resolved（revise_scenario_reverify：33 条场景集成对写回，当前场景文件实测已无墓碑）；告警 2a3e0bb9cde7（12-14 10:07，被测插件与共存前提未进验证装配链）与 e880c5450b8e（12-14 10:57，warmup 壳层就绪判据失配致 4 轮重验证不可达）的修复提交 b82a559/ab43d65 均在 12-14 17:53/18:41 落地（git log 核实），两条告警至今 handled=False。
+  - 调查评估：问题源：admin_alerts.json 台账的生命周期管理。已核实：三组「处置闭环/修复落地但告警未关」的事实链均成立（处置记录与告警同刻孪生、修复提交与告警龄期交叉核对）。根因：告警关闭与处置/修复两个动作之间无联动——处置记录 result=resolved 落库时框架不回写原告警 handled 位，修复提交后也无核销环节；超龄告警的每日催办把已收口项与真待办混在一起逐日累积（全量台账口径超龄 11 条）。与存量工作关系：昨日「人工裁决通道无收敛机制」条目（待处理）覆盖的是人工响应侧死信——升级发出去没人答；本条覆盖台账侧闭环——已办结的事不销账，两者互补不重复（前者是「无人响应」，后者是「办了不销账」）。结论：够格随 admin 车道小改进落地。
+  - 建议：处置记录 result=resolved 落库时自动将同指纹/同描述的原告警置 handled 并回链处置记录 id；admin 周期处置轮增加一个核销步骤：对 handled=False 超 24h 的告警抽查其描述问题是否已被后续提交/处置解决，已解决即关单留痕。
