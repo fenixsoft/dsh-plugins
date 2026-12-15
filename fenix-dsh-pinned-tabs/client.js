@@ -177,6 +177,7 @@
 				arrowRightAria: '向右滚动页签',
 				menuClosePanelTabs: '关闭该面板的全部页签',
 				homeTab: '主视图',
+				loadingTab: '正在打开',
 				homeNewSession: '新会话',
 				homeTabAria: '主视图（新会话与未固定的会话、功能页在此显示）',
 				},
@@ -204,6 +205,7 @@
 				arrowRightAria: 'Scroll tabs right',
 				menuClosePanelTabs: 'Close all tabs of this panel',
 				homeTab: 'Main view',
+				loadingTab: 'Opening',
 				homeNewSession: 'New session',
 				homeTabAria: 'Main view (new sessions and unpinned sessions / panels show here)',
 				},
@@ -318,13 +320,17 @@
 						if (isPanelTab(id) && id.indexOf('@') === -1) { id = id + '@' + (++instanceSeq) } // 面板每次固定 = 新页签实例
 						if (s.tabs.indexOf(id) !== -1) { store.activate(id); metaStore.flash(id); return } // 重复固定 = 激活既有
 						var tabs = s.tabs.concat([id])
-						commit({ tabs: tabs, active: id })
+						if (frameReadyFor(id)) commit({ tabs: tabs, active: id })
+						else { pendingActivate = id; commit({ tabs: tabs, active: s.active }) } // 未就绪：先不切走当前视图，ready 后补激活
 					},
 					activate: function (id) {
 						if (state.tabs.indexOf(id) === -1 || state.active === id) return
+						if (!frameReadyFor(id)) { pendingActivate = id; metaStore.touch(); return } // 就绪门控：navigated 后补激活
+						pendingActivate = null
 						commit({ tabs: state.tabs, active: id })
 					},
 					deactivateAll: function () {
+					pendingActivate = null
 						if (state.active === null) return
 						commit({ tabs: state.tabs, active: null })
 					},
@@ -453,6 +459,38 @@
 			var frames = holder.frames // 页签 id → iframe（页面级，跨条目重载存活）
 			if (holder.orphanTimer) { clearTimeout(holder.orphanTimer); holder.orphanTimer = null }
 			holder.adopted = true
+			/* 嵌入实例就绪门控（2026-12-15 用户反馈：固定后先闪新会话页再加载）：iframe 启动 + 打开目标需要 1–4s，
+			 * 就绪前不切走当前视图（页签先出现、带 loading），嵌入实例视图确认显示目标后 postMessage navigated，
+			 * 父侧标记 ready 并补做挂起的激活 */
+			if (!holder.ready) holder.ready = new Set()
+			var pendingActivate = null
+			var loadingEl = null
+			function frameReadyFor(id) { return frames.has(id) && holder.ready.has(id) }
+			function markFrameReady(id) {
+				if (holder.ready.has(id)) return
+				holder.ready.add(id)
+				metaStore.touch()
+				if (pendingActivate === id) { pendingActivate = null; store.activate(id) }
+			}
+			/* 舞台内的加载占位（恢复/激活未就绪页签时显示，不露嵌入实例的新会话落点） */
+			function ensureLoadingPlaceholder(el, title) {
+				if (!title) { if (loadingEl) { loadingEl.remove(); loadingEl = null } return }
+				if (!loadingEl || loadingEl.parentElement !== el) {
+					loadingEl = document.createElement('div')
+					loadingEl.className = 'fdx-ptb-loading'
+					el.appendChild(loadingEl)
+				}
+				loadingEl.textContent = ''
+				loadingEl.appendChild(pinIconElement('li'))
+				var sp = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+				sp.setAttribute('class', 'fdx-ptb-spinner')
+				sp.setAttribute('viewBox', '0 0 24 24')
+				sp.innerHTML = '<g class="fdx-ptb-spinner-motion"><circle class="fdx-ptb-spinner-track" cx="12" cy="12" r="9.5"></circle><circle class="fdx-ptb-spinner-arc" cx="12" cy="12" r="9.5"></circle></g>'
+				loadingEl.appendChild(sp)
+				var tx = document.createElement('span')
+				tx.textContent = tShared('loadingTab') + ' ' + title
+				loadingEl.appendChild(tx)
+			}
 			function frameSrc(id) {
 				return location.origin + location.pathname + '#fenix-pinned-tabs=' + encodeURIComponent(targetOf(id)) // 实例后缀不进嵌入 hash
 			}
@@ -538,14 +576,17 @@
 				if (!el) return
 				var s = store.get()
 				if (s.active) {
+					var activeReady = frameReadyFor(s.active)
 					el.style.display = 'block'
 					a.mainPanel.style.setProperty('display', 'none')
 					s.tabs.forEach(function (id) {
 						var f = mountFrame(id, tabTitle(id))
 						if (f.parentElement !== el) el.appendChild(f)
-						f.style.display = id === s.active ? 'block' : 'none'
-						postFrameVisibility(f, id === s.active)
+						var show = id === s.active && activeReady
+						f.style.display = show ? 'block' : 'none'
+						postFrameVisibility(f, show) // 未就绪/非活动 → 隐藏（嵌入侧启动期不挂起，导航完成后才按可见性挂起）
 					})
+					ensureLoadingPlaceholder(el, activeReady ? null : tabTitle(s.active))
 					/* 已不在固定集合的遗留 frame（异常路径兜底）→ 销毁 */
 					frames.forEach(function (f, id) {
 						if (s.tabs.indexOf(id) === -1) destroyFrame(id)
@@ -554,6 +595,7 @@
 					el.style.display = 'none'
 					removeMainPanelDisplay(a.mainPanel)
 					frames.forEach(function (f) { postFrameVisibility(f, false) })
+					ensureLoadingPlaceholder(el, null)
 				}
 			}
 
@@ -1203,6 +1245,9 @@
 				/* ── 舞台（centerCol 末位 flex 子项）── */
 				'.fdx-ptb-stage{flex:1 1 auto;min-width:0;min-height:0;position:relative;display:none;}',
 				'.fdx-ptb-stage > iframe{position:absolute;inset:0;border:0;width:100%;height:100%;}',
+				'.fdx-ptb-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;color:var(--dsw-alias-label-tertiary);font-size:13px;background:var(--dsw-alias-bg-base);}',
+				'.fdx-ptb-loading .fdx-ptb-spinner{width:16px;height:16px;}',
+				'.fdx-ptb-tab[data-loading="true"] .fdx-ptb-title{opacity:.6;}',
 				/* ── 侧栏行 📌 与已固定标记 ── */
 				'[' + MARK + '="pin"]{flex:none;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;',
 				'border:0;border-radius:4px;background:transparent;padding:0;margin:0 2px;font-size:12px;line-height:1;',
@@ -1569,12 +1614,14 @@
 				])
 				var homeSep = createElement('span', { key: 'sep', className: 'fdx-ptb-tablist-sep', 'aria-hidden': 'true' })
 				var tabEls = tabs.map(function (id, i) {
+					var ready = frameReadyFor(id)
 					var dot = dotOf(id)
 					var active = id === state.active
 					var children = [
 						createElement('span', { key: 'title', className: 'fdx-ptb-title' }, tabTitle(id)),
 					]
 					if (dot) children.push(statusGlyphElement('dot', dot))
+					if (!ready) children.push(statusGlyphElement('loading', 'running')) // 未就绪：旋转弧
 					children.push(createElement('button', {
 						key: 'close',
 						className: 'fdx-ptb-close',
@@ -1591,6 +1638,7 @@
 						'data-active': active ? 'true' : 'false',
 						'data-has-dot': dot ? 'true' : 'false',
 						'data-flash': flashId === id ? 'true' : 'false',
+						'data-loading': ready ? 'false' : 'true',
 						'data-fdx-pinned-tabs': 'tab',
 						'data-fdx-pinned-tabs-id': id,
 						tabIndex: 0,
@@ -1794,6 +1842,11 @@
 						var act = store.get().active
 						frames.forEach(function (f, id) { if (f.contentWindow === e.source) postFrameVisibility(f, id === act) })
 					})
+						/* 嵌入实例视图就绪通知（视图确认显示目标后发）：标记 ready，补做挂起的激活 */
+						listen(window, 'message', function (e) {
+							if (!e || !e.data || e.data.type !== 'fenix-pinned-tabs:navigated') return
+							frames.forEach(function (f, id) { if (f.contentWindow === e.source) markFrameReady(id) })
+						})
 					attachCoexistence(ctx)
 					attachClickIntent()
 					attachRowMenuDismiss()
@@ -1945,10 +1998,11 @@
 				 * 通知先记为待挂起，finishNavigate（或无目标/超时）后再生效。 */
 				var netBootDone = false
 				var netPendingSuspend = false
+				var netLastVisible = null // 最近一次父侧可见性通知（null=未知）
 				function markNetBootDone() {
 					if (netBootDone) return
 					netBootDone = true
-					if (netPendingSuspend) { netPendingSuspend = false; setNetSuspended(true) }
+					if (netPendingSuspend) { netPendingSuspend = false; setTimeout(function () { if (netLastVisible === false && !netSuspended) setNetSuspended(true) }, 3000) } // 延迟 3s：首屏加载完再挂起
 				}
 				function setNetSuspended(v) {
 					v = v === true
@@ -1966,6 +2020,7 @@
 					patchWindowNet(window)
 					window.addEventListener('message', function (e) {
 						if (!e || !e.data || e.data.type !== 'fenix-pinned-tabs:visibility') return
+						netLastVisible = e.data.visible === true
 						setNetSuspended(e.data.visible === false)
 					})
 					var patchedNested = []
@@ -1996,6 +2051,19 @@
 				function runEmbedded(ctx) {
 					var target = parseHashTarget()
 				tr('apply target=' + target + ' href=' + location.href.slice(0, 120))
+				/* 提前打开（2026-12-15：原等目录就绪才 openSession，1465 会话的目录要 1–4s）：openSession 只依赖
+				 * uiWorkspace 服务（inject 已就位），目标由父侧预置进 dsh.sessions.current，启动即打开；目录就绪
+				 * 后的既有路径只在当前 ≠ 目标时兜底重开 */
+				var navigatedSent = false
+				function notifyNavigated() {
+					if (navigatedSent) return
+					navigatedSent = true
+					tr('navigated → parent')
+					try { window.parent.postMessage({ type: 'fenix-pinned-tabs:navigated', target: target }, location.origin) } catch (e) { /* 跨源父级：忽略 */ }
+				}
+				if (target && target.indexOf('session:') === 0) {
+					try { ctx.uiWorkspace.openSession(target.slice(8)); tr('early openSession ' + target.slice(8, 24)) } catch (e) { tr('early openSession skipped: ' + (e && e.message)) }
+				}
 				installNetworkThrottle(ctx) // trace 就绪后再装（client-hmr 移除 / 网络节流记录可追溯）
 				ctx.effect(function () {
 					if (!target) { markNetBootDone(); return undefined /* 无 hash 目标：嵌套实例零动作（防递归页签） */ }
@@ -2007,6 +2075,7 @@
 						done = true
 						tr('finishNavigate current=' + currentSessionIdOf((function () { try { return ctx.sessions.list.getSnapshot() } catch (e) { return null } })()))
 						markNetBootDone()
+						if (kind !== 'session') notifyNavigated() // 面板：selectPanel 成功即视为到位
 						/* 隐藏 chrome：官方收起（展开态才 toggle；已收起再 toggle 会展开）+ 首轨归零 */
 						try {
 							var frameEl = findFrameEl()
@@ -2055,7 +2124,7 @@
 							try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
 							var cur = currentSessionIdOf(snap)
 							if (cur === key) {
-								if (viewShowsTarget(snap)) { viewMismatchSince = 0; return } // 选中对 + 视图对 = 到位
+								if (viewShowsTarget(snap)) { viewMismatchSince = 0; notifyNavigated(); return } // 选中对 + 视图对 = 到位 → 通知父侧可切换
 								if (!viewMismatchSince) { viewMismatchSince = Date.now(); return } // 视图渲染宽限 3s
 								if (Date.now() - viewMismatchSince < 3000) return
 								tr('guard view mismatch: title="' + (document.title || '').slice(0, 40) + '"')
@@ -2074,6 +2143,9 @@
 							return !!(snap && snap.phase === 'ready' && snap.byId && snap.byId[key] !== undefined)
 						}, function () {
 							if (registry.disposed) return
+							if (currentSessionIdOf((function () { try { return ctx.sessions.list.getSnapshot() } catch (e) { return null } })()) === key) {
+								finishNavigate(); startGuard(); return // 提前打开已生效：不重复 openSession（避免重渲染）
+							}
 							/* 引用稳定化（1.1 根因 ③，D3 路径 B）：每个新客户端实例启动时官方
 							 * restoreSelection 会自动恢复上次选中会话 R（replaceMain→mainView 引用，
 							 * sidebar-right 同时为 R 建 SessionView 引用）；若 R 的 body 尚未打开完成
