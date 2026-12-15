@@ -175,6 +175,7 @@
 				menuOpenMain: '在主区打开',
 				arrowLeftAria: '向左滚动页签',
 				arrowRightAria: '向右滚动页签',
+				menuClosePanelTabs: '关闭该面板的全部页签',
 				},
 				en: {
 					tablistAria: 'Pinned tabs',
@@ -198,6 +199,7 @@
 				menuOpenMain: 'Open in main view',
 				arrowLeftAria: 'Scroll tabs left',
 				arrowRightAria: 'Scroll tabs right',
+				menuClosePanelTabs: 'Close all tabs of this panel',
 				},
 			}
 			/* 语言降级词典（ctx.locale 全链缺席时 zh 直出，零异常） */
@@ -234,6 +236,29 @@
 				}
 			})()
 
+			/* ══ 空态栏显示开关（2026-12-15 用户需求：无页签时可选择不显示空页签栏 = 与未安装一致）
+				 * 真相源 = fenix-dsh-chat-polish 设置行 featureId 'pinned-tabs-empty-bar'（缺省开启=显示），
+				 * 本插件只读门控 + 监听 fenix-pinned-tabs-empty-bar:enabled 即时生效（ADR-010 契约同 sidebar-tabs）══ */
+			var EMPTY_BAR_FEATURE = 'pinned-tabs-empty-bar'
+			var EMPTY_BAR_EVENT = 'fenix-pinned-tabs-empty-bar:enabled'
+			var emptyBarStore = (function () {
+				var hidden = readEmptyBarHidden()
+				var listeners = new Set()
+				function readEmptyBarHidden() {
+					try {
+							var raw = window.localStorage.getItem('fenix-chat-polish.toggles')
+							if (!raw) return false
+							var parsed = JSON.parse(raw)
+							return !!(parsed && typeof parsed === 'object' && parsed[EMPTY_BAR_FEATURE] === false)
+					} catch (e) { return false } // 损坏/不可用 → 显示（缺省）
+				}
+				return {
+					get: function () { return hidden },
+					subscribe: function (fn) { listeners.add(fn); return function () { listeners.delete(fn) } },
+					set: function (h) { h = h === true; if (h === hidden) return; hidden = h; listeners.forEach(function (fn) { fn(hidden) }) },
+				}
+			})()
+
 			/* ══ 元数据 pub/sub（面板标题缓存 + 重复固定闪烁信号）══ */
 			var metaStore = (function () {
 				var state = { titles: {}, flash: null } // flash = { id, seq }
@@ -244,6 +269,8 @@
 					get: function () { return state },
 					subscribe: function (fn) { listeners.add(fn); return function () { listeners.delete(fn) } },
 					setTitles: function (titles) { state = { titles: titles, flash: state.flash }; notify() },
+				/* 面板实时标题变化通知（新对象引用保证 useSyncExternalStore 感知） */
+				touch: function () { state = { titles: state.titles, flash: state.flash, tick: (state.tick || 0) + 1 }; notify() },
 					flash: function (id) {
 						state = { titles: state.titles, flash: { id: id, seq: (state.flash ? state.flash.seq + 1 : 1) } }
 						notify()
@@ -257,6 +284,15 @@
 				}
 			})()
 
+			/* 面板多实例（2026-12-15 用户需求：同一功能菜单可开多个页签，如概览进不同 Spec 详情）：
+			 * 面板页签 id = 'panel:<pid>@<n>'（n 单调递增，刷新恢复保留原 id），目标标识 targetOf(id)
+			 * 去实例后缀；会话页签 id 即目标（一会话一页签，去重不变）。 */
+			function targetOf(id) { var at = id.indexOf('@'); return at === -1 ? id : id.slice(0, at) }
+			function isPanelTab(id) { return id.indexOf('panel:') === 0 }
+			function firstTabOf(target) { var t = store.get().tabs; for (var i = 0; i < t.length; i++) if (targetOf(t[i]) === target) return t[i]; return null }
+			function hasTabOf(target) { return firstTabOf(target) !== null }
+			var instanceSeq = 0
+			function bumpInstanceSeq(tabs) { for (var i = 0; i < tabs.length; i++) { var m = /^(panel:[^@]+)@(\d+)$/.exec(tabs[i]); if (m) instanceSeq = Math.max(instanceSeq, parseInt(m[2], 10) || 0) } }
 			/* ══ 状态 store（ADR-009 pub/sub 模块级单例；纯状态，副作用经订阅方）══ */
 			var store = (function () {
 				var state = { tabs: [], active: null }
@@ -272,6 +308,7 @@
 					subscribe: function (fn) { listeners.add(fn); return function () { listeners.delete(fn) } },
 					pin: function (id) {
 						var s = state
+						if (isPanelTab(id) && id.indexOf('@') === -1) { id = id + '@' + (++instanceSeq) } // 面板每次固定 = 新页签实例
 						if (s.tabs.indexOf(id) !== -1) { store.activate(id); metaStore.flash(id); return } // 重复固定 = 激活既有
 						var tabs = s.tabs.concat([id])
 						commit({ tabs: tabs, active: id })
@@ -285,6 +322,7 @@
 						commit({ tabs: state.tabs, active: null })
 					},
 					replace: function (tabs, active, skipPersist) {
+						bumpInstanceSeq(tabs)
 						var next = { tabs: tabs.slice(), active: active !== null && tabs.indexOf(active) !== -1 ? active : null }
 						state = next
 						if (!skipPersist) persist()
@@ -401,7 +439,7 @@
 			var stageEl = null
 			var frames = new Map() // 页签 id → iframe
 			function frameSrc(id) {
-				return location.origin + location.pathname + '#fenix-pinned-tabs=' + encodeURIComponent(id)
+				return location.origin + location.pathname + '#fenix-pinned-tabs=' + encodeURIComponent(targetOf(id)) // 实例后缀不进嵌入 hash
 			}
 			function ensureStage(center) {
 				if (!center) return null
@@ -459,6 +497,42 @@
 				}
 			}
 
+			/* ══ 面板页签实时标题（2026-12-15 用户需求：tab 名称跟随页面 title 变化）：
+			 * 同源 iframe 每 1s 读内层文档 title（面板内若嵌 dashboard iframe 则优先其 title），
+			 * 去掉「 — DeepSeek Harness」后缀与产品名兜底；变化才 notify（metaStore 复用通知）══ */
+			var frameTitles = new Map()
+			var titleTimer = null
+			function readFrameTitle(tabId) {
+				var f = frames.get(tabId)
+				if (!f) return null
+				var title = null
+				try {
+					var doc = f.contentDocument
+					if (doc) {
+						var nested = doc.querySelector('iframe')
+						if (nested && nested.contentDocument && nested.contentDocument.title) title = nested.contentDocument.title
+						if (!title && doc.title) title = doc.title
+					}
+				} catch (e) { return null }
+				if (!title) return null
+				title = title.replace(/\s*[—|-]\s*DeepSeek Harness\s*$/i, '').trim()
+				if (!title || /^DeepSeek Harness$/i.test(title)) return null
+				return title
+			}
+			function startTitleFollower() {
+				if (titleTimer) return
+				titleTimer = setInterval(function () {
+					if (registry.disposed) { clearInterval(titleTimer); titleTimer = null; return }
+					var changed = false
+					store.get().tabs.forEach(function (id) {
+						if (!isPanelTab(id)) return
+						var t = readFrameTitle(id)
+						if ((t || null) !== (frameTitles.get(id) || null)) { if (t) frameTitles.set(id, t); else frameTitles.delete(id); changed = true }
+					})
+					if (changed) metaStore.touch()
+				}, 1000)
+				registry.pollTimers.push(titleTimer)
+			}
 			/* ══ 页签标题 ══ */
 			var sessionMeta = { phase: 'pending', byId: {} } // 官方目录只读镜像（标题/在位判定）
 			var currentPanelTitles = {}
@@ -471,7 +545,9 @@
 					return sid
 				}
 				if (id.indexOf('panel:') === 0) {
-					var pid = id.slice(6)
+					var pid = targetOf(id).slice(6)
+					var live = frameTitles.get(id)
+					if (live) return live
 					return currentPanelTitles[pid] || pid
 				}
 				return id
@@ -538,6 +614,12 @@
 
 			/* ══ 行元素 → 目标标识（WeakMap；拖拽固定与 📌 共用）══ */
 			var rowMap = new WeakMap()
+			var rowById = new Map() // 目标标识 → 最近装饰的行元素（状态图形镜像官方行用）
+				function rowHasClock(sessionId) {
+					var row = rowById.get('session:' + sessionId)
+					if (!row || !row.isConnected) return false
+					return !!row.querySelector('use[href*="clock"]')
+				}
 			var draggableByUs = new WeakSet() /* 仅回收本插件补挂的 draggable */
 			/* React fiber 三级反查（fenix-dsh-sidebar-menu-order 同源口径）：
 			 * ① memoizedProps.node（SessionNode：{id,title,running,…}）→ session
@@ -576,9 +658,16 @@
 			 * 固定到页签栏」；无官方图钉的导航行与会话行保留 📌，点击弹菜单「固定到页签栏」
 			 * （会话行另有「在主区打开」）。只追加自有子节点，不 reparent 官方行。══ */
 			var tShared = fallbackT /* 激活后替换为 ctx.locale 档 */
+			/* 官方 pin 图标（与 dsh 侧栏置顶钮同源：雪碧图 dsw-icon-pin-outline-regular，tertiary 灰） */
+			var PIN_ICON_SVG = '<svg width="14" height="14" data-icon="dsw-icon-pin-outline-regular" aria-hidden="true"><use href="#dsw-icon-pin-outline-regular"></use></svg>'
+			function pinIconElement(key) {
+				return createElement('svg', { key: key || 'icon', width: 14, height: 14, 'aria-hidden': 'true', className: 'fdx-ptb-pin-icon' }, createElement('use', { href: '#dsw-icon-pin-outline-regular' }))
+			}
 			/* 官方图钉动作放行旗标：菜单选官方动作时本插件以 btn.click() 重派一次点击，
 			 * 捕获拦截器见旗标放行一次（重派的点击在 setTimeout 复位旗标前完成） */
 			var bypassOfficialPin = false
+			/* 官方图钉钮：导航行 panelUnpin（已固定到侧边栏）/ 会话行「置顶会话」iconButton（pin-outline / 置顶后 pin-fill） */
+			var OFFICIAL_PIN_SELECTOR = 'button[class*="panelUnpin"], button[class*="iconButton"]:has(use[href^="#dsw-icon-pin-"])'
 			var rowMenuEl = null
 			function closeRowMenu() {
 				if (!rowMenuEl) return
@@ -626,7 +715,12 @@
 			}
 			/* 页签栏动作条目（按是否已固定分形） */
 			function tabItemsFor(id) {
-				if (store.get().tabs.indexOf(id) === -1) {
+				if (isPanelTab(id)) {
+					var items = [{ key: 'pin', label: tShared('pinTab'), run: function () { store.pin(id) } }] // 面板每次固定 = 新页签实例
+					if (hasTabOf(id)) items.push({ key: 'closeAll', label: tShared('menuClosePanelTabs'), run: function () { store.get().tabs.slice().forEach(function (t) { if (targetOf(t) === id) store.close(t) }) } })
+					return items
+				}
+				if (!hasTabOf(id)) {
 					return [{ key: 'pin', label: tShared('pinTab'), run: function () { store.pin(id) } }]
 				}
 				return [
@@ -637,11 +731,12 @@
 			function decorateRow(rowEl, targetId, kind) {
 				if (!rowEl || !targetId) return
 				rowMap.set(rowEl, targetId)
+				rowById.set(targetId, rowEl)
 				rowEl.setAttribute(MARK, 'row')
 				/* 自有 📌 仅在无官方图钉时存在：导航行出现官方 panelUnpin（固定到侧边栏后）
 				 * 即摘除自有钮改走拦截；会话行恒无官方图钉 */
 				var own = rowEl.querySelector(':scope > [' + MARK + '="pin"]')
-				var needOwn = kind === 'session' || !rowEl.querySelector('[class*="panelUnpin"]')
+				var needOwn = !rowEl.querySelector(OFFICIAL_PIN_SELECTOR) // 任意官方图钉在场（导航 panelUnpin / 会话置顶钮）即复用官方钮、不注入自有 📌
 				if (!needOwn) {
 					if (own) own.remove()
 					refreshRowMark(rowEl, targetId)
@@ -652,7 +747,7 @@
 					btn.type = 'button'
 					btn.setAttribute(MARK, 'pin')
 					btn.className = 'fdx-ptb-pin'
-					btn.textContent = '📌'
+					btn.innerHTML = PIN_ICON_SVG // 官方 pin 雪碧图（灰色 outline），不用 emoji
 					btn.setAttribute('aria-label', tShared('pinRowAria'))
 					var openMenu = function (e) {
 						e.preventDefault()
@@ -679,9 +774,10 @@
 			function onOfficialPinClick(e) {
 				if (registry.disposed || bypassOfficialPin) return
 				if (!e.target || !e.target.closest) return
-				var btn = e.target.closest('button[class*="panelUnpin"]')
+				var btn = e.target.closest('button[class*="panelUnpin"], button[class*="iconButton"]')
 				if (!btn) return
-				var rowEl = btn.closest(SEL.panelEntry)
+				if (!/panelUnpin/.test(btn.className) && !btn.querySelector('use[href^="#dsw-icon-pin-"]')) return
+				var rowEl = btn.closest('[' + MARK + '="row"]')
 				var id = rowEl ? rowMap.get(rowEl) : null
 				if (!rowEl || !id) return
 				e.preventDefault()
@@ -689,7 +785,7 @@
 				var pt = pointerXY(e, btn)
 				openRowMenu(pt.x, pt.y, [{
 					key: 'sidebar',
-					label: tShared('menuUnpinSidebar'),
+					label: btn.getAttribute('aria-label') || tShared('menuUnpinSidebar'), // 官方动作文案随宿主语言（置顶会话 / 取消置顶会话 / 从侧边栏取消固定…）
 					run: function () {
 						bypassOfficialPin = true
 						try { btn.click() } finally { setTimeout(function () { bypassOfficialPin = false }, 0) }
@@ -697,7 +793,7 @@
 				}].concat(tabItemsFor(id)))
 			}
 			function refreshRowMark(rowEl, targetId) {
-				if (store.get().tabs.indexOf(targetId) !== -1) rowEl.setAttribute(MARK + '-pinned', 'true')
+				if (hasTabOf(targetId)) rowEl.setAttribute(MARK + '-pinned', 'true')
 				else rowEl.removeAttribute(MARK + '-pinned')
 			}
 			function refreshAllRowMarks() {
@@ -724,6 +820,19 @@
 					})
 				}
 			}
+			/* 功能区导航行右键菜单（2026-12-15 用户需求：右键选「固定到页签栏」，同一菜单可开多个页签）：
+			 * 仅命中已装饰的导航行；会话行右键保留官方会话菜单（固定项经 contextMenus 贡献） */
+			function onNavRowContextMenu(e) {
+				if (registry.disposed || !e.target || !e.target.closest) return
+				var rowEl = e.target.closest(SEL.panelList + ' [' + MARK + '="row"]')
+				if (!rowEl) return
+				var id = rowMap.get(rowEl)
+				if (!id) return
+				e.preventDefault()
+				e.stopPropagation()
+				var pt = pointerXY(e, rowEl)
+				openRowMenu(pt.x, pt.y, tabItemsFor(id))
+			}
 			/* 行菜单：点外关闭 + Escape 关闭 + 视口变化关闭（document 捕获） */
 			function attachRowMenuDismiss() {
 				listen(document, 'mousedown', function (e) {
@@ -749,6 +858,7 @@
 			}
 			function teardownRowDecorations() {
 				closeRowMenu()
+				rowById.clear()
 				document.querySelectorAll('[' + MARK + '="pin"]').forEach(function (btn) { btn.remove() })
 				document.querySelectorAll('[' + MARK + '="row"]').forEach(function (rowEl) {
 					rowEl.removeAttribute(MARK)
@@ -814,7 +924,7 @@
 					var rowEl = e.target.closest(ROW_SELECTOR)
 					if (!rowEl) return
 					var id = rowMap.get(rowEl)
-					if (id && store.get().tabs.indexOf(id) !== -1) store.activate(id)
+					if (id && hasTabOf(id)) store.activate(firstTabOf(id))
 				}
 				listen(document, 'click', handler, true)
 			}
@@ -857,7 +967,8 @@
 						lastPanel = panel
 						if (panel) {
 							var pid = 'panel:' + panel
-							if (store.get().tabs.indexOf(pid) !== -1) store.activate(pid)
+							var inst = firstTabOf(pid)
+							if (inst) store.activate(inst)
 							else store.deactivateAll()
 						}
 					}
@@ -963,9 +1074,15 @@
 				'@keyframes fdx-ptb-flash{0%,100%{background:transparent}40%{background:var(--dsw-alias-state-business-tertiary)}}',
 				'.fdx-ptb-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;}',
 				'.fdx-ptb-dot{flex:none;width:8px;height:8px;border-radius:50%;}',
-				'.fdx-ptb-dot[data-dot="running"]{background:var(--dsw-static-green-500);animation:fdx-ptb-pulse 1.6s ease-in-out infinite;}',
-				'.fdx-ptb-dot[data-dot="pending"]{background:var(--dsw-static-amber-500);}',
-				'.fdx-ptb-dot[data-dot="done"]{background:var(--dsw-alias-state-business-primary);}',
+				'.fdx-ptb-dot[data-dot="pending"]{background:var(--dsw-static-amber-500);}', /* 等待用户回答/审批 */
+				'.fdx-ptb-dot[data-dot="done"]{background:var(--dsw-static-green-500);}', /* 已答复完成 */
+				'.fdx-ptb-pin-icon,.fdx-ptb-status-icon{width:14px;height:14px;flex:none;color:var(--dsw-alias-label-tertiary);fill:currentColor;}',
+				/* 官方 StateDot ongoing 形态复刻：轨道圆 + 15.7/150 虚线弧 1.5s 旋转（tertiary 灰） */
+				'.fdx-ptb-spinner{flex:none;width:14px;height:14px;color:var(--dsw-alias-label-tertiary);}',
+				'.fdx-ptb-spinner-motion{transform-origin:50% 50%;animation:fdx-ptb-spin 1.5s linear infinite;}',
+				'.fdx-ptb-spinner-track{fill:none;stroke:currentColor;stroke-width:2;opacity:.25;}',
+				'.fdx-ptb-spinner-arc{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-dasharray:15.6871px 150px;}',
+				'@keyframes fdx-ptb-spin{to{transform:rotate(360deg)}}',
 				'@keyframes fdx-ptb-pulse{0%,100%{opacity:1}50%{opacity:.35}}',
 				'.fdx-ptb-close{flex:none;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;',
 				'border:0;border-radius:4px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;',
@@ -1184,6 +1301,7 @@
 				var anchorOk = useSyncExternalStore(anchorStore.subscribe, anchorStore.get)
 				var meta = useSyncExternalStore(metaStore.subscribe, metaStore.get)
 				var drop = useSyncExternalStore(dropState.subscribe, dropState.get)
+				var hideEmpty = useSyncExternalStore(emptyBarStore.subscribe, emptyBarStore.get)
 				/* 官方根级源（缺席按 undefined 降级：状态点/标题回退路径） */
 				var sessionStatusMap = null
 				var sessionsState = null
@@ -1266,8 +1384,23 @@
 					if (!st) return null
 					if (st.pendingInteraction) return 'pending'
 					if (st.running) return 'running'
+					if (rowHasClock(id.slice(8))) return 'scheduled' // 官方会话行前的时钟图标（定时任务）镜像
 					if (st.completionUnread === true) return 'done'
 					return null
+				}
+				/* 会话状态图形（与官方 StateDot 同形态）：ongoing=旋转弧 spinner、warning=琥珀点、
+				 * done=绿点（已答复完成）、scheduled=时钟图标；idle 无图形 */
+				function statusGlyphElement(key, dot) {
+					if (dot === 'running') {
+						return createElement('svg', { key: key, className: 'fdx-ptb-spinner', width: 14, height: 14, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+							createElement('g', { className: 'fdx-ptb-spinner-motion' },
+								createElement('circle', { className: 'fdx-ptb-spinner-track', cx: 12, cy: 12, r: 9.5 }),
+								createElement('circle', { className: 'fdx-ptb-spinner-arc', cx: 12, cy: 12, r: 9.5 })))
+					}
+					if (dot === 'scheduled') {
+						return createElement('svg', { key: key, className: 'fdx-ptb-status-icon', width: 14, height: 14, 'aria-hidden': 'true' }, createElement('use', { href: '#dsw-icon-clock-outline-regular' }))
+					}
+					return createElement('span', { key: key, className: 'fdx-ptb-dot', 'data-dot': dot })
 				}
 				/* ── 页签中点 → 插入位 ── */
 				function insertionIndex(clientX) {
@@ -1298,8 +1431,8 @@
 						return
 					}
 					var idx = insertionIndex(e.clientX)
-					if (store.get().tabs.indexOf(src.target) !== -1) {
-						store.reorder(src.target, idx) /* 已固定目标拖入 = 移动到插入位（不新增） */
+						if (!isPanelTab(src.target) && store.get().tabs.indexOf(src.target) !== -1) {
+							store.reorder(src.target, idx) /* 已固定会话拖入 = 移动到插入位（不新增）；面板每次 = 新实例 */
 						return
 					}
 					store.pin(src.target) /* 追加到末尾并激活 */
@@ -1325,6 +1458,7 @@
 				var flashId = meta.flash ? meta.flash.id : null
 
 				if (!hasTabs) {
+					if (hideEmpty) return null // 设置关闭空态栏：无页签时零渲染，界面与未安装本插件一致（固定入口仍经侧栏图钉/右键菜单）
 					/* 空态：30px 提示行，尾部区隐藏；同时作为 HTML5 拖放落点（空栏拖入首个页签） */
 					return createElement('div', {
 						className: 'fdx-ptb-empty',
@@ -1346,7 +1480,7 @@
 					var children = [
 						createElement('span', { key: 'title', className: 'fdx-ptb-title' }, tabTitle(id)),
 					]
-					if (dot) children.push(createElement('span', { key: 'dot', className: 'fdx-ptb-dot', 'data-dot': dot }))
+					if (dot) children.push(statusGlyphElement('dot', dot))
 					children.push(createElement('button', {
 						key: 'close',
 						className: 'fdx-ptb-close',
@@ -1430,7 +1564,7 @@
 						if (!e.relatedTarget || !barRef.current || !barRef.current.contains(e.relatedTarget)) clearDrop()
 					},
 				}, [
-					createElement('span', { key: 'lead', className: 'fdx-ptb-lead', 'aria-hidden': 'true' }, '📌'),
+					createElement('span', { key: 'lead', className: 'fdx-ptb-lead', 'aria-hidden': 'true' }, pinIconElement('lead-icon')),
 					overflow ? createElement('button', { key: 'al', className: 'fdx-ptb-arrow', type: 'button', 'data-disabled': ov.left ? 'false' : 'true', 'aria-label': t('arrowLeftAria'), onClick: function () { scrollTabs(-1) } }, '‹') : null,
 					createElement('div', { key: 'tabs', className: 'fdx-ptb-tabs', ref: tabsRef },
 						drop.hint && drop.index === null
@@ -1514,7 +1648,7 @@
 					}, [
 						createElement('span', { key: 'm', className: 'fdx-ptb-list-marker' }, id === state.active ? '●' : ''),
 						createElement('span', { key: 't', className: 'fdx-ptb-title', style: { flex: '1 1 auto' } }, tabTitle(id)),
-						dot ? createElement('span', { key: 'd', className: 'fdx-ptb-dot', 'data-dot': dot }) : null,
+						dot ? statusGlyphElement('d', dot) : null,
 					].filter(Boolean))
 				})))
 			}
@@ -1543,10 +1677,13 @@
 
 					/* 2. 目录订阅（自动关闭 / 标题镜像 / 面板标题）+ 共存分流 + 点击意图 + 右键菜单 */
 					attachDirectoryWatch(ctx)
+					startTitleFollower()
+					listen(window, EMPTY_BAR_EVENT, function (e) { emptyBarStore.set(e && e.detail ? e.detail.enabled === false : false) })
 					attachCoexistence(ctx)
 					attachClickIntent()
 					attachRowMenuDismiss()
 					listen(document, 'click', onOfficialPinClick, true)
+					listen(document, 'contextmenu', onNavRowContextMenu, true)
 					registerContextMenu(ctx, t)
 
 					/* 3. document 级监听（拖拽来源记录 / 拖拽收尾清指示） */

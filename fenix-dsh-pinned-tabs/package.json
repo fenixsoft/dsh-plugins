@@ -1,7 +1,7 @@
 {
   "name": "fenix-dsh-pinned-tabs",
-  "version": "0.1.0",
-  "description": "dsh web 主区下方常驻固定页签栏：占位官方根插槽 shell.bottom（React 组件、主题/locale/亮暗原生），把工作区会话与功能面板固定为同源 iframe 常驻页签（display 级切换零重载、关闭才销毁），悬停 📌 / 官方右键菜单 / HTML5 拖拽三种固定入口，与官方导航共存分流；固定集合 localStorage 单键持久化，升级锚点漂移零注入退出",
+  "version": "0.2.0",
+  "description": "dsh web 主区下方常驻固定页签栏：占位官方根插槽 shell.bottom（React 组件、主题/locale/亮暗原生），把工作区会话与功能面板固定为同源 iframe 常驻页签（display 级切换零重载、关闭才销毁），悬停 📌 / 官方右键菜单 / HTML5 拖拽三种固定入口，与官方导航共存分流；固定集合 localStorage 单键持久化，升级锚点漂移零注入退出；0.2.0：复用官方图钉（导航 panelUnpin / 会话置顶钮）弹菜单选择固定方式、功能区右键固定、同面板多页签实例且标题跟随页面 title、官方灰色 pin 图标与 StateDot 同形态状态图形、溢出箭头切换、空态栏可经 chat-polish 第 8 行开关关闭、嵌入导航守卫",
   "license": "MIT",
   "type": "module",
   "exports": {

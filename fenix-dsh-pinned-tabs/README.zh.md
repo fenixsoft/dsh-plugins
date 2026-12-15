@@ -164,6 +164,16 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 2. **无页签时出横向滚动条——根因是 `.fdx-ptb-empty` 为 content-box**：`width:100%`（=视口）+ 左右 padding 12+12 → 实际宽 = 视口 + 24px，官方 `shell.bottom` 行（`overflow:auto`）随之出滚动条（live 实测 1464 > 1440）。**修复**：`box-sizing:border-box`（`.fdx-ptb-empty` / `.fdx-ptb-bar`），文案包 `.fdx-ptb-empty-text`（`min-width:0; overflow:hidden; text-overflow:ellipsis`）。live 复测 1440/1000 两档 `scrollWidth == clientWidth`。页签溢出改为**浏览器式两端 ‹ › 箭头**（`.fdx-ptb-arrow`，仅溢出时渲染，起/终点禁用态翻转，点击滚动半个视口宽、活动页签自动滚入视野、滚轮纵横转换），页签带 `overflow-x:hidden` 不出滚动条（1024px × 13 页签实测）。
 3. **侧栏图钉重叠——按用户要求不再多加一个图钉**：官方导航行只有「已固定到侧边栏」的行才有 `panelUnpin` 钮（hover 灰色图钉，未固定行无官方图钉、固定入口在「更多」菜单）。现行为：有官方图钉的导航行**不注入自有 📌**，document 捕获阶段拦截官方 `panelUnpin` 点击弹菜单「从侧边栏取消固定（官方动作，放行重派一次）+ 固定到页签栏 / 跳到页签 / 取消固定页签」，不选官方动作则官方行为零触发；无官方图钉的导航行与会话行保留 📌，点击弹菜单（会话行另有「在主区打开」）。菜单为 document 级 `.fdx-ptb-menu`（视口钳制、点外/Escape/滚轮关闭——**不按 scroll 事件关闭**，运行中会话行重渲染会触发列表 scroll 把刚打开的菜单瞬间关掉，live 实证）。
 
+### live 反馈修复第二轮（2026-12-15，用户五项反馈，原地修复）
+
+1. **工作区会话行不再多加图钉**：会话行官方「置顶会话」钮（`button[class*="iconButton"]` 内 `use[href^="#dsw-icon-pin-"]`，置顶后为 `pin-fill` / aria「取消置顶」）被同一捕获拦截器复用——点击弹菜单「官方动作（文案取自按钮 aria-label，随宿主语言）+ 固定到页签栏 / 跳到页签 / 取消固定」，不选官方动作则官方置顶零触发；仅无官方图钉的行（如空白「新会话」行）保留自有 📌。
+2. **功能区菜单右键「固定到页签栏」+ 同一面板多页签实例**：导航行 `contextmenu`（document 捕获）弹菜单「固定到页签栏（新建页签）」+ 已有实例时「关闭该面板的全部页签」。面板页签 id 改为 `panel:<pid>@<n>`（实例号单调递增、刷新恢复保留），嵌入 hash 只传 `targetOf(id)`；会话页签仍一会话一页签。**页签标题跟随页面 title**：同源 iframe 每 1s 读内层文档 title（面板内嵌 dashboard iframe 时优先其 title，如「指挥中心」→ 进入 Spec 详情随 dashboard 页面标题变化），去掉「 — DeepSeek Harness」后缀，产品名兜底回退面板名。
+3. **设置项「固定页签栏空态提示行」**：由 fenix-dsh-chat-polish 设置分区「Deepseek Harness UI调整」第 8 行承载（featureId `pinned-tabs-empty-bar`，缺省开=显示空态提示行；关=无页签时零渲染，界面与未安装一致；已有页签照常显示）。契约同 ADR-010：真相源 `fenix-chat-polish.toggles` 只读 + `window` 事件 `fenix-pinned-tabs-empty-bar:enabled`（detail.enabled）即时生效。
+4. **页签栏引导图标改官方灰色 pin**：`<svg width=14 height=14><use href="#dsw-icon-pin-outline-regular">`（与侧栏置顶钮同源雪碧图，`--dsw-alias-label-tertiary`），不再用 emoji。
+5. **会话页签状态图形与官方 StateDot 同形态**：运行中 = 旋转弧 spinner（轨道圆 + 15.7/150 虚线弧，1.5s 线性旋转，复刻官方 `_spinner_`）；等待用户回答/审批 = 琥珀点（`--dsw-static-amber-500`）；已答复完成（完成提醒未读）= 绿点（`--dsw-static-green-500`）；定时任务 = 时钟图标（镜像官方会话行内 `use[href*="clock"]`）；空闲无图形。
+
+live 实测（2026-12-15 14:20–14:40）：会话行「置顶会话」点击 → `["置顶会话","固定到页签栏"]` 且置顶态不变；右键「插件」两次 → `panel:plugins@1/@2` 两个独立 iframe 页签、「关闭该面板的全部页签」批量销毁；「指挥中心」页签标题 = 嵌套 dashboard 标题；开关关闭刷新后无页签零渲染、有页签照常、事件开回即时出现；进行中会话页签渲染 spinner；控制台零错误。
+
 ## 已知限制
 
 - 每页签一个完整 dsh web 实例（内存 / 独立连接），固定集合大时刷新启动变重；不做休眠 / 回收。

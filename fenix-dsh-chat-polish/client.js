@@ -353,7 +353,12 @@
 			 * fenix-dsh-sidebar-tabs/client.js 顶部同名常量 SIDEBAR_TABS_EVENT 互指
 			 * （跨插件契约：改任一侧必须同步另一侧，tests 有字面一致性静态断言兜底） */
 			var SIDEBAR_TABS_EVENT = 'fenix-sidebar-tabs:enabled'
-			var FEATURE_IDS = ['whitespace', 'scrollbar', 'composer-width', 'markdown', 'hero-row', 'history-nav', 'settings-embed', 'page-fill', 'sidebar-tabs']
+			/* 第 8 行（0.6.0）：fenix-dsh-pinned-tabs 空态栏显示开关（featureId 'pinned-tabs-empty-bar'，
+			 * 缺省开启=无页签时显示空态提示行；关闭=零渲染，与未安装该插件一致）。同一联动契约：
+			 * 变更落盘后向 window 派发 fenix-pinned-tabs-empty-bar:enabled（detail.enabled）。 */
+			var PINNED_TABS_EMPTY_BAR_EVENT = 'fenix-pinned-tabs-empty-bar:enabled'
+			var LINKED_FEATURE_EVENTS = { 'sidebar-tabs': SIDEBAR_TABS_EVENT, 'pinned-tabs-empty-bar': PINNED_TABS_EMPTY_BAR_EVENT }
+			var FEATURE_IDS = ['whitespace', 'scrollbar', 'composer-width', 'markdown', 'hero-row', 'history-nav', 'settings-embed', 'page-fill', 'sidebar-tabs', 'pinned-tabs-empty-bar']
 			/* 0.3.x 起从面板移除独立开关的已下线功能 id：CSS 功能与 store 机制保留、
 			 * 默认仍开启，但面板已无开关可把历史 override 改回——残留 override 视同
 			 * 未知键忽略按开启处理（readOverrides 内提示一次） */
@@ -485,17 +490,18 @@
 				 * fenix-dsh-sidebar-tabs 运行期即时挂载/卸载。宿主缺 CustomEvent
 				 * 构造器或派发抛错只降级联动（监听侧刷新后按持久化值生效），不阻断
 				 * store 状态流转与面板渲染（联动是增强面，异常 MUST NOT 冒泡）。 */
-				function dispatchSidebarTabsEvent(enabled) {
+				function dispatchSidebarTabsEvent(enabled, eventName) {
+					var name = eventName || SIDEBAR_TABS_EVENT
 					try {
 						var detail = { enabled: enabled === true }
 						var event
 						if (typeof window.CustomEvent === 'function') {
-							event = new window.CustomEvent(SIDEBAR_TABS_EVENT, { detail: detail })
+							event = new window.CustomEvent(name, { detail: detail })
 						} else {
 							/* 构造器缺席时派发必然失败（dispatchEvent 仅收 Event 实例，
 							 * 此形对象必抛 TypeError、由外层 catch 吞掉）——实际降级为
 							 * 监听侧刷新后按持久化值生效，不构成可用事件通道 */
-							event = { type: SIDEBAR_TABS_EVENT, detail: detail }
+							event = { type: name, detail: detail }
 						}
 						window.dispatchEvent(event)
 					} catch (err) { /* 联动派发失败静默：状态与持久化不受影响 */ }
@@ -511,7 +517,7 @@
 					syncStyle()
 					persist()
 					/* 联动派发在持久化落盘之后（design D2）；其余 featureId 变更不派发 */
-					if (id === 'sidebar-tabs') dispatchSidebarTabsEvent(next)
+					if (LINKED_FEATURE_EVENTS[id]) dispatchSidebarTabsEvent(next, LINKED_FEATURE_EVENTS[id]) /* 联动特征：sidebar-tabs / pinned-tabs-empty-bar */
 					for (var i = 0; i < listeners.length; i++) {
 						try { listeners[i]() } catch (err) { /* 订阅者异常不阻断其余通知 */ }
 					}
@@ -565,6 +571,8 @@
 				 * 注入的侧栏「功能 / 工作区」双 tab 分段控件（featureId 寄居本插件
 				 * 命名空间，design D1 取舍）；本插件自身无对应 CSS 分块 */
 				'features.sidebar-tabs.label': ['侧栏功能/工作区切换', 'Sidebar Function/Workspace tabs'],
+				'features.pinned-tabs-empty-bar.label': ['固定页签栏空态提示行', 'Pinned tabs empty bar hint'],
+				'features.pinned-tabs-empty-bar.desc': ['固定页签栏中没有页签时显示空态提示行；关闭后无页签时不渲染页签栏，界面与未安装 fenix-dsh-pinned-tabs 一致（已有页签照常显示；固定入口仍可经侧栏图钉/右键菜单）', 'Show the hint row when the pinned tabs bar has no tabs; off hides the bar entirely while empty, matching a setup without fenix-dsh-pinned-tabs (existing tabs still show; pin via sidebar pin icon / context menu)'],
 				'features.sidebar-tabs.desc': ['侧栏顶部显示「功能 / 工作区」双 tab 分段控件，功能导航与工作区分区直达；关闭后侧栏恢复官方默认布局（工作区在菜单下方），该插件注入整体停用', 'Show the Function/Workspace segmented tabs at the top of the sidebar for direct access to both sections; off unloads that plugin entirely and restores the official default layout (Workspaces below the global nav)'],
 				'labels.untitledFile': ['未命名文件', 'Untitled file'],
 				'labels.code.copy': ['复制', 'Copy'],
@@ -1421,6 +1429,8 @@
 				 * design D1——featureId 寄居本插件命名空间，本插件无对应 CSS 分块，
 				 * 不入 CSS_BLOCK_IDS，与 history-nav 同例） */
 				{ id: 'sidebar-tabs', labelKey: 'features.sidebar-tabs.label', descKey: 'features.sidebar-tabs.desc' },
+				/* 第 8 行（0.6.0）：fenix-dsh-pinned-tabs 空态栏显示开关（同上寄居语义，无 CSS 分块） */
+				{ id: 'pinned-tabs-empty-bar', labelKey: 'features.pinned-tabs-empty-bar.label', descKey: 'features.pinned-tabs-empty-bar.desc' },
 			]
 
 			/* React 侧订阅（design D1）：React 18 useSyncExternalStore 直连 store；

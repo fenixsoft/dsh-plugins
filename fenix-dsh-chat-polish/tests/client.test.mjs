@@ -539,7 +539,7 @@ test('settings.section and settings.section.icon are registered with trailing or
 	)
 })
 
-test('polish section renders 7 feature rows with switches, all on by default', () => {
+test('polish section renders 8 feature rows with switches, all on by default', () => {
 	const env = loadClient()
 	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
 	const Section = section.component
@@ -552,10 +552,10 @@ test('polish section renders 7 feature rows with switches, all on by default', (
 	})
 	assert.deepEqual(
 		[...rows].sort(),
-		['composer-width', 'history-nav', 'markdown', 'page-fill', 'settings-embed', 'sidebar-tabs', 'whitespace'].sort(),
-		'exactly 7 feature rows: scrollbar/hero-row removed, settings-embed 0.3.0, page-fill 0.4.0, sidebar-tabs 0.5.0',
+		['composer-width', 'history-nav', 'markdown', 'page-fill', 'pinned-tabs-empty-bar', 'settings-embed', 'sidebar-tabs', 'whitespace'].sort(),
+		'exactly 8 feature rows: scrollbar/hero-row removed, settings-embed 0.3.0, page-fill 0.4.0, sidebar-tabs 0.5.0, pinned-tabs-empty-bar 0.6.0',
 	)
-	assert.equal(switches.length, 7, 'one switch control per row')
+	assert.equal(switches.length, 8, 'one switch control per row')
 	for (const sw of switches) {
 		assert.equal(sw.props.checked, true, `switch for ${sw.props.label} defaults to on`)
 		assert.equal(typeof sw.props.onChange, 'function')
@@ -616,7 +616,7 @@ test('polish section groups: dsh-ui always; dsh-auth only with fenix-auth instal
 	const uiCardRows = groupEls['dsh-ui'].children.flat(Infinity).filter(
 		(el) => el && el.props && el.props['data-fdx-polish-feature'],
 	)
-	assert.equal(uiCardRows.length, 7, 'all 7 feature rows live inside the dsh-ui card')
+	assert.equal(uiCardRows.length, 8, 'all 8 feature rows live inside the dsh-ui card')
 	assert.ok(
 		String(uiCardRows[0].props.style.borderBottom).includes('solid'),
 		'first row keeps its separator inside the card',
@@ -738,7 +738,7 @@ test('clicking a switch writes the store and the next render reflects the new st
 	walk(secondTree, (el) => {
 		if (el.type && el.type.name === 'Switch' && el.props.label !== '用户消息 Markdown 渲染') others.push(el.props.checked)
 	})
-	assert.deepEqual(others, [true, true, true, true, true, true], 'other 6 switches stay on (incl. sidebar-tabs)')
+	assert.deepEqual(others, [true, true, true, true, true, true, true], 'other 7 switches stay on (incl. sidebar-tabs / pinned-tabs-empty-bar)')
 	/* 持久化只记录关闭项 */
 	assert.deepEqual(JSON.parse(env.store.dump()[STORAGE_KEY]), { markdown: false })
 	/* 再开回：键清除（全开后 removeItem 由 store 内部处理） */
@@ -793,7 +793,7 @@ test('fallback switch is used when host Switch export drifts away', () => {
 	walk(tree, (el) => {
 		if (el.type && el.type.name === 'FallbackSwitch') toggles.push(el)
 	})
-	assert.equal(toggles.length, 7, 'fallback switch renders for all 7 rows when host Switch is gone')
+	assert.equal(toggles.length, 8, 'fallback switch renders for all 8 rows when host Switch is gone')
 	assert.equal(toggles[0].props.checked, true, 'fallback switch reflects default-on state')
 })
 
@@ -808,14 +808,16 @@ test('sidebar-tabs row renders 7th with bilingual copy and the standard switch c
 	walk(tree, (el) => {
 		if (el.props && el.props['data-fdx-polish-feature']) rows.push(el)
 	})
-	assert.equal(rows.length, 7, 'seven feature rows render')
+	assert.equal(rows.length, 8, 'eight feature rows render')
 	assert.deepEqual(
 		rows.map((el) => el.props['data-fdx-polish-feature']),
-		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'sidebar-tabs'],
+		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'sidebar-tabs', 'pinned-tabs-empty-bar'],
 		'sidebar-tabs renders last, after the existing 6 rows in their established order',
 	)
 	/* 行结构（fake createElement 形态）：[文本列 [标题, 说明], 开关容器] */
-	const row = rows[rows.length - 1]
+	const row = rows[6] // sidebar-tabs = 第 7 行（第 8 行为 pinned-tabs-empty-bar）
+	assert.equal(rows[7].props['data-fdx-polish-feature'], 'pinned-tabs-empty-bar', 'pinned-tabs-empty-bar renders 8th')
+	assert.deepEqual(rows[7].children[0].children[0].children, ['固定页签栏空态提示行'], 'pinned-tabs-empty-bar zh label renders')
 	const textCol = row.children[0]
 	const title = textCol.children[0]
 	const desc = textCol.children[1]
@@ -861,6 +863,31 @@ test('sidebar-tabs toggle dispatches the cross-plugin event after persistence, o
 	assert.equal(env.dispatched[0].type, 'fenix-sidebar-tabs:enabled', 'event name matches the cross-plugin contract')
 	assert.deepEqual(env.dispatched[0].detail, { enabled: false }, 'detail.enabled=false on disable')
 	/* 再开回：override 删除（默认开态不落盘），事件再次派发且 detail.enabled=true */
+	sw.props.onChange(true)
+	assert.equal(env.store.dump()[STORAGE_KEY], undefined, 'default-on state is not persisted')
+	assert.equal(env.dispatched.length, 2, 're-enable dispatches again')
+	assert.deepEqual(env.dispatched[1].detail, { enabled: true }, 'detail.enabled=true on re-enable')
+})
+
+test('pinned-tabs-empty-bar toggle dispatches its cross-plugin event after persistence (0.6.0, same contract)', () => {
+	const env = loadClient()
+	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+	let holder = null
+	walk(section.component(), (el) => {
+		if (el.props && el.props['data-fdx-polish-switch'] === 'pinned-tabs-empty-bar') holder = el
+	})
+	assert.ok(holder, 'pinned-tabs-empty-bar switch holder rendered')
+	const sw = (holder.children || []).find((c) => c && c.type && c.type.name === 'Switch')
+	let persistedAtDispatch
+	env.window.addEventListener('fenix-pinned-tabs-empty-bar:enabled', function () {
+		persistedAtDispatch = env.store.dump()[STORAGE_KEY]
+	})
+	assert.equal(env.dispatched.length, 0, 'no event before any toggle')
+	sw.props.onChange(false)
+	assert.deepEqual(JSON.parse(persistedAtDispatch), { 'pinned-tabs-empty-bar': false }, 'event fires after persist() landed the off value')
+	assert.equal(env.dispatched.length, 1, 'exactly one event per state change')
+	assert.equal(env.dispatched[0].type, 'fenix-pinned-tabs-empty-bar:enabled', 'event name matches the pinned-tabs contract')
+	assert.deepEqual(env.dispatched[0].detail, { enabled: false }, 'detail.enabled=false on disable')
 	sw.props.onChange(true)
 	assert.equal(env.store.dump()[STORAGE_KEY], undefined, 'default-on state is not persisted')
 	assert.equal(env.dispatched.length, 2, 're-enable dispatches again')

@@ -131,7 +131,7 @@ DSH 语境**分组渲染，每个分组整体装在一张圆角卡片里**（主
   一致；升级窗口期旧版 auth ≤0.1.x 自注册的官方 `settings.section` 也保留兼容
   扫描，私槽命中优先、两者并存不重复嵌入）；**auth 未安装时该分组整体不出现**。
 
-### 功能行开关（0.5.0 起：7 行）
+### 功能行开关（0.5.0 起 7 行，0.6.0 起 8 行）
 
 0.3.x 起面板不再暴露「滚动条样式」（`scrollbar`）与「hero 工作区行对齐」
 （`hero-row`）两行——两项功能**默认保持开启**，且不再读取历史残留的关闭
@@ -147,6 +147,7 @@ override（视同开启，console 提示一次，残留键在下次开关写入�
 | 输入框 ↑/↓ 历史导航 | `history-nav` | ↑/↓ 光标原生行为 |
 | 嵌入设置页面 | `settings-embed` | 官方弹出模态对话框 |
 | 侧栏功能/工作区切换（0.5.0，跨插件） | `sidebar-tabs` | 侧栏恢复官方默认布局（无「功能/工作区」tab 控件、Workspaces 区在全局导航下方）——开关的是 fenix-dsh-sidebar-tabs 的注入，见下节 |
+| 固定页签栏空态提示行（0.6.0，跨插件） | `pinned-tabs-empty-bar` | 关 = fenix-dsh-pinned-tabs 在无页签时不渲染空态提示行（界面与未安装该插件一致；已有页签照常显示），见下节 |
 
 任一开关切换**即时生效**（无需刷新页面）：关闭 = 该功能即时回退官方原生形态，
 开启 = 恢复插件形态；其余功能互不影响。全部开关关闭 = 对话区呈现官方原生形态
@@ -162,7 +163,7 @@ override（视同开启，console 提示一次，残留键在下次开关写入�
 - localStorage **不可用**（隐私模式 / 配额满）→ 开关降级为会话内生效，控制台仅留
   一条降级告警，刷新后回默认全开，无未处理异常。
 
-### 跨插件联动契约（0.5.0：`sidebar-tabs` 行）
+### 跨插件联动契约（0.5.0：`sidebar-tabs` 行；0.6.0 增 `pinned-tabs-empty-bar` 行）
 
 「侧栏功能/工作区切换」行是 **fenix-dsh-sidebar-tabs 注入总开关**的跨插件语义
 行（featureId `sidebar-tabs` 寄居本插件命名空间，本插件自身无对应 CSS 分块，
@@ -188,6 +189,13 @@ fenix-dsh-sidebar-tabs 0.2.0 联动）、sidebar-tabs 缺席死开关降级、�
 及快捷登录组互不破坏——均实测通过（证据
 `.fenix/verify-evidence/add-sidebar-tabs-toggle/`）。
 
+
+0.6.0 第 8 行「固定页签栏空态提示行」沿用同一契约：featureId `pinned-tabs-empty-bar`
+寄居本插件命名空间（无 CSS 分块），真相源 `fenix-chat-polish.toggles` 的该项（缺省开启 =
+无页签时显示空态提示行），变更落盘后派发 `CustomEvent('fenix-pinned-tabs-empty-bar:enabled',
+{ detail: { enabled: <bool> } })`（`LINKED_FEATURE_EVENTS` 表派发，`SIDEBAR_TABS_EVENT` 常量不变），
+fenix-dsh-pinned-tabs 只读门控 + 事件即时挂载/卸载空态栏；该插件未安装时本行照常渲染、
+切换无可见效果（预期降级）。
 ### 插槽失配降级行为
 
 设置分区经官方 keyed 插槽 `settings.section` / `settings.section.icon` 注册；
