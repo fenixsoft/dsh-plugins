@@ -27,5 +27,5 @@
 
 ## 4. 真机隔离验证（plugin-rollout 口径）
 
-- [ ] 4.1 在 1.1 的隔离 profile 上走查 `specs/pinned-tabs` delta 新增 4 个 Scenario（复用原场景 ID：`ptb-tab-contextmenu-close-others-right`、`ptb-overflow-shrink-and-dropdown`、`ptb-drag-session-row-to-bar`、`ptb-dark-theme-follow`，按 delta 的 WHEN/THEN 重建步骤）：弹层条目打开后 1s 内几何稳定且真实指针点击命中、菜单不无故自关；拖拽固定零会话打开错误且官方树顺序不变、无额外会话被置为当前；主题切换后页签栏计算样式等于官方 token 深 / 浅取值；回归：原 29 个通过场景中抽验核心 10 条（固定三入口 / 切换常驻 / 关闭销毁 / 邻位规则 / 共存分流 / 空态 / 刷新恢复），并确认官方会话行右键菜单与树内拖拽重排不受 2.2 拦截影响、与 fenix-dsh-sidebar-tabs / fenix-dsh-sidebar-menu-order 共装无回归；断言一律真实运行时实测值 + 条件轮询；收尾清理临时状态（浏览器会话、隔离进程按 `ss` 取 pid `kill`，不用 `pkill -f dsh`）
-- [ ] 4.2 依据走查实测回填 `README.zh.md`：根因实证结论、修复路径（A/B）与依据、4 个场景的实测记录与日期；清理隔离 profile 残留
+- [x] 4.1 在 1.1 的隔离 profile 上走查 `specs/pinned-tabs` delta 新增 4 个 Scenario（复用原场景 ID：`ptb-tab-contextmenu-close-others-right`、`ptb-overflow-shrink-and-dropdown`、`ptb-drag-session-row-to-bar`、`ptb-dark-theme-follow`，按 delta 的 WHEN/THEN 重建步骤）：弹层条目打开后 1s 内几何稳定且真实指针点击命中、菜单不无故自关；拖拽固定零会话打开错误且官方树顺序不变、无额外会话被置为当前；主题切换后页签栏计算样式等于官方 token 深 / 浅取值；回归：原 29 个通过场景中抽验核心 10 条（固定三入口 / 切换常驻 / 关闭销毁 / 邻位规则 / 共存分流 / 空态 / 刷新恢复），并确认官方会话行右键菜单与树内拖拽重排不受 2.2 拦截影响、与 fenix-dsh-sidebar-tabs / fenix-dsh-sidebar-menu-order 共装无回归；断言一律真实运行时实测值 + 条件轮询；收尾清理临时状态（浏览器会话、隔离进程按 `ss` 取 pid `kill`，不用 `pkill -f dsh`）
+- [x] 4.2 依据走查实测回填 `README.zh.md`：根因实证结论、修复路径（A/B）与依据、4 个场景的实测记录与日期；清理隔离 profile 残留
