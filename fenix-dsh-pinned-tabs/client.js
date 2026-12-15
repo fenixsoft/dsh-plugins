@@ -176,6 +176,9 @@
 				arrowLeftAria: '向左滚动页签',
 				arrowRightAria: '向右滚动页签',
 				menuClosePanelTabs: '关闭该面板的全部页签',
+				homeTab: '主视图',
+				homeNewSession: '新会话',
+				homeTabAria: '主视图（新会话与未固定的会话、功能页在此显示）',
 				},
 				en: {
 					tablistAria: 'Pinned tabs',
@@ -200,6 +203,9 @@
 				arrowLeftAria: 'Scroll tabs left',
 				arrowRightAria: 'Scroll tabs right',
 				menuClosePanelTabs: 'Close all tabs of this panel',
+				homeTab: 'Main view',
+				homeNewSession: 'New session',
+				homeTabAria: 'Main view (new sessions and unpinned sessions / panels show here)',
 				},
 			}
 			/* 语言降级词典（ctx.locale 全链缺席时 zh 直出，零异常） */
@@ -261,23 +267,24 @@
 
 			/* ══ 元数据 pub/sub（面板标题缓存 + 重复固定闪烁信号）══ */
 			var metaStore = (function () {
-				var state = { titles: {}, flash: null } // flash = { id, seq }
+				var state = { titles: {}, flash: null, official: { panel: null, session: null } } // flash = { id, seq }；official = 官方面板/会话当前态（主视图页签标题）
 				var listeners = new Set()
 				var flashTimer = undefined
 				function notify() { listeners.forEach(function (fn) { fn(state) }) }
 				return {
 					get: function () { return state },
 					subscribe: function (fn) { listeners.add(fn); return function () { listeners.delete(fn) } },
-					setTitles: function (titles) { state = { titles: titles, flash: state.flash }; notify() },
+					setTitles: function (titles) { state = { titles: titles, flash: state.flash, official: state.official }; notify() },
+				setOfficial: function (panel, session) { if (state.official.panel === panel && state.official.session === session) return; state = { titles: state.titles, flash: state.flash, official: { panel: panel, session: session } }; notify() },
 				/* 面板实时标题变化通知（新对象引用保证 useSyncExternalStore 感知） */
-				touch: function () { state = { titles: state.titles, flash: state.flash, tick: (state.tick || 0) + 1 }; notify() },
+				touch: function () { state = { titles: state.titles, flash: state.flash, official: state.official, tick: (state.tick || 0) + 1 }; notify() },
 					flash: function (id) {
-						state = { titles: state.titles, flash: { id: id, seq: (state.flash ? state.flash.seq + 1 : 1) } }
+						state = { titles: state.titles, flash: { id: id, seq: (state.flash ? state.flash.seq + 1 : 1) }, official: state.official }
 						notify()
 						if (flashTimer) clearTimeout(flashTimer)
 						flashTimer = setTimeout(function () {
 							flashTimer = undefined
-							state = { titles: state.titles, flash: null }
+							state = { titles: state.titles, flash: null, official: state.official }
 							notify()
 						}, 650)
 					},
@@ -938,9 +945,18 @@
 					var rowEl = e.target.closest(ROW_SELECTOR)
 					if (!rowEl) return
 					var id = rowMap.get(rowEl)
-					if (id && hasTabOf(id)) store.activate(firstTabOf(id))
+					if (id && hasTabOf(id)) { store.activate(firstTabOf(id)); return }
+					/* 非页签目标（未固定会话 / 未固定功能页）：切到主视图页签显隐——官方对「已是当前」
+					 * 的目标不产生选中变化（新会话复用空白会话同理），仅靠共存订阅看不到，故在此兜底 */
+					if (id && store.get().active !== null) store.deactivateAll()
 				}
 				listen(document, 'click', handler, true)
+				/* 「新会话」按钮：官方复用空白会话时零选中变化 → 显式切到主视图 */
+				listen(document, 'click', function (e) {
+					if (registry.disposed || !e.target || !e.target.closest) return
+					if (!e.target.closest('button[aria-label="新建会话"], button[aria-label="New session"]')) return
+					if (store.get().active !== null) store.deactivateAll()
+				}, true)
 			}
 
 			/* ══ 官方导航共存分流（不拦截；订阅选中变化；目录首推就绪前只建基线）══ */
@@ -960,6 +976,7 @@
 					var phase = snap && snap.phase ? snap.phase : 'pending'
 					var cur = currentSessionIdOf(snap)
 					var panel = readPanel(ctx)
+					metaStore.setOfficial(panel, cur) // 主视图页签标题跟随官方面板/会话
 					if (!baselineReady && !forceBaseline) {
 						/* 目录就绪前不建立基线、不触发（防刷新恢复被启动导航冲掉） */
 						if (phase === 'ready') {
@@ -1085,6 +1102,11 @@
 				'.fdx-ptb-tab[data-active="true"]::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;',
 				'background:var(--dsw-alias-state-business-primary);}',
 				'.fdx-ptb-tab[data-flash="true"]{animation:fdx-ptb-flash .6s ease;}',
+				/* 主视图页签：恒首位、不可关闭/拖动，承载官方面板（新会话 / 未固定会话与功能页） */
+				'.fdx-ptb-home{flex:0 1 200px;min-width:96px;max-width:200px;color:var(--dsw-alias-label-secondary);}',
+				'.fdx-ptb-home .fdx-ptb-home-icon{flex:none;width:14px;height:14px;color:var(--dsw-alias-label-tertiary);fill:currentColor;}',
+				'.fdx-ptb-home[data-active="true"] .fdx-ptb-home-icon{color:var(--dsw-alias-state-business-primary);}',
+				'.fdx-ptb-tablist-sep{flex:none;width:1px;align-self:stretch;margin:6px 2px;background:var(--dsw-alias-border-l3);}',
 				'@keyframes fdx-ptb-flash{0%,100%{background:transparent}40%{background:var(--dsw-alias-state-business-tertiary)}}',
 				'.fdx-ptb-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;}',
 				'.fdx-ptb-dot{flex:none;width:8px;height:8px;border-radius:50%;}',
@@ -1488,6 +1510,30 @@
 						: createElement('span', { key: 'text', className: 'fdx-ptb-empty-text' }, t('emptyHint')))
 				}
 
+				/* 主视图页签（2026-12-15 用户方案）：恒首位、不可关闭/拖动，承载官方面板——新会话、未固定
+				 * 会话与功能页都在这里显示（活动 = 舞台隐藏 + 官方面板可见，即 store.active === null）。
+				 * 标题跟随官方当前视图：面板名 / 会话标题 / 空白会话「新会话」。 */
+				var homeActive = state.active === null
+				function homeTitle() {
+					var off = meta.official || {}
+					if (off.panel) return tabTitle('panel:' + off.panel)
+					if (off.session) {
+						var row = sessionMeta.byId[off.session]
+						if (row && row.blank) return t('homeNewSession')
+						if (row && row.displayTitle) return row.displayTitle
+						if (row && row.title) return row.title
+					}
+					return t('homeTab')
+				}
+				var homeEl = createElement('div', {
+					key: 'home', role: 'tab', 'aria-selected': homeActive ? 'true' : 'false', className: 'fdx-ptb-tab fdx-ptb-home',
+					'data-active': homeActive ? 'true' : 'false', 'data-fdx-pinned-tabs': 'home', tabIndex: 0, title: homeTitle(),
+					onClick: function () { if (store.get().active !== null) store.deactivateAll() },
+				}, [
+					createElement('svg', { key: 'i', className: 'fdx-ptb-home-icon', width: 14, height: 14, 'aria-hidden': 'true' }, createElement('use', { href: '#dsw-icon-layers-outline-regular' })),
+					createElement('span', { key: 't', className: 'fdx-ptb-title' }, homeTitle()),
+				])
+				var homeSep = createElement('span', { key: 'sep', className: 'fdx-ptb-tablist-sep', 'aria-hidden': 'true' })
 				var tabEls = tabs.map(function (id, i) {
 					var dot = dotOf(id)
 					var active = id === state.active
@@ -1583,7 +1629,7 @@
 					createElement('div', { key: 'tabs', className: 'fdx-ptb-tabs', ref: tabsRef },
 						drop.hint && drop.index === null
 							? [createElement('div', { key: 'hint', className: 'fdx-ptb-dropzone' }, t('dropHint'))]
-							: tabEls.concat([indicator])),
+							: [homeEl, homeSep].concat(tabEls, [indicator])),
 					overflow ? createElement('button', { key: 'ar', className: 'fdx-ptb-arrow', type: 'button', 'data-disabled': ov.right ? 'false' : 'true', 'aria-label': t('arrowRightAria'), onClick: function () { scrollTabs(1) } }, '›') : null,
 					createElement('button', {
 						key: 'tail',
