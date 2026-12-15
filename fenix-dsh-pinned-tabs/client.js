@@ -463,6 +463,7 @@
 			 * 就绪前不切走当前视图（页签先出现、带 loading），嵌入实例视图确认显示目标后 postMessage navigated，
 			 * 父侧标记 ready 并补做挂起的激活 */
 			if (!holder.ready) holder.ready = new Set()
+			if (!('spare' in holder)) holder.spare = null // 预热备用实例（iframe 元素）
 			var pendingActivate = null
 			var loadingEl = null
 			function frameReadyFor(id) { return frames.has(id) && holder.ready.has(id) }
@@ -528,29 +529,56 @@
 				}, 8000)
 				registry.pollTimers.push(seedRestore.timer)
 			}
+			/* 预置共享的 dsh.sessions.current（2026-12-15 live 实证：同源 iframe 共享 localStorage，官方 restoreSelection
+			 * 恢复的是「任一实例最后选中」的会话 R；R ≠ 目标且 R 打开慢时，等 R 就绪超时后直接打开目标会触发
+			 * 官方引用释放竞争 → 目标打开失败、视图停在 R）。预置为目标让嵌入实例启动即恢复目标，R ≡ 目标无竞争 */
+			function seedTarget(id) {
+				try {
+					var tgt = targetOf(id)
+					if (tgt.indexOf('session:') !== 0) return
+					var sid = tgt.slice(8)
+					var curRaw = localStorage.getItem('dsh.sessions.current')
+					var curId = null
+					try { curId = curRaw ? JSON.parse(curRaw).sessionId : null } catch (e) { curId = null }
+					if (curId !== sid) {
+						if (seedRestore.prev === undefined) seedRestore.prev = curRaw // 首次预置前记住原值，嵌入实例启动完成后还原
+						localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: sid }))
+					}
+					scheduleSeedRestore()
+				} catch (e) { /* 存储不可用：走既有守卫 */ }
+			}
+			/* 预热备用实例（2026-12-15 用户反馈：固定后要等新实例启动 1–2s 才见会话）：后台常驻一个已启动、
+			 * 目录已就绪的隐藏实例；固定时直接复用（同文档改 hash 触发嵌入侧导航），再后台补一个新备用。
+			 * 备用实例保持网络不挂起（需加载目录），空闲期仅官方少量轮询；真卸载随持有者自清。 */
+			function ensureSpare(el) {
+				if (!el) return null
+				if (holder.spare && holder.spare.isConnected) return holder.spare
+				var f = document.createElement('iframe')
+				f.src = frameSrc('spare') // hash 目标 'spare' 不匹配 session|panel → 嵌入侧只启动不导航
+				f.setAttribute(MARK, 'spare')
+				f.title = 'pinned-tabs warm spare'
+				f.style.display = 'none'
+				f.addEventListener('load', function () { postFrameVisibility(f, true) }) // 预热期保持网络不挂起
+				el.appendChild(f)
+				holder.spare = f
+				return f
+			}
 			function mountFrame(id, title) {
 				var f = frames.get(id)
 				if (f) return f
+				if (holder.spare && holder.spare.isConnected) {
+					/* 复用备用实例：同文档改 hash（不重载）→ 嵌入侧 hashchange 导航到目标 */
+					f = holder.spare
+					holder.spare = null
+					seedTarget(id)
+					f.setAttribute(MARK, 'frame')
+					f.title = title || id
+					frames.set(id, f)
+					try { f.contentWindow.location.hash = 'fenix-pinned-tabs=' + encodeURIComponent(targetOf(id)) } catch (e) { /* 跨源/未就绪：退化为常规路径 */ }
+					return f
+				}
 				f = document.createElement('iframe')
-				/* 预设共享的 dsh.sessions.current（2026-12-15 live 实证：同源 iframe 共享 localStorage，官方
-				 * restoreSelection 恢复的是「任一实例最后选中」的会话 R；R ≠ 目标且 R 打开慢时，等 R 就绪
-				 * 超时后直接打开目标会触发官方引用释放竞争 → 目标打开失败、视图停在 R）。把持久化值
-				 * 预设为目标，让嵌入实例启动即恢复目标，R ≡ 目标无竞争；顶层实例内存选中不受影响
-				 * （官方无 storage 监听），下次刷新顶层恢复的是最近固定的会话，可接受。 */
-				try {
-					var tgt = targetOf(id)
-					if (tgt.indexOf('session:') === 0) {
-						var sid = targetOf(id).slice(8)
-						var curRaw = localStorage.getItem('dsh.sessions.current')
-						var curId = null
-						try { curId = curRaw ? JSON.parse(curRaw).sessionId : null } catch (e) { curId = null }
-						if (curId !== sid) {
-							if (seedRestore.prev === undefined) seedRestore.prev = curRaw // 首次预置前记住原值，嵌入实例启动完成后还原
-							localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: sid }))
-						}
-						scheduleSeedRestore()
-					}
-				} catch (e) { /* 存储不可用：走既有守卫 */ }
+				seedTarget(id)
 				f.src = frameSrc(id)
 				f.addEventListener('load', function () { postFrameVisibility(f, store.get().active === id) })
 				f.setAttribute(MARK, 'frame')
@@ -575,27 +603,32 @@
 				var el = ensureStage(a.center)
 				if (!el) return
 				var s = store.get()
+				/* 所有页签的 iframe 始终挂载（非活动/未就绪的隐藏后台启动）：待激活的页签必须先启动才能就绪 */
+				s.tabs.forEach(function (id) {
+					var f = mountFrame(id, tabTitle(id))
+					if (f.parentElement !== el) el.appendChild(f)
+				})
+				/* 已不在固定集合的遗留 frame（异常路径兜底）→ 销毁 */
+				frames.forEach(function (f, id) {
+					if (s.tabs.indexOf(id) === -1) destroyFrame(id)
+				})
 				if (s.active) {
 					var activeReady = frameReadyFor(s.active)
 					el.style.display = 'block'
 					a.mainPanel.style.setProperty('display', 'none')
 					s.tabs.forEach(function (id) {
-						var f = mountFrame(id, tabTitle(id))
-						if (f.parentElement !== el) el.appendChild(f)
+						var f = frames.get(id)
 						var show = id === s.active && activeReady
 						f.style.display = show ? 'block' : 'none'
 						postFrameVisibility(f, show) // 未就绪/非活动 → 隐藏（嵌入侧启动期不挂起，导航完成后才按可见性挂起）
 					})
 					ensureLoadingPlaceholder(el, activeReady ? null : tabTitle(s.active))
-					/* 已不在固定集合的遗留 frame（异常路径兜底）→ 销毁 */
-					frames.forEach(function (f, id) {
-						if (s.tabs.indexOf(id) === -1) destroyFrame(id)
-					})
 				} else {
 					el.style.display = 'none'
 					removeMainPanelDisplay(a.mainPanel)
 					frames.forEach(function (f) { postFrameVisibility(f, false) })
 					ensureLoadingPlaceholder(el, null)
+					ensureSpare(el) // 常驻一个预热实例，下次固定直接复用
 				}
 			}
 
@@ -1401,6 +1434,7 @@
 					frames.clear()
 					if (holder.stageEl) { try { holder.stageEl.remove() } catch (e) { /* 幂等 */ } }
 					holder.stageEl = null
+					if (holder.spare) { try { holder.spare.remove() } catch (e) { /* 幂等 */ } }; holder.spare = null
 				}, 10000)
 				/* 自有 style */
 				if (styleEl) { styleEl.remove(); styleEl = null }
@@ -2049,11 +2083,12 @@
 					} catch (e) { tr('client-hmr remove skipped: ' + (e && e.message)) }
 				}
 				function runEmbedded(ctx) {
-					var target = parseHashTarget()
+					installNetworkThrottle(ctx)
+					/* 备用实例复用（2026-12-15）：父侧对已启动的实例改 location.hash 触发 hashchange → 导航到新目标 */
+					var currentTarget = null
+					function navigateTo(target) {
+						currentTarget = target
 				tr('apply target=' + target + ' href=' + location.href.slice(0, 120))
-				/* 提前打开（2026-12-15：原等目录就绪才 openSession，1465 会话的目录要 1–4s）：openSession 只依赖
-				 * uiWorkspace 服务（inject 已就位），目标由父侧预置进 dsh.sessions.current，启动即打开；目录就绪
-				 * 后的既有路径只在当前 ≠ 目标时兜底重开 */
 				var navigatedSent = false
 				function notifyNavigated() {
 					if (navigatedSent) return
@@ -2061,10 +2096,6 @@
 					tr('navigated → parent')
 					try { window.parent.postMessage({ type: 'fenix-pinned-tabs:navigated', target: target }, location.origin) } catch (e) { /* 跨源父级：忽略 */ }
 				}
-				if (target && target.indexOf('session:') === 0) {
-					try { ctx.uiWorkspace.openSession(target.slice(8)); tr('early openSession ' + target.slice(8, 24)) } catch (e) { tr('early openSession skipped: ' + (e && e.message)) }
-				}
-				installNetworkThrottle(ctx) // trace 就绪后再装（client-hmr 移除 / 网络节流记录可追溯）
 				ctx.effect(function () {
 					if (!target) { markNetBootDone(); return undefined /* 无 hash 目标：嵌套实例零动作（防递归页签） */ }
 					var kind = target.slice(0, target.indexOf(':'))
@@ -2258,6 +2289,17 @@
 						teardownEmbedded()
 					}
 				}, PLUGIN_ID + ': embedded navigation')
+				}
+				var target0 = parseHashTarget()
+				tr('apply target=' + target0 + ' href=' + location.href.slice(0, 120))
+				if (target0) navigateTo(target0)
+				else markNetBootDone() // 备用实例（无目标）：只启动不导航
+				window.addEventListener('hashchange', function () {
+					var t2 = parseHashTarget()
+					if (!t2 || t2 === currentTarget) return
+					tr('hashchange → ' + t2)
+					navigateTo(t2)
+				})
 			}
 
 			/* ══ 装配（loader 以对象插件装载本模块返回值）══ */
