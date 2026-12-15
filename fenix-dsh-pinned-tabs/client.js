@@ -1472,20 +1472,6 @@
 					if (st.completionUnread === true) return 'done'
 					return null
 				}
-				/* 会话状态图形（与官方 StateDot 同形态）：ongoing=旋转弧 spinner、warning=琥珀点、
-				 * done=绿点（已答复完成）、scheduled=时钟图标；idle 无图形 */
-				function statusGlyphElement(key, dot) {
-					if (dot === 'running') {
-						return createElement('svg', { key: key, className: 'fdx-ptb-spinner', width: 14, height: 14, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
-							createElement('g', { className: 'fdx-ptb-spinner-motion' },
-								createElement('circle', { className: 'fdx-ptb-spinner-track', cx: 12, cy: 12, r: 9.5 }),
-								createElement('circle', { className: 'fdx-ptb-spinner-arc', cx: 12, cy: 12, r: 9.5 })))
-					}
-					if (dot === 'scheduled') {
-						return createElement('svg', { key: key, className: 'fdx-ptb-status-icon', width: 14, height: 14, 'aria-hidden': 'true' }, createElement('use', { href: '#dsw-icon-clock-outline-regular' }))
-					}
-					return createElement('span', { key: key, className: 'fdx-ptb-dot', 'data-dot': dot })
-				}
 				/* ── 页签中点 → 插入位 ── */
 				function insertionIndex(clientX) {
 					var bar = barRef.current
@@ -1690,6 +1676,21 @@
 					menuState[0] ? renderTabMenu(t, menuState[0], store, menuState[1]) : null,
 				].filter(Boolean))
 			}
+			/* 会话状态图形（与官方 StateDot 同形态）：ongoing=旋转弧 spinner、warning=琥珀点、
+			 * done=绿点（已答复完成）、scheduled=时钟图标；idle 无图形 */
+			function statusGlyphElement(key, dot) {
+				if (dot === 'running') {
+					return createElement('svg', { key: key, className: 'fdx-ptb-spinner', width: 14, height: 14, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+						createElement('g', { className: 'fdx-ptb-spinner-motion' },
+							createElement('circle', { className: 'fdx-ptb-spinner-track', cx: 12, cy: 12, r: 9.5 }),
+							createElement('circle', { className: 'fdx-ptb-spinner-arc', cx: 12, cy: 12, r: 9.5 })))
+				}
+				if (dot === 'scheduled') {
+					return createElement('svg', { key: key, className: 'fdx-ptb-status-icon', width: 14, height: 14, 'aria-hidden': 'true' }, createElement('use', { href: '#dsw-icon-clock-outline-regular' }))
+				}
+				return createElement('span', { key: key, className: 'fdx-ptb-dot', 'data-dot': dot })
+			}
+
 			function renderTabMenu(t, menu, storeApi, close) {
 				var items = [
 					{ key: 'close', label: t('menuClose'), run: function () { storeApi.close(menu.tabId) } },
