@@ -878,7 +878,7 @@
 				'background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer;text-align:left;',
 				'font-family:inherit;}',
 				'.fdx-ptb-menu-item:hover{background:var(--dsw-alias-card-fill-hover);}',
-				'.fdx-ptb-list{position:fixed;right:8px;z-index:10000;min-width:220px;max-height:320px;overflow-y:auto;padding:4px;',
+				'.fdx-ptb-list{position:fixed;right:8px;bottom:46px;z-index:10000;min-width:220px;max-height:320px;overflow-y:auto;padding:4px;',
 				'background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;',
 				'box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1);}',
 				'.fdx-ptb-list-title{padding:6px 10px;font-size:11px;color:var(--dsw-alias-label-tertiary);}',
@@ -1287,7 +1287,26 @@
 					{ key: 'others', label: t('menuCloseOthers'), run: function () { storeApi.closeOthers(menu.tabId) } },
 					{ key: 'right', label: t('menuCloseRight'), run: function () { storeApi.closeRight(menu.tabId) } },
 				]
-				return createElement('div', { className: 'fdx-ptb-menu', role: 'menu', 'aria-label': t('tabMenuAria'), style: { left: menu.x, top: menu.y } },
+				return createElement('div', {
+					className: 'fdx-ptb-menu',
+					role: 'menu',
+					'aria-label': t('tabMenuAria'),
+					style: { left: menu.x, top: menu.y },
+					/* 视口钳制（1.1 根因 ①：页签栏贴视口底缘，光标 y 直接作 top 使条目整体
+					 * 落在视口外——真实指针不可点）。提交后绘制前测量实高翻转/钳制，
+					 * 零闪烁；菜单项集合与语义不变。 */
+					ref: function (el) {
+						if (!el) return
+						var pad = 8
+						var w = el.offsetWidth
+						var h = el.offsetHeight
+						if (!w || !h) return
+						var x = Math.min(Math.max(menu.x, pad), window.innerWidth - w - pad)
+						var y = Math.min(Math.max(menu.y, pad), window.innerHeight - h - pad)
+						el.style.left = x + 'px'
+						el.style.top = y + 'px'
+					},
+				},
 					items.map(function (item) {
 						return createElement('button', {
 							key: item.key,
@@ -1299,7 +1318,22 @@
 					}))
 			}
 			function renderAllTabsList(t, state, dotOf, close) {
-				return createElement('div', { className: 'fdx-ptb-list', role: 'listbox', 'aria-label': t('listTitle') }, [
+				return createElement('div', {
+					className: 'fdx-ptb-list',
+					role: 'listbox',
+					'aria-label': t('listTitle'),
+					/* 视口钳制（1.1 根因 ②：列表 fixed 无 top，静态位落点在贴底栏内、
+					 * 条目向视口下方溢出不可点）。CSS bottom 锚定栏上方 + 提交后测量
+					 * 矮视口再钳 maxHeight，条目全部落在视口内。 */
+					ref: function (el) {
+						if (!el) return
+						var rect = el.getBoundingClientRect()
+						var minTop = 8
+						if (rect.top >= minTop) return
+						var h = window.innerHeight - minTop - 46 - 8 /* 上缘 8px + 栏上方 46px 锚 + 下缘 8px */
+						if (h > 0) el.style.maxHeight = h + 'px'
+					},
+				}, [
 					createElement('div', { key: 'title', className: 'fdx-ptb-list-title' }, t('listTitle')),
 				].concat(state.tabs.map(function (id) {
 					var dot = dotOf(id)
