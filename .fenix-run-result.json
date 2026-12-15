@@ -2,7 +2,7 @@
  "status": "success",
  "spec": "fix-pinned-tabs-popup-and-session-race",
  "mode": "fast-track",
- "summary": "三项目标缺陷根因全部实证并对症修复：①页签右键菜单/②▾列表不可点=弹层fixed定位无视口钳制（D1采样排除动画/误关/遮挡三候选），修复=菜单ref测量钳制翻转+列表bottom:46px锚定（真机全项视口内真点成功）；③拖拽Session reference released=嵌入iframe内启动恢复会话R的sidebar-right视图引用在openSession切换时ready未决被释放（design假设的官方行drop打开语义源码证伪→按任务决策走路径B：自有引用等R body就绪+有界等恢复落地，A/B旧码复现逐字签名/新码零错误，覆盖📌/右键/拖拽/刷新全嵌入路径）；主题跟随验收路径落地并真机双态逐位断言通过。15场景（4新增+11回归）15过0败0产品缺陷，verdict=verified。隔离profile真机走查，进程/浏览器按ss取pid清理。",
+ "summary": "三项目标缺陷根因全部实证并对症修复：①页签右键菜单/②▾列表不可点=弹层fixed定位无视口钳制（D1采样排除动画/误关/遮挡三候选），修复=菜单ref测量钳制翻转+列表bottom:46px锚定（真机全项视口内真点成功）；③拖拽Session reference released=嵌入iframe内启动恢复会话R的sidebar-right视图引用在openSession切换时ready未决被释放（design假设的官方行drop打开语义源码证伪→按任务决策走路径B：自有引用等R body就绪+有界等恢复落地，A/B旧码复现逐字签名/新码零错误，覆盖📌/右键/拖拽/刷新全嵌入路径）；主题跟随验收路径落地并真机双态逐位断言通过。15场景（4新增+11回归）15过0败0产品缺陷，verdict=verified；共装场景 menu-order 半边（导航内拖拽重排）上轮误判未注入，本轮同 profile 真机补验通过后场景改判 pass（draggable/order.css 标记在位、order 记忆持久化、落点分离不变）。隔离profile真机走查，进程/浏览器按ss取pid清理。",
  "completed_tasks": [
   "1.1",
   "2.1",
@@ -430,31 +430,42 @@
    {
     "scenario_id": "ptb-coexist-sidebar-tabs-pin-both-modes",
     "kind": "web",
-    "description": "与 sidebar-tabs/menu-order 共装：分段控件两态切换正常、两态📌在位、导航行→页签栏落点分离（页签+1、导航序不变）",
-    "status": "warning",
+    "description": "与 sidebar-tabs/menu-order 共装：分段控件两态切换正常、两态📌在位、菜单顺序拖拽落导航内仅排序（页签栏不受影响）、导航行→页签栏落点分离",
+    "status": "pass",
     "assertion_results": [
      {
       "type": "step",
       "pass": true,
-      "message": "功能态 navPins=2、工作区态会话行📌在位、分段控件两态切换 0 错误"
+      "message": "功能态 navPins=2、工作区态会话行📌在位、分段控件两态切换 0 错误（本轮复验：工作区态 sessPins=6/pinnedRow=1、功能态 navPins=2、页签两态常驻）"
      },
      {
       "type": "step",
       "pass": true,
-      "message": "导航行 nth=1 拖入页签栏 → 页签 2→3、导航顺序逐字不变、零错误（落点分离成立）"
+      "message": "导航行 nth=1 拖入页签栏 → 页签 +1、导航顺序逐字不变、零错误（落点分离成立）"
      },
      {
       "type": "step",
       "pass": true,
-      "message": "导航内拖拽重排半边未复现：本 profile 仅 2 导航行时 fenix-dsh-sidebar-menu-order 未注入（fdx-smo 标记 0，其自身锚点条件）；本 SPEC diff 无任何拖拽拦截代码（git grep stopPropagation/preventDefault 零新增），非本 SPEC 改动面"
+      "message": "menu-order 注入标记真机在位（上轮『fdx-smo 标记 0』观察证伪）：2 导航行 draggable=true + style[data-plugin-css=\"fenix-dsh-sidebar-menu-order/order.css\"] 在场"
+     },
+     {
+      "type": "step",
+      "pass": true,
+      "message": "菜单顺序拖拽落导航内仅排序（2026-12-15 补验，上轮未复现半边）：导航行0真拖拽到行1 → 视觉序变 [Automation tasks, Plugins]、style.order=[-1,-2]、localStorage fenix-dsh-sidebar-menu-order.order=[\"schedules\",\"plugins\"] 持久化、页签数不变、零错误"
+     },
+     {
+      "type": "step",
+      "pass": true,
+      "message": "终态复核：导航序记忆 [\"schedules\",\"plugins\"] 在落点分离后不变、页签 [activation-showcase, Plugins] 常驻、控制台 Errors=0 且零 released/opening failed"
      }
     ],
-    "screenshots": [],
+    "screenshots": [
+     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s15-coexist.png"
+    ],
     "evidence": {
      "failed_assertions": []
     },
-    "classification": "env",
-    "notes": "smo 未激活为 profile 行数依赖的环境状态；add-pinned-tabs-bar 原 7.2 已验证导航内排序，本 SPEC 的拦截回归面（零拦截）经源码与真机双向确认"
+    "notes": "全断言真机通过（原始记录 .fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s15-coexist.json）；上轮 warning 系 menu-order 半边未复现+证据字段为空，本轮同 profile 真机补验后改判 pass"
    }
   ],
   "verdict": "verified",
