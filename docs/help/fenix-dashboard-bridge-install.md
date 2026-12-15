@@ -53,6 +53,14 @@
 11. **无会话 cookie 可访问（无鉴权口径）**：未持有 dsh 会话 cookie 的客户端（能网络到达 dsh web）请求 `/fenix-dashboard/api/projects` 返回上游数据（不返回 401；用户定调 2026-10-14，信任边界 = frp 暴露面）。
 12. **前缀外不接手**：dsh web 自身路径（`/api`、`/`、`/plugins/...`）行为与未安装本插件时一致。
 13. **嵌入视图内集成验证 VNC 实况可出画**：在 dsh web 面板里打开一个进行中的集成验证轮，运行时间轴内嵌的 noVNC 能显示 Windows 桌面——其 WebSocket 经 `/fenix-dashboard/api/playgroup/viewer/websockify?endpoint=<轮次端点>` 升级（`101 Switching Protocols`）；端点名非法（如 `endpoint=..`）回 400 且不连上游。需 dashboard 侧同步（viewer 地址嵌入感知，2026-12-11 及之后的 dashboard 构建）。
+14. **会话切换同步 URL**：点击侧栏会话行，地址栏变为 `#session=<sessionId>`（每次切换产生一条历史：浏览器后退回到上一个会话并同步标题）。〔2026-12-14 实测，dsh 0.2.2-rc.5〕
+15. **面板切换同步 URL 且老链接兼容**：功能 tab 点「插件」→ `#panel=plugins`、「概览」→ `#panel=fenix-overview`；后退/前进在面板间往返并重挂 iframe。〔2026-12-14 实测〕
+16. **面板内路由同步**：概览面板里点项目「dsh-plugins」→ 地址栏 ≤250ms 内变为 `#panel=fenix-overview&route=/projects/dsh-plugins`；再点某 SPEC 进入详情 → `&route=/projects/dsh-plugins/<spec>`；后退/前进在 iframe 联合历史上逐级回退且外层 URL 同步；期间 iframe 的 `src` 属性保持挂载时路由（不整页重载）。〔2026-12-14 实测〕
+17. **刷新/分享深链直达**：裸开根地址仍落新会话（URL 变为 `#session=<空白会话>`）；带 `#session=<id>` 刷新停在该会话；`#panel=fenix-overview&route=/projects/dsh-plugins/<spec>` 冷加载直达 SPEC 详情；`#panel=fenix-project-<name>` 冷加载直达项目面板（面板晚注册时宽限轮询直达）；`#session=<不存在>` / `#session=<已归档>` 回落新会话且 URL 改写为真实落点、控制台一条 warn。〔2026-12-14 实测〕
+18. **token 登录链保留深链**：无 cookie 浏览器打开 `/?token=<launchToken>#session=<id>` → 303 链后停在该会话。（密码登录表单通道不保留 hash，见 README「已知边界」。）〔2026-12-14 实测〕
+19. **同面板重复点击不抖动**：在面板内页（URL 带 `&route=`）再点侧栏同一条目，URL 与 iframe 均无变化；切到别的面板再切回，路由重置为默认首页（URL 不带 `&route`）。〔2026-12-14 实测〕
+20. **面板→会话→后退不卡死（面板内历史收编）**：概览里进项目→SPEC 详情（两次内页导航），点一个会话，连按后退：第一次回到面板（iframe 重挂在详情），第二次回到上一个会话/条目，不再出现「后退无反应」；前进往返正常；dashboard 详情页的「返回」（`history.back()`）仍回到 SPEC 列表而不离开面板；内页导航期间 `history.length`/顶层条目数不增长。〔2026-12-14 实测〕
+21. **控制台零新增报错**：以上流程 console 无 `fenix-dsh-dashboard-bridge` 相关 error（仅深链失效路径的 warn 留痕）。〔2026-12-14 实测〕
 
 ## 卸载
 

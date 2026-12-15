@@ -35,6 +35,9 @@ import type { ProjectRowInfo, ProjectSummaryProjection, WorkspaceItemLike } from
 import { createNativeTipSuppressor, createWorkspaceTipController } from './wsTooltip.js'
 import type { WorkspaceTipController } from './wsTooltip.js'
 import { registerPanelWindow, unregisterPanelWindow } from './themeFollow.js'
+import type { UrlRouter } from './urlRouter.js'
+import { fiberLive, registerWsnavDelegate, resolveWsnavDelegate } from './fiberLive.js'
+import type { WsnavDelegate } from './fiberLive.js'
 
 /** ui-sidebar 传给图标组件的 owner props（SidebarPanelIconOwnerProps 子集）。 */
 export interface PanelIconProps {
@@ -257,17 +260,32 @@ export function fixedIconComponent(id: FixedEntryId): (props: PanelIconProps) =>
  * allow-same-origin 与脚本并存时 sandbox 形同虚设，需同步收窄 iframe 能
  * 力并把跨帧通信全量改走 postMessage）。
  */
-export function DashboardPanel({ src }: { readonly src: string }): ReactElement {
+export function DashboardPanel({
+  src,
+  panelId,
+  router,
+}: {
+  readonly src: string
+  /** main keyed 面板 id；缺席（右缘页签等非 main 面板）不接 URL 路由观察。 */
+  readonly panelId?: string
+  /** URL 路由器（index.ts 装配）；与 panelId 同在才接线。 */
+  readonly router?: UrlRouter
+}): ReactElement {
   // 主题广播注册表接线（SPEC add-bridge-theme-channel D2）：callback ref 无
   // hook 化（本组件维持「无 hook 纯函数」纪律，服务端/测试可直接求值元素树）
   // ——attach 登记当前 contentWindow、detach 注销闭包记下的窗口（React 卸载
   // 序先于窗口销毁，注销先于销毁）；每渲染新 ref 闭包产生 detach→attach 对称
   // 翻转，注册表 Set 去重后净效果恒为「挂载期间在册」。iframe 暂无
   // contentWindow 的瞬态两侧均静默跳过。
+  // URL 路由观察（urlRouter.ts）：挂载/卸载对称驱动 attachIframe/detachIframe
+  // （面板内路由轮询 + 挂载期 src 路由记忆），翻转重挂经 src 属性恢复挂载路由。
   let attachedWindow: Window | null = null
+  let attachedIframe: HTMLIFrameElement | null = null
   let detachBootVeil: (() => void) | null = null
   const attachPanelWindow = (iframe: HTMLIFrameElement | null): void => {
     if (iframe !== null) {
+      attachedIframe = iframe
+      if (panelId !== undefined && router !== undefined) router.attachIframe(panelId, iframe)
       const win = iframe.contentWindow
       if (win !== null && win !== undefined) {
         attachedWindow = win
@@ -276,18 +294,24 @@ export function DashboardPanel({ src }: { readonly src: string }): ReactElement 
       // 启动遮罩（dashboard-loading-veil）：挂载即显示（标记态初始 true），
       // iframe load 后淡出——load 含同步脚本执行完毕，此刻 dashboard 内部
       // loading.tsx 已在渲染，两层过渡无缝衔接；src 深链换页时 MutationObserver
-      // 重新拉起遮罩盖住旧文档，直至新文档 load。iframe 节点移除时 load 监听
-      // 与观察器随节点消亡/显式断开，无泄漏。
+      // 重新拉起遮罩盖住旧文档，直至新文档 load。经 attachBootVeil 幂等重挂：
+      // 渲染翻转（ref 重调）不再重拉已加载元素的遮罩（否则同元素同 src 不再
+      // 触发 load，veil 永卡 true——深链 boot 路径竞态，2026-12-03 用户反馈）。
+      // iframe 节点移除时 load 监听与观察器随节点消亡/显式断开，无泄漏。
       const veil = iframe.parentElement?.querySelector(`.${BOOT_VEIL_CLASS}`)
       if (veil !== null && veil !== undefined) {
         // Element → BootVeilVeilLike 适配：标记态落 data-active 属性（CSS 按
         // 属性选择器换档，React 状态不介入，无 hook 纪律维持）。
-        detachBootVeil = wireBootVeil(iframe, {
+        detachBootVeil = attachBootVeil(iframe, {
           setActive: (active) => veil.setAttribute('data-active', active ? 'true' : 'false'),
         })
       }
       return
     }
+    if (attachedIframe !== null && panelId !== undefined && router !== undefined) {
+      router.detachIframe(panelId, attachedIframe)
+    }
+    attachedIframe = null
     if (attachedWindow !== null) {
       unregisterPanelWindow(attachedWindow)
       attachedWindow = null
@@ -377,6 +401,10 @@ injectPanelBootVeilCss()
 export interface BootVeilIframeLike {
   addEventListener(type: string, fn: () => void): void
   removeEventListener(type: string, fn: () => void): void
+  /** src 属性读取（attachBootVeil 判 src 变更用；缺失时保守按「已变更」）。 */
+  getAttribute?(name: string): string | null
+  /** 文档状态口（判真实文档是否已开始/加载；文档/location/href 缺失皆保守按「未加载」）。 */
+  contentDocument?: { location?: { readonly href: string | null } } | null
 }
 
 export interface BootVeilVeilLike {
@@ -387,6 +415,12 @@ export interface BootVeilVeilLike {
 export interface BootVeilWiringOptions {
   /** src 属性观察缝（缺省 MutationObserver；node 测试注入桩观察器）。 */
   observeSrcAttr?(target: BootVeilIframeLike, onSrcChange: () => void): () => void
+  /**
+   * 初始接线是否拉起遮罩（缺省 true）。attachBootVeil 幂等重挂按文档状态/
+   * src 变更判定后传入：已加载元素重挂（渲染翻转 ref 重调）传 false，
+   * 维持现状不再拉起。
+   */
+  initialActive?: boolean
 }
 
 /**
@@ -400,7 +434,7 @@ export function wireBootVeil(
   veil: BootVeilVeilLike,
   options?: BootVeilWiringOptions,
 ): (() => void) {
-  veil.setActive(true)
+  if (options?.initialActive !== false) veil.setActive(true)
   const onLoad = (): void => veil.setActive(false)
   iframe.addEventListener('load', onLoad)
   const observe =
@@ -415,6 +449,41 @@ export function wireBootVeil(
     iframe.removeEventListener('load', onLoad)
     disconnect()
   }
+}
+
+/** 元素级接线记忆（attachBootVeil 幂等重挂判据）：上次解线口 + 接线时 src。 */
+const bootVeilWiring = new WeakMap<BootVeilIframeLike, { detach(): void; src: string | null }>()
+
+/**
+ * 遮罩接线幂等入口（2026-12-03 深链 boot 竞态修复）：本组件 ref 为内联函数，
+ * 每渲染新闭包致 React 更新时翻转重调（旧 ref(null) → 新 ref(element)）——
+ * 接线中的同一 iframe 会被重复 attach。已加载完成的元素（同元素同 src 不再
+ * 触发 load）若照旧无条件重拉遮罩，veil 将永卡 data-active=true，表现为深链
+ * boot 路径无限「加载中」（菜单点击路径面板晚于插件同步收敛挂载、无后续
+ * 渲染翻转，故不受影响）。判定口径：仅当文档仍是初始 about:blank（真实
+ * 文档未开始）或 src 属性已变（宿主深链换页，React 就地改 attribute）才
+ * 允许初始拉起；已加载元素重挂静默续线（load 监听与 src 观察器照常重臂，
+ * 遮罩维持现状）。无 getAttribute/contentDocument 的元素保守按「可能未
+ * 加载」拉起（宁多盖不漏白）。WeakMap 按元素记忆接线，随元素 GC，无泄漏；
+ * 返回解线口（ref(null) 卸载路径调用；内部先解旧线，与闭包口重入幂等）。
+ */
+export function attachBootVeil(
+  iframe: BootVeilIframeLike,
+  veil: BootVeilVeilLike,
+  options?: BootVeilWiringOptions,
+): (() => void) {
+  const previous = bootVeilWiring.get(iframe)
+  if (previous !== undefined) previous.detach()
+  const src = typeof iframe.getAttribute === 'function' ? iframe.getAttribute('src') : null
+  const doc = iframe.contentDocument
+  // 文档仍处初始态（无文档/location 未定/href 空/about:blank）= 真实文档未开始，遮罩须盖；
+  // 已是真实 URL = 真实文档在位（加载中或已完成，load 监听管后续）。
+  const docHref = doc === null || doc === undefined ? null : doc.location?.href ?? null
+  const docPending = docHref === null || docHref === 'about:blank'
+  const srcChanged = previous === undefined || previous.src !== src
+  const detach = wireBootVeil(iframe, veil, { ...options, initialActive: docPending || srcChanged })
+  bootVeilWiring.set(iframe, { detach, src })
+  return detach
 }
 
 /* ================== 官方工作区列表滚动条（注入式 CSS，既有 polish 维持） ================== */
@@ -568,6 +637,11 @@ export const WORKSPACE_ROW_SELECTOR = '[data-row-key^="workspace:"]'
 /** 拦截层标记属性（幂等补挂的存活校验锚；值=项目名）。 */
 export const WORKSPACE_NAV_OVERLAY_ATTR = 'data-fenix-wsnav'
 
+/** 拦截层「事件期委托」代际标记（值为 '1'）：带此标的层 click/hover 经
+ * resolveWsnavDelegate 解析存活实例；不带的层是本修复落地前的旧代码所挂
+ * （闭包直调已失效 ctx，点击必失败）——rescan 遇到即换层，升级后免刷新自愈。 */
+export const WORKSPACE_NAV_DELEGATE_ATTR = 'data-fenix-wsnav-delegate'
+
 /** 宿主重渲染重扫去抖（ms）：吸收侧栏过渡动画与列表增量更新的 DOM 抖动。 */
 export const WORKSPACE_NAV_RESCAN_DEBOUNCE_MS = 300
 
@@ -649,6 +723,17 @@ interface WorkspaceListSource {
  * - 降级：项目列表未就绪/工作区行未挂载 → 清层零动作；data-row-key 枚举
  *   整体失效 → warn 一次后降级原生；单行名称文本定位失败 → 该行不装层
  *   warn 一次；全部错误路径 warn-only，无未处理异常。
+ * - 跨代委托（2026-12-14，HMR 换代僵尸自愈）：client HMR 换代时多代 fiber
+ *   生命周期实测重叠，旧代 fiber 宿主上下文已失效而其拦截层仍在侧栏 DOM；
+ *   新代 rescan 的幂等存活判据会采纳这份旧层（同项目名即返回），点击便落
+ *   到失效闭包（`inactive context`，刷新才恢复）。故拦截层的 click /
+ *   mouseenter / mouseleave **不在事件期直调本实例闭包**，而是经
+ *   `resolveWsnavDelegate` 取「最新存活实例」执行（fiberLive.ts）；全部实例
+ *   失效 → 不拦截（原生行为兜底）。本实例安装即登记委托、停止即注销。
+ *   层归属：带委托代际标（WORKSPACE_NAV_DELEGATE_ATTR）的层跨代共存不换层
+ *   ——僵尸实例的 MutationObserver 仍在，双方互换会形成挂↔清震荡（见
+ *   removeOverlaysOfName 注释的实测教训）；不带代际标的层是本修复前的旧
+ *   代码所挂（闭包直调失效 ctx），rescan 遇到即换层（升级落地免刷新自愈）。
  *
  * @returns 停止函数：断开观察器、退订、移除全部拦截层；node 环境（无
  * document，vitest 单测/SSR）返回 no-op。
@@ -695,6 +780,23 @@ export function installWorkspaceNav(ctx: Context, deps: WorkspaceNavDeps): () =>
   const nativeTipSuppressor = createNativeTipSuppressor(() => Array.from(installedNames))
   nativeTipSuppressor.start()
 
+  // 跨实例委托登记（fiberLive.ts）：拦截层事件期经 resolveWsnavDelegate 取最新
+  // 存活实例执行，层无论哪一代挂的，点击/悬停都落到当前存活 ctx。存活判据 =
+  // 未停止 && 宿主 fiber 未失效。富提示进入时把项目名并入本实例消解名单：
+  // 委托可能接管的是别代挂的层（本实例 installedNames 未必含该名），原生提示
+  // 互斥名单按「正在显示富提示的行」语义补齐，防双卡同显。
+  const delegate: WsnavDelegate = {
+    selectProject: (name: string) => deps.selectProject(name),
+    tipEnter: (name: string, anchor: Element) => {
+      installedNames.add(name)
+      nativeTipSuppressor.refresh()
+      tip.enter(name, anchor)
+    },
+    tipLeave: () => tip.leave(),
+    isLive: () => !stopped && fiberLive(ctx),
+  }
+  const unregisterDelegate = registerWsnavDelegate(delegate)
+
   const removeAllOverlays = (): void => {
     for (const overlay of Array.from(document.querySelectorAll(`[${WORKSPACE_NAV_OVERLAY_ATTR}]`))) {
       overlay.remove()
@@ -710,9 +812,12 @@ export function installWorkspaceNav(ctx: Context, deps: WorkspaceNavDeps): () =>
     const existing = parent.querySelector(`[${WORKSPACE_NAV_OVERLAY_ATTR}]`)
     if (existing !== null) {
       const existingName = existing.getAttribute(WORKSPACE_NAV_OVERLAY_ATTR)
-      if (existingName === name) return // 存活幂等
+      // 存活幂等：同项目名且带委托代际标（本修复后的层，事件期自解析存活实例）。
+      // 旧代码挂的层（无代际标）闭包直调已失效 ctx，同项目名也换层——升级落地
+      // 后首次 rescan 即把存量坏层换成新层，用户无需刷新。
+      if (existingName === name && existing.getAttribute(WORKSPACE_NAV_DELEGATE_ATTR) === '1') return
       if (existingName !== null) installedNames.delete(existingName) // 换层：旧名退出消解名单
-      existing.remove() // 同文本位项目名变化（改名/换映射）：换层
+      existing.remove() // 同文本位项目名变化（改名/换映射）或旧代码存量层：换层
       tip.leave() // 旧层移除：富提示随收（防残卡挂失锚）
       nativeTipSuppressor.refresh() // 旧名的存量原生提示解Hide
     }
@@ -722,23 +827,32 @@ export function installWorkspaceNav(ctx: Context, deps: WorkspaceNavDeps): () =>
     installedNames.add(name) // 新挂/换层：该行原生提示进入互斥名单
     const overlay = document.createElement('span')
     overlay.setAttribute(WORKSPACE_NAV_OVERLAY_ATTR, name)
+    overlay.setAttribute(WORKSPACE_NAV_DELEGATE_ATTR, '1')
     overlay.setAttribute('data-testid', 'fenix-wsnav-overlay')
     // 透明命中区，零新增视觉（D6：拦截层样式零新增）；cursor 提示名称可点。
     overlay.style.cssText = 'position:absolute;inset:0;background:transparent;cursor:pointer;'
+    // 事件期解析存活委托（不直调 deps——闭包可能随 HMR 换代失效）：无存活实例
+    // 时不拦截，原生行为兜底（stopPropagation/preventDefault 均不发）。
     overlay.addEventListener('click', (event) => {
+      const live = resolveWsnavDelegate(delegate)
+      if (live === null) return
       event.stopPropagation()
       event.preventDefault()
-      deps.selectProject(name)
+      live.selectProject(name)
     })
     // 富提示悬停（500ms 延迟显示，见 wsTooltip.ts）：数据失效/非 fenix 行由
     // 控制器判定零动作（回退原生提示）。
     overlay.addEventListener('mouseenter', (event) => {
+      const live = resolveWsnavDelegate(delegate)
+      if (live === null) return
       event.stopPropagation()
-      tip.enter(name, overlay)
+      live.tipEnter(name, overlay)
     })
     overlay.addEventListener('mouseleave', (event) => {
       event.stopPropagation()
-      tip.leave()
+      const live = resolveWsnavDelegate(delegate)
+      if (live !== null) live.tipLeave()
+      else tip.leave() // 无存活实例：至少收掉本实例自己可能挂出的卡
     })
     // 原生提示互斥手段①（D2）：hover 链事件在拦截层吞噬、不上达宿主监听器
     // （React 合成 onMouseEnter 靠 mouseover/out 代理，原生层 stopPropagation
@@ -864,6 +978,7 @@ export function installWorkspaceNav(ctx: Context, deps: WorkspaceNavDeps): () =>
     if (disposed) return
     disposed = true
     stopped = true
+    unregisterDelegate() // 先退出委托名单：之后别代层的事件不再落到本实例
     unsubscribeStore()
     unsubscribeList()
     observer?.disconnect()

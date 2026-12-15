@@ -4,8 +4,8 @@
  *   集合=6——「Fenix 项目」条目 2026-11-11 用户指令恢复（直达项目首页
  *   #/projects，与 2026-11-09 退役的逐项目平铺分区语义不同）、每项目 main
  *   keyed 注册契约不变）；
- * - `#panel=<未注册>` 深链未注册吞语义（deepLinkPanels，window 桩驱动
- *   hashchange 路径；fenix-projects 现已注册，改用真未注册 id 验证）；
+ * - 面板/会话深链与 URL 同步契约已迁至 tests/urlRouter.test.ts（urlRouter.ts
+ *   取代 deepLinkPanels）；
  * - apply 桩上下文零网络（对齐依赖三缺一在测试桩上整段禁用的装配契约）；
  * - 文件右键「在 \<项目名\> 项目定位」装配契约（contextMenus/sessions 服务缺席
  *   → no-op 注销，无未处理异常；详测见 locate.test.ts）；
@@ -18,7 +18,6 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   FIXED_ENTRIES,
   apply,
-  deepLinkPanels,
   inject,
   projectIdFor,
   projectPanelSelector,
@@ -39,6 +38,7 @@ import { buildPanelSrc, resolveBridgeConfig } from '../src/shared/config.js'
 import { createFenixProjectsBody } from '../src/client/rightTab.js'
 import {
   PROJECT_ROW_CSS,
+  WORKSPACE_NAV_DELEGATE_ATTR,
   WORKSPACE_NAV_OVERLAY_ATTR,
   WORKSPACE_NAV_RESCAN_DEBOUNCE_MS,
   WORKSPACE_ROW_KEY_PREFIX,
@@ -417,62 +417,6 @@ describe('条目注册（桩 slots）', () => {
   })
 })
 
-describe('deepLinkPanels：#panel=<未注册> 深链未注册吞语义', () => {
-  /** 最小 window 桩：注入 globalThis.window 驱动 hashchange 读向路径，测试后摘除。 */
-  function withFakeWindow<T>(hash: string, run: (listeners: Map<string, Array<() => void>>) => T): T {
-    const listeners = new Map<string, Array<() => void>>()
-    const win = {
-      location: { hash, pathname: '/', search: '' },
-      history: { replaceState: () => {} },
-      addEventListener: (type: string, fn: () => void) => {
-        const list = listeners.get(type) ?? []
-        list.push(fn)
-        listeners.set(type, list)
-      },
-      removeEventListener: () => {},
-    }
-    ;(globalThis as { window?: unknown }).window = win
-    try {
-      return run(listeners)
-    } finally {
-      delete (globalThis as { window?: unknown }).window
-    }
-  }
-
-  it('hashchange 解析未注册面板 id：尝试 selectPanel 后吞错，维持当前视图，无未处理异常', () =>
-    // fenix-projects 已随 m02220 语义纠正移出左侧 rail/main（右侧边栏页签
-    // 承载）——恢复为「真未注册 id」验证未注册吞语义。
-    withFakeWindow('#panel=fenix-projects', (listeners) => {
-      const selected: (string | null)[] = []
-      const originalSelect = (id: string | null): void => {
-        selected.push(id)
-        if (id === 'fenix-projects') {
-          throw new Error('layout.selectPanel: main panel "fenix-projects" is not registered')
-        }
-      }
-      const ctx = { layout: { selectPanel: originalSelect } }
-      const restore = deepLinkPanels(ctx as never)
-      expect(() => {
-        for (const fn of listeners.get('hashchange') ?? []) fn()
-      }).not.toThrow()
-      // 尝试发生了（深链 id 解析正确），错误被吞（维持当前视图）。
-      expect(selected).toEqual(['fenix-projects'])
-      // 恢复函数还原原生 selectPanel（身份可逆，双层包装防残留）。
-      restore()
-      expect((ctx.layout as { selectPanel: unknown }).selectPanel).toBe(originalSelect)
-    }))
-
-  it('无 hash：applyHash 空操作（不触碰 selectPanel）', () =>
-    withFakeWindow('', (listeners) => {
-      const selected: (string | null)[] = []
-      const ctx = { layout: { selectPanel: (id: string | null) => void selected.push(id) } }
-      const restore = deepLinkPanels(ctx as never)
-      for (const fn of listeners.get('hashchange') ?? []) fn()
-      expect(selected).toEqual([])
-      restore()
-    }))
-})
-
 describe('projectPanelSelector（名称点击 → layout.selectPanel 契约）', () => {
   it('调用 layout.selectPanel(projectId)（每项目 keyed 面板，契约不变）', () => {
     const selectedPanels: (string | null)[] = []
@@ -512,6 +456,8 @@ describe('工作区行名称导航契约面', () => {
     expect(WORKSPACE_ROW_KEY_PREFIX).toBe('workspace:')
     expect(WORKSPACE_ROW_SELECTOR).toBe('[data-row-key^="workspace:"]')
     expect(WORKSPACE_NAV_OVERLAY_ATTR).toBe('data-fenix-wsnav')
+    // 委托代际标（2026-12-14 HMR 换代僵尸自愈）：新层带 '1'；无标层 = 旧代码存量坏层，rescan 换层。
+    expect(WORKSPACE_NAV_DELEGATE_ATTR).toBe('data-fenix-wsnav-delegate')
     expect(WORKSPACE_NAV_RESCAN_DEBOUNCE_MS).toBe(300)
   })
 
@@ -1079,11 +1025,13 @@ describe('宿主主题跟随（add-bridge-theme-channel）', () => {
     expect(clientSrc).toContain(".inject(['locale'], (localeCtx) => {")
     expect(clientSrc).toContain('const stop = installThemeFollow(themeCtx as unknown as ThemeFollowContext)')
     expect(clientSrc).toContain('const stop = installLocaleFollow(localeCtx as unknown as LocaleFollowContext)')
+    // 2026-12-14 URL 路由器轮：面板内路由经 router.srcRouteFor 取（URL 深链/后退
+    // 前进恢复），回退条目默认 route；主题/语言快照档注入形态不变。
     expect(clientSrc).toContain(
-      'src: buildPanelSrc(prefix, entry.route, currentThemeScheme(), currentLocaleScheme()),',
+      'src: buildPanelSrc(prefix, router.srcRouteFor(entry.id) ?? entry.route, currentThemeScheme(), currentLocaleScheme()),',
     )
     expect(clientSrc).toContain(
-      'const src = buildPanelSrc(prefix, route, currentThemeScheme(), currentLocaleScheme())',
+      'src: buildPanelSrc(prefix, router.srcRouteFor(panelId) ?? route, currentThemeScheme(), currentLocaleScheme()),',
     )
     const rightTabSrc = readFileSync(new URL('../src/client/rightTab.tsx', import.meta.url), 'utf8')
     expect(rightTabSrc).toContain(

@@ -80,6 +80,15 @@ declare module '@deepseek-ai/cordis' {
     readonly layout: {
       /** 激活 main keyed 面板（panelId=null 回到会话视图）；未注册的 id 会抛错。 */
       selectPanel(panelId: string | null): void
+      /**
+       * 面板选中状态源（0.2.2-rc.5 dsh-client-ui-layout service.ts
+       * `readonly panelInfo: HostObservable<PanelInfo>`）：URL 路由器订阅它同步
+       * `#panel=`（retainMainPanels 把未注册面板回落 null 的路径只有这里可观察）。
+       */
+      readonly panelInfo?: {
+        getSnapshot(): { readonly activePanelId: string | null }
+        subscribe?(listener: () => void): unknown
+      }
     }
     /**
      * 工作区 UI 服务（@deepseek-ai/dsh-client-ui-workspace 提供，UiWorkspaceService）。
@@ -100,6 +109,8 @@ declare module '@deepseek-ai/cordis' {
               readonly path: string
               readonly title: string
             }[]
+            /** 已归档会话 id（官方口径：归档行不可打开；URL 路由器据此拒绝会话深链）。 */
+            readonly archivedSessionIds?: readonly string[]
           }
         }
       }
@@ -117,6 +128,12 @@ declare module '@deepseek-ai/cordis' {
        * 前缀即走此参数。
        */
       startSession(workspaceId?: string, draftOptions?: { readonly prompt?: string }): void
+      /**
+       * 选中会话并切主面板到其会话视图（原生 navigation.ts `openSession(target)`：
+       * retain(target,{source:'mainView'}) + selectPanel(null)）。URL 路由器的
+       * 会话深链（#session=<id>）经此落地。
+       */
+      openSession(target: string): void
     }
     /**
      * 工作区控制器服务（@deepseek-ai/dsh-api-workspace-controller 提供，键
@@ -139,8 +156,19 @@ declare module '@deepseek-ai/cordis' {
     readonly sessions?: {
       readonly list: {
         getSnapshot(): {
-          readonly byId: Record<string, { readonly cwd?: string } | undefined>
+          /** 列表就绪相位（'ready' 后 byId 完整；boot 落点以此为门）。 */
+          readonly phase?: string
+          readonly byId: Record<
+            | {
+                readonly cwd?: string
+                /** 各来源的本地引用计数；`mainView > 0` 即当前主视图会话（官方
+                 * DocumentTitle 同一事实源，dsh-api-session-controller service.ts）。 */
+                readonly retainedBy?: { readonly mainView?: number }
+              }
+            | undefined
+          >
         }
+        subscribe?(listener: () => void): unknown
       }
     }
     /**

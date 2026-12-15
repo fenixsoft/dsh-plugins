@@ -10,6 +10,7 @@ import {
   BOOT_VEIL_CLASS,
   DashboardPanel,
   PANEL_BOOT_VEIL_CSS,
+  attachBootVeil,
   wireBootVeil,
 } from '../src/client/panels.js'
 import type { BootVeilIframeLike, BootVeilVeilLike } from '../src/client/panels.js'
@@ -31,8 +32,9 @@ const kidsOf = (el: ElementLike): ElementLike[] => {
 const findByClass = (nodes: ElementLike[], className: string): ElementLike | undefined =>
   nodes.find((node) => node.props?.className === className)
 
-/** 记录型 iframe 桩：load 监听可手动触发，计数可见。 */
-function iframeStub() {
+/** 记录型 iframe 桩：load 监听可手动触发，计数可见；可选模拟 src 属性与文档状态。 */
+function iframeStub(opts?: { src?: string | null; docHref?: string | null }) {
+  let currentSrc = opts?.src ?? null
   const listeners = new Map<string, Array<() => void>>()
   const stub = {
     addEventListener: (type: string, fn: () => void): void => {
@@ -45,6 +47,15 @@ function iframeStub() {
       for (const fn of listeners.get(type) ?? []) fn()
     },
     listenerCount: (type: string): number => (listeners.get(type) ?? []).length,
+    // src 属性读取口（attachBootVeil 判 src 变更用）；setSrc 模拟宿主深链换页就地改属性。
+    getAttribute: (name: string): string | null => (name === 'src' ? currentSrc : null),
+    setSrc: (src: string | null): void => {
+      currentSrc = src
+    },
+    // 文档状态口（attachBootVeil 判文档是否已加载用）：docHref 缺省 = 无文档
+    // （极新节点）；'about:blank' = 初始空白文档（真实文档未开始）；其余 = 已加载。
+    contentDocument:
+      opts?.docHref === undefined ? null : { readyState: 'complete', location: { href: opts.docHref } },
   }
   return stub
 }
@@ -184,5 +195,76 @@ describe('wireBootVeil 状态机', () => {
     expect(veil.states[0]).toBe(true)
     expect(veil.states.slice(1).every((state) => state === false)).toBe(true)
     expect(veil.states.at(-1)).toBe(false)
+  })
+})
+
+/* ======== attachBootVeil 幂等重挂（深链 boot 竞态，2026-12-03 用户反馈） ======== */
+/*
+ * React 内联 ref 每渲染翻转（detach(null)→attach(element)）会对同一 iframe
+ * 重挂遮罩状态机：已加载完成的元素（同元素同 src 不再触发 load）被无条件
+ * 重拉遮罩 → veil 永卡 data-active=true → 深链 boot 路径（面板早挂载、后续
+ * 项目同步重渲染踩中）无限「加载中」。菜单点击路径面板晚于插件同步收敛
+ * 挂载、无后续重渲染，不受影响。修复口径：仅文档仍是初始 about:blank
+ * （真实文档未开始）或 src 属性已变（宿主深链换页）才允许初始拉起。
+ */
+
+describe('attachBootVeil 幂等重挂', () => {
+  const SRC = 'http://127.0.0.1:3080/fenix-dashboard/?embed=1#/activities'
+  const stubWiring = () => ({ observeSrcAttr: () => () => {} })
+
+  it('已加载元素重挂（同元素同 src，渲染翻转 ref 重调）不重拉遮罩——修复主场景', () => {
+    const iframe = iframeStub({ src: SRC, docHref: SRC })
+    const veil = veilStub()
+    const detach = attachBootVeil(iframe, veil, stubWiring())
+    iframe.fire('load')
+    expect(veil.states).toEqual([true, false])
+    detach() // 模拟 ref(null)（旧渲染闭包解线）
+    attachBootVeil(iframe, veil, stubWiring()) // 渲染翻转：ref(同一元素) 重挂
+    expect(veil.states).toEqual([true, false]) // 关键：不得再拉起
+    expect(iframe.listenerCount('load')).toBe(1) // 旧监听已摘、新监听重臂
+    iframe.fire('load')
+    expect(veil.states.at(-1)).toBe(false) // 后续 load 只落不抬
+  })
+
+  it('src 深链换页重挂：重新拉起，load 再落（换页遮罩语义保持）', () => {
+    const iframe = iframeStub({ src: SRC, docHref: SRC })
+    const veil = veilStub()
+    attachBootVeil(iframe, veil, stubWiring())
+    iframe.fire('load')
+    expect(veil.states).toEqual([true, false])
+    iframe.setSrc('http://127.0.0.1:3080/fenix-dashboard/?embed=1#/projects')
+    attachBootVeil(iframe, veil, stubWiring())
+    expect(veil.states).toEqual([true, false, true])
+    iframe.fire('load')
+    expect(veil.states).toEqual([true, false, true, false])
+  })
+
+  it('加载中途重挂（文档仍 about:blank）：维持拉起，load 后落——初始遮罩语义保持', () => {
+    const iframe = iframeStub({ src: SRC, docHref: 'about:blank' })
+    const veil = veilStub()
+    attachBootVeil(iframe, veil, stubWiring())
+    expect(veil.states).toEqual([true])
+    attachBootVeil(iframe, veil, stubWiring()) // 渲染翻转重挂
+    expect(veil.states).toEqual([true, true])
+    iframe.fire('load')
+    expect(veil.states).toEqual([true, true, false])
+  })
+
+  it('新元素重挂（面板重挂载，WeakMap 未命中）：初始拉起不受影响', () => {
+    const veil = veilStub()
+    const first = iframeStub({ src: SRC, docHref: 'about:blank' })
+    attachBootVeil(first, veil, stubWiring())
+    first.fire('load')
+    const second = iframeStub({ src: SRC, docHref: 'about:blank' }) // 新节点
+    attachBootVeil(second, veil, stubWiring())
+    expect(veil.states).toEqual([true, false, true])
+  })
+
+  it('无文档元素（contentDocument null）保守缺省：重挂仍拉起，宁多盖不漏白', () => {
+    const iframe = iframeStub({ src: SRC })
+    const veil = veilStub()
+    attachBootVeil(iframe, veil, stubWiring())
+    attachBootVeil(iframe, veil, stubWiring())
+    expect(veil.states).toEqual([true, true])
   })
 })

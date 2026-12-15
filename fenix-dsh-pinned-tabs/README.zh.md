@@ -158,6 +158,12 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 
 取证细节与逐字错误签名见 `.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/repro-rootcause-evidence.json`。
 
+### live 反馈修复（2026-12-15，部署后用户反馈三项，原地修复）
+
+1. **点页签后视图回「新会话」页——根因是共装的 fenix-dsh-dashboard-bridge URL 路由器在嵌入 iframe 内照常运行**：其 boot 落点（`bootToNewSession`）遇到不认识的 hash（本插件的 `#fenix-pinned-tabs=<目标>`）即按「无深链」`startSession` 新开空白会话并把 URL 规范化为 `#session=<new>`，压过嵌入实例已完成的 `openSession`（live 实证：iframe 内 hash 被改写、主区停在「探索未至之境」）。**修复两边都改**（用户裁决）：bridge 侧 `installUrlRouter` / `bootToNewSession` 在 `window.top !== window`（嵌入实例）整体 no-op（`urlRouter.ts` / `index.ts`，bridge 单测 305/305）；本插件侧加**导航守卫**——导航完成后 12s 内每 500ms 复查当前会话 ≠ 目标即重开（最多 3 次），嵌入实例留 `window.__fdxPinnedTabsEmbedTrace` 诊断时序。live 复测：真实会话页签 iframe 内标题/消息正确渲染、hash 保持本插件标记、重复点页签不重载（同一 `performance.timeOrigin`）。另：📌 点击现在在 pointerdown/mousedown/click 三段 stopPropagation，固定不再牵动外层官方选中。
+2. **无页签时出横向滚动条——根因是 `.fdx-ptb-empty` 为 content-box**：`width:100%`（=视口）+ 左右 padding 12+12 → 实际宽 = 视口 + 24px，官方 `shell.bottom` 行（`overflow:auto`）随之出滚动条（live 实测 1464 > 1440）。**修复**：`box-sizing:border-box`（`.fdx-ptb-empty` / `.fdx-ptb-bar`），文案包 `.fdx-ptb-empty-text`（`min-width:0; overflow:hidden; text-overflow:ellipsis`）。live 复测 1440/1000 两档 `scrollWidth == clientWidth`。页签溢出改为**浏览器式两端 ‹ › 箭头**（`.fdx-ptb-arrow`，仅溢出时渲染，起/终点禁用态翻转，点击滚动半个视口宽、活动页签自动滚入视野、滚轮纵横转换），页签带 `overflow-x:hidden` 不出滚动条（1024px × 13 页签实测）。
+3. **侧栏图钉重叠——按用户要求不再多加一个图钉**：官方导航行只有「已固定到侧边栏」的行才有 `panelUnpin` 钮（hover 灰色图钉，未固定行无官方图钉、固定入口在「更多」菜单）。现行为：有官方图钉的导航行**不注入自有 📌**，document 捕获阶段拦截官方 `panelUnpin` 点击弹菜单「从侧边栏取消固定（官方动作，放行重派一次）+ 固定到页签栏 / 跳到页签 / 取消固定页签」，不选官方动作则官方行为零触发；无官方图钉的导航行与会话行保留 📌，点击弹菜单（会话行另有「在主区打开」）。菜单为 document 级 `.fdx-ptb-menu`（视口钳制、点外/Escape/滚轮关闭——**不按 scroll 事件关闭**，运行中会话行重渲染会触发列表 scroll 把刚打开的菜单瞬间关掉，live 实证）。
+
 ## 已知限制
 
 - 每页签一个完整 dsh web 实例（内存 / 独立连接），固定集合大时刷新启动变重；不做休眠 / 回收。

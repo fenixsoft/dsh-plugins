@@ -1,7 +1,7 @@
 {
   "name": "fenix-dsh-dashboard-bridge",
-  "version": "0.1.0",
-  "description": "dsh web 侧栏 Fenix Dashboard 菜单集成与同源反代：Host 半把 /fenix-dashboard/ 前缀路由流式反代到本机 dashboard（SSE 不缓冲、上游故障 502），Client 半注册侧栏固定/动态条目、右侧边栏「Fenix 项目」页签（右缘 dock）与主面板 iframe 深链",
+  "version": "0.2.0",
+  "description": "dsh web 侧栏 Fenix Dashboard 菜单集成与同源反代：Host 半把 /fenix-dashboard/ 前缀路由流式反代到本机 dashboard（SSE 不缓冲、上游故障 502），Client 半注册侧栏固定/动态条目、右侧边栏「Fenix 项目」页签（右缘 dock）与主面板 iframe 深链；0.2.0 起承载 URL 路由器——页面/面板内路由/会话切换同步进外层 URL hash（#panel=<id>&route=… / #session=<id>），可分享、刷新、前进后退，boot 深链优先",
   "type": "module",
   "private": true,
   "license": "MIT",

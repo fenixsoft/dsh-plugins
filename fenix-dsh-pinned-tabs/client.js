@@ -156,7 +156,7 @@
 				zh: {
 					tablistAria: '固定页签栏',
 					pinRowAria: '固定到页签栏',
-					emptyHint: '悬停侧栏行点 📌、右键选「固定到页签栏」或拖拽行到此栏即可固定；切换不重载，关闭页签才销毁。',
+					emptyHint: '点击侧栏行的图钉选「固定到页签栏」、右键选「固定到页签栏」或拖拽行到此栏即可固定；切换不重载，关闭页签才销毁。',
 					pinTab: '固定到页签栏',
 					jumpPinned: '跳到已固定页签',
 					unpinClose: '取消固定（关闭页签）',
@@ -169,11 +169,17 @@
 					countAria: '已固定页签数',
 					toggleListAria: '全部页签列表',
 					tabMenuAria: '页签菜单',
+				rowMenuAria: '固定方式',
+				menuPinSidebar: '固定到侧边栏',
+				menuUnpinSidebar: '从侧边栏取消固定',
+				menuOpenMain: '在主区打开',
+				arrowLeftAria: '向左滚动页签',
+				arrowRightAria: '向右滚动页签',
 				},
 				en: {
 					tablistAria: 'Pinned tabs',
 					pinRowAria: 'Pin to tab bar',
-					emptyHint: 'Hover a sidebar row and click 📌, right-click → "Pin to tab bar", or drag a row here to pin. Switching never reloads; closing a tab destroys it.',
+					emptyHint: 'Click a sidebar row\'s pin and choose "Pin to tab bar", right-click → "Pin to tab bar", or drag a row here to pin. Switching never reloads; closing a tab destroys it.',
 					pinTab: 'Pin to tab bar',
 					jumpPinned: 'Jump to pinned tab',
 					unpinClose: 'Unpin (close tab)',
@@ -186,6 +192,12 @@
 					countAria: 'Pinned tab count',
 					toggleListAria: 'All tabs list',
 					tabMenuAria: 'Tab menu',
+				rowMenuAria: 'Pin options',
+				menuPinSidebar: 'Pin to sidebar',
+				menuUnpinSidebar: 'Unpin from sidebar',
+				menuOpenMain: 'Open in main view',
+				arrowLeftAria: 'Scroll tabs left',
+				arrowRightAria: 'Scroll tabs right',
 				},
 			}
 			/* 语言降级词典（ctx.locale 全链缺席时 zh 直出，零异常） */
@@ -558,42 +570,131 @@
 				return resolved ? resolved.kind + ':' + resolved.id : null
 			}
 
-			/* ══ 行装饰（📌 按钮 + 标记；只追加自有子节点，不 reparent 官方行）══ */
+			/* ══ 行装饰（行→目标映射 + 已固定标记；会话行追加自有 📌；导航行复用官方图钉）
+			 * 2026-12-15 用户反馈：导航行不再多加一个图钉与官方 panelUnpin 并排——有官方图钉
+			 * （已固定到侧边栏的行）的导航行点击官方图钉时弹菜单询问「从侧边栏取消固定 /
+			 * 固定到页签栏」；无官方图钉的导航行与会话行保留 📌，点击弹菜单「固定到页签栏」
+			 * （会话行另有「在主区打开」）。只追加自有子节点，不 reparent 官方行。══ */
 			var tShared = fallbackT /* 激活后替换为 ctx.locale 档 */
-			/* 导航行避让偏移：官方取消固定钮（panelUnpin，absolute 贴行右缘）hover 显现时
-			 * 与流内行尾 📌 同位叠压，elementFromPoint 命中官方钮致 click 被拦截——
-			 * 行内存在官方钮时给 📌 贴偏移属性（CSS 右移避让），无则摘除保持贴右缘。
-			 * 幂等，decorateRow 每次维护重贴（官方行重渲染重建后经自愈重判）。 */
-			function applyPinOffset(rowEl, btn) {
-				if (rowEl.querySelector('[class*="panelUnpin"]')) btn.setAttribute(MARK + '-offset', 'unpin')
-				else btn.removeAttribute(MARK + '-offset')
+			/* 官方图钉动作放行旗标：菜单选官方动作时本插件以 btn.click() 重派一次点击，
+			 * 捕获拦截器见旗标放行一次（重派的点击在 setTimeout 复位旗标前完成） */
+			var bypassOfficialPin = false
+			var rowMenuEl = null
+			function closeRowMenu() {
+				if (!rowMenuEl) return
+				rowMenuEl.remove()
+				rowMenuEl = null
 			}
-			function decorateRow(rowEl, targetId) {
+			/* 行级弹层菜单（复用 .fdx-ptb-menu 样式；document 级命令式，点外/Escape 关闭，
+			 * 视口钳制与页签菜单同口径） */
+			function openRowMenu(x, y, items) {
+				closeRowMenu()
+				var menu = document.createElement('div')
+				menu.className = 'fdx-ptb-menu'
+				menu.setAttribute('role', 'menu')
+				menu.setAttribute('aria-label', tShared('rowMenuAria'))
+				menu.setAttribute(MARK, 'menu')
+				items.forEach(function (item) {
+					var b = document.createElement('button')
+					b.type = 'button'
+					b.className = 'fdx-ptb-menu-item'
+					b.setAttribute('role', 'menuitem')
+					b.textContent = item.label
+					b.addEventListener('click', function (e) {
+						e.stopPropagation()
+						e.preventDefault()
+						closeRowMenu()
+						if (item.run) item.run()
+					})
+					b.addEventListener('mousedown', function (e) { e.stopPropagation() })
+					menu.appendChild(b)
+				})
+				menu.style.left = x + 'px'
+				menu.style.top = y + 'px'
+				document.body.appendChild(menu)
+				var pad = 8
+				var w = menu.offsetWidth
+				var h = menu.offsetHeight
+				menu.style.left = Math.min(Math.max(x, pad), window.innerWidth - w - pad) + 'px'
+				menu.style.top = Math.min(Math.max(y, pad), window.innerHeight - h - pad) + 'px'
+				rowMenuEl = menu
+			}
+			function pointerXY(e, el) {
+				if (e.clientX || e.clientY) return { x: e.clientX, y: e.clientY }
+				var r = el.getBoundingClientRect()
+				return { x: r.left, y: r.bottom }
+			}
+			/* 页签栏动作条目（按是否已固定分形） */
+			function tabItemsFor(id) {
+				if (store.get().tabs.indexOf(id) === -1) {
+					return [{ key: 'pin', label: tShared('pinTab'), run: function () { store.pin(id) } }]
+				}
+				return [
+					{ key: 'jump', label: tShared('jumpPinned'), run: function () { store.activate(id) } },
+					{ key: 'unpin', label: tShared('unpinClose'), run: function () { store.close(id) } },
+				]
+			}
+			function decorateRow(rowEl, targetId, kind) {
 				if (!rowEl || !targetId) return
 				rowMap.set(rowEl, targetId)
 				rowEl.setAttribute(MARK, 'row')
-				var btn = rowEl.querySelector(':scope > [' + MARK + '="pin"]')
-				if (!btn) {
-					btn = document.createElement('button')
+				/* 自有 📌 仅在无官方图钉时存在：导航行出现官方 panelUnpin（固定到侧边栏后）
+				 * 即摘除自有钮改走拦截；会话行恒无官方图钉 */
+				var own = rowEl.querySelector(':scope > [' + MARK + '="pin"]')
+				var needOwn = kind === 'session' || !rowEl.querySelector('[class*="panelUnpin"]')
+				if (!needOwn) {
+					if (own) own.remove()
+					refreshRowMark(rowEl, targetId)
+					return
+				}
+				if (!own) {
+					var btn = document.createElement('button')
 					btn.type = 'button'
 					btn.setAttribute(MARK, 'pin')
 					btn.className = 'fdx-ptb-pin'
 					btn.textContent = '📌'
 					btn.setAttribute('aria-label', tShared('pinRowAria'))
-					btn.addEventListener('click', function (e) {
-						e.stopPropagation() /* 隔离官方行点击 / 选中 / 拖拽 */
+					var openMenu = function (e) {
 						e.preventDefault()
+						e.stopPropagation()
 						var id = rowMap.get(rowEl)
 						if (!id) return
-						if (store.get().tabs.indexOf(id) !== -1) store.close(id) /* 已固定行点击 = 取消固定 */
-						else store.pin(id)
-					})
+						var pt = pointerXY(e, btn)
+						var items = []
+						if (kind === 'session') items.push({ key: 'open', label: tShared('menuOpenMain'), run: function () { rowEl.click() } })
+						openRowMenu(pt.x, pt.y, items.concat(tabItemsFor(id)))
+					}
+					btn.addEventListener('click', openMenu)
+					btn.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); openMenu(e) })
 					btn.addEventListener('auxclick', function (e) { e.stopPropagation() })
+					btn.addEventListener('pointerdown', function (e) { e.stopPropagation() })
 					btn.addEventListener('mousedown', function (e) { e.stopPropagation() })
 					rowEl.appendChild(btn)
 				}
-				applyPinOffset(rowEl, btn)
 				refreshRowMark(rowEl, targetId)
+			}
+			/* 官方图钉拦截（document 捕获阶段）：已固定到侧边栏的导航行点击 panelUnpin →
+			 * 弹菜单「从侧边栏取消固定（官方动作，放行重派）+ 页签栏动作」；不选官方动作
+			 * 则官方行为零触发（原点击被 stopPropagation） */
+			function onOfficialPinClick(e) {
+				if (registry.disposed || bypassOfficialPin) return
+				if (!e.target || !e.target.closest) return
+				var btn = e.target.closest('button[class*="panelUnpin"]')
+				if (!btn) return
+				var rowEl = btn.closest(SEL.panelEntry)
+				var id = rowEl ? rowMap.get(rowEl) : null
+				if (!rowEl || !id) return
+				e.preventDefault()
+				e.stopPropagation()
+				var pt = pointerXY(e, btn)
+				openRowMenu(pt.x, pt.y, [{
+					key: 'sidebar',
+					label: tShared('menuUnpinSidebar'),
+					run: function () {
+						bypassOfficialPin = true
+						try { btn.click() } finally { setTimeout(function () { bypassOfficialPin = false }, 0) }
+					},
+				}].concat(tabItemsFor(id)))
 			}
 			function refreshRowMark(rowEl, targetId) {
 				if (store.get().tabs.indexOf(targetId) !== -1) rowEl.setAttribute(MARK + '-pinned', 'true')
@@ -610,20 +711,29 @@
 				if (nav) {
 					Array.prototype.forEach.call(nav.children, function (rowEl) {
 						if (rowEl.nodeType !== 1) return
-						if (rowEl.querySelector(':scope > [' + MARK + '="pin"]')) return
 						var resolved = resolveRowTarget(rowEl, ctx)
-						decorateRow(rowEl, targetIdOf(resolved))
+						decorateRow(rowEl, targetIdOf(resolved), resolved ? resolved.kind : null)
 					})
 				}
 				var region = document.querySelector(SEL.regionArea)
 				if (region) {
 					region.querySelectorAll(SEL.sessionRow).forEach(function (rowEl) {
-						if (rowEl.querySelector(':scope > [' + MARK + '="pin"]')) return
 						/* 树虚拟化/嵌套：只装饰会话行自身（resolveRowTarget 沿 fiber 上溯） */
 						var resolved = resolveRowTarget(rowEl, ctx)
-						decorateRow(rowEl, targetIdOf(resolved))
+						decorateRow(rowEl, targetIdOf(resolved), resolved ? resolved.kind : null)
 					})
 				}
+			}
+			/* 行菜单：点外关闭 + Escape 关闭 + 视口变化关闭（document 捕获） */
+			function attachRowMenuDismiss() {
+				listen(document, 'mousedown', function (e) {
+					if (rowMenuEl && e.target && e.target.closest && !e.target.closest('.fdx-ptb-menu')) closeRowMenu()
+				}, true)
+				listen(document, 'keydown', function (e) { if (e.key === 'Escape') closeRowMenu() })
+				listen(window, 'resize', closeRowMenu)
+				/* 只在用户主动滚轮时关闭：运行中会话行频繁重渲染会触发列表 scroll 事件，
+				 * 若按 scroll 关闭会把刚打开的菜单瞬间关掉（2026-12-15 live 实证） */
+				listen(document, 'wheel', closeRowMenu, true)
 			}
 			/* 导航行补挂 draggable="true" 并自愈（会话行沿用官方 draggable，零触碰） */
 			function attachNavDraggable() {
@@ -638,6 +748,7 @@
 				})
 			}
 			function teardownRowDecorations() {
+				closeRowMenu()
 				document.querySelectorAll('[' + MARK + '="pin"]').forEach(function (btn) { btn.remove() })
 				document.querySelectorAll('[' + MARK + '="row"]').forEach(function (rowEl) {
 					rowEl.removeAttribute(MARK)
@@ -826,12 +937,18 @@
 			/* ══ 自有样式（单 style 块；全部官方 token，零字面色值）══ */
 			var SHELL_CSS = [
 				/* ── 页签栏（38px；空态 30px 提示行）── */
-				'.fdx-ptb-bar{height:38px;flex:none;display:flex;align-items:stretch;width:100%;',
+				'.fdx-ptb-bar{box-sizing:border-box;height:38px;flex:none;display:flex;align-items:stretch;width:100%;min-width:0;',
 				'background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l2);',
 				'overflow:hidden;position:relative;}',
+				/* 页签带：不出滚动条——溢出时由两端 ‹ › 箭头驱动 scrollLeft（2026-12-15 用户反馈） */
 				'.fdx-ptb-tabs{display:flex;align-items:stretch;flex:1 1 auto;min-width:0;position:relative;',
-				'overflow-x:auto;overflow-y:hidden;scrollbar-width:none;}',
+				'overflow-x:hidden;overflow-y:hidden;scrollbar-width:none;}',
 				'.fdx-ptb-tabs::-webkit-scrollbar{display:none}',
+				'.fdx-ptb-arrow{flex:none;width:22px;display:flex;align-items:center;justify-content:center;border:0;',
+				'background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;font-size:14px;line-height:1;',
+				'padding:0;margin:0;font-family:inherit;}',
+				'.fdx-ptb-arrow:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-card-fill-hover);}',
+				'.fdx-ptb-arrow[data-disabled="true"]{opacity:.35;cursor:default;background:transparent;color:var(--dsw-alias-label-tertiary);}',
 				'.fdx-ptb-lead{flex:none;width:34px;display:flex;align-items:center;justify-content:center;',
 				'color:var(--dsw-alias-state-business-primary);font-size:14px;}',
 				'.fdx-ptb-tab{box-sizing:border-box;position:relative;flex:0 1 ' + TAB_MAX + 'px;min-width:' + TAB_MIN + 'px;display:flex;',
@@ -860,10 +977,13 @@
 				'color:var(--dsw-alias-label-tertiary);font-size:12px;background:transparent;border:0;cursor:pointer;',
 				'font-family:inherit;}',
 				'.fdx-ptb-tail:hover{color:var(--dsw-alias-label-primary);}',
-				'.fdx-ptb-empty{height:30px;flex:none;display:flex;align-items:center;justify-content:center;width:100%;',
+				'.fdx-ptb-empty{box-sizing:border-box;height:30px;flex:none;display:flex;align-items:center;justify-content:center;width:100%;min-width:0;max-width:100%;',
 				'padding:0 12px;font-size:12px;color:var(--dsw-alias-label-tertiary);',
 				'background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l2);',
-				'overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}',
+				'overflow:hidden;}',
+				/* 提示文案包一层可收缩元素：nowrap 文本的最小内容宽度不得撑宽官方 shell.bottom 行
+				 * （2026-12-15 live 实证：提示行宽 1464 > 视口 1440，官方 bottomRow overflow:auto 出横向滚动条） */
+				'.fdx-ptb-empty-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
 				/* ── 拖拽：插入指示线（2px 品牌色）与空栏落点 ── */
 				'.fdx-ptb-indicator{position:absolute;top:4px;bottom:4px;width:2px;',
 				'background:var(--dsw-alias-state-business-primary);pointer-events:none;z-index:2;}',
@@ -895,10 +1015,6 @@
 				'[' + MARK + '="pin"]{flex:none;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;',
 				'border:0;border-radius:4px;background:transparent;padding:0;margin:0 2px;font-size:12px;line-height:1;',
 				'color:var(--dsw-alias-label-tertiary);cursor:pointer;opacity:0;}',
-				/* 导航行官方 hover 显现的取消固定钮（panelUnpin，absolute 贴行右缘 28px）与流内
-				 * 📌 同位叠压（定位层恒压 static 层，click 被官方钮拦截）——有官方钮的行给 📌
-				 * 贴避让偏移（28px 行内偏移 + 4px 余量），无官方钮的行保持贴右缘。 */
-				'[' + MARK + '="pin"][data-fdx-pinned-tabs-offset]{margin-right:32px;}',
 				'[' + MARK + '="row"]:hover [' + MARK + '="pin"],',
 				'[' + MARK + '="row"]:focus-within [' + MARK + '="pin"]{opacity:1;}',
 				'[' + MARK + '="pin"]:hover{background:var(--dsw-alias-card-fill-hover);color:var(--dsw-alias-label-primary);}',
@@ -1077,6 +1193,8 @@
 				var menuState = useState(null) // { x, y, tabId }
 				var listOpenState = useState(false)
 				var barRef = useRef(null)
+				var tabsRef = useRef(null)
+				var ovState = useState({ left: false, right: false })
 
 				/* 菜单/列表开启时点外关闭 + Escape 关闭（组件自有监听，卸载即摘） */
 				useEffect(function () {
@@ -1100,6 +1218,44 @@
 				useEffect(function () {
 					refreshAllRowMarks()
 				}, [state])
+
+				/* 页签带溢出测量（2026-12-15 用户反馈：不出滚动条，溢出时两端 ‹ › 箭头切换）：
+				 * tabs 变化 / 栏尺寸变化 / 滚动时重算两端箭头可用态；滚轮纵横转换（容器
+				 * overflow:hidden，原生滚轮不再滚动，deltaY→scrollLeft）；活动页签滚入视野 */
+				useEffect(function () {
+					var el = tabsRef.current
+					if (!el) return undefined
+					function measure() {
+						var max = el.scrollWidth - el.clientWidth
+						ovState[1]({ left: el.scrollLeft > 0, right: max > 0 && el.scrollLeft < max - 1 })
+					}
+					measure()
+					el.addEventListener('scroll', measure)
+					var ro = null
+					if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(measure); ro.observe(el) }
+					function onWheel(e) {
+						var d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+						if (!d || el.scrollWidth <= el.clientWidth) return
+						e.preventDefault()
+						el.scrollLeft += d
+					}
+					el.addEventListener('wheel', onWheel, { passive: false })
+					return function () {
+						el.removeEventListener('scroll', measure)
+						el.removeEventListener('wheel', onWheel)
+						if (ro) ro.disconnect()
+					}
+				}, [state.tabs.length > 0, state.tabs.length])
+				useEffect(function () {
+					var el = tabsRef.current
+					if (!el || !state.active) return
+					var tabEl = el.querySelector('[' + MARK + '-id="' + state.active + '"]')
+					if (!tabEl) return
+					var left = tabEl.offsetLeft
+					var right = left + tabEl.offsetWidth
+					if (left < el.scrollLeft) el.scrollLeft = left
+					else if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - el.clientWidth
+				}, [state.active, state.tabs.length])
 
 				if (!anchorOk) return null /* 舞台锚点失配：零渲染 */
 
@@ -1155,8 +1311,17 @@
 					dropState.set({ index: null, hint: false })
 				}
 
+				function scrollTabs(dir) {
+					var el = tabsRef.current
+					if (!el) return
+					var step = Math.max(120, Math.round(el.clientWidth / 2))
+					if (typeof el.scrollBy === 'function') el.scrollBy({ left: dir * step, behavior: 'smooth' })
+					else el.scrollLeft += dir * step
+				}
 				var tabs = state.tabs
 				var hasTabs = tabs.length > 0
+				var ov = ovState[0]
+				var overflow = ov.left || ov.right
 				var flashId = meta.flash ? meta.flash.id : null
 
 				if (!hasTabs) {
@@ -1172,7 +1337,7 @@
 						},
 					}, drop.hint
 						? createElement('div', { key: 'hint', className: 'fdx-ptb-dropzone' }, t('dropHint'))
-						: t('emptyHint'))
+						: createElement('span', { key: 'text', className: 'fdx-ptb-empty-text' }, t('emptyHint')))
 				}
 
 				var tabEls = tabs.map(function (id, i) {
@@ -1266,10 +1431,12 @@
 					},
 				}, [
 					createElement('span', { key: 'lead', className: 'fdx-ptb-lead', 'aria-hidden': 'true' }, '📌'),
-					createElement('div', { key: 'tabs', className: 'fdx-ptb-tabs' },
+					overflow ? createElement('button', { key: 'al', className: 'fdx-ptb-arrow', type: 'button', 'data-disabled': ov.left ? 'false' : 'true', 'aria-label': t('arrowLeftAria'), onClick: function () { scrollTabs(-1) } }, '‹') : null,
+					createElement('div', { key: 'tabs', className: 'fdx-ptb-tabs', ref: tabsRef },
 						drop.hint && drop.index === null
 							? [createElement('div', { key: 'hint', className: 'fdx-ptb-dropzone' }, t('dropHint'))]
 							: tabEls.concat([indicator])),
+					overflow ? createElement('button', { key: 'ar', className: 'fdx-ptb-arrow', type: 'button', 'data-disabled': ov.right ? 'false' : 'true', 'aria-label': t('arrowRightAria'), onClick: function () { scrollTabs(1) } }, '›') : null,
 					createElement('button', {
 						key: 'tail',
 						className: 'fdx-ptb-tail',
@@ -1378,6 +1545,8 @@
 					attachDirectoryWatch(ctx)
 					attachCoexistence(ctx)
 					attachClickIntent()
+					attachRowMenuDismiss()
+					listen(document, 'click', onOfficialPinClick, true)
 					registerContextMenu(ctx, t)
 
 					/* 3. document 级监听（拖拽来源记录 / 拖拽收尾清指示） */
@@ -1482,6 +1651,11 @@
 			}
 			function runEmbedded(ctx) {
 				var target = parseHashTarget()
+				/* 嵌入导航 trace（诊断辅助）：window.__fdxPinnedTabsEmbedTrace 收集关键时序，
+				 * live 排障用（只读数组，不参与任何判定） */
+				var trace = (window.__fdxPinnedTabsEmbedTrace = [])
+				function tr(note) { try { trace.push(Math.round(performance.now()) + 'ms ' + note) } catch (e) { /* 零异常 */ } }
+				tr('apply target=' + target + ' href=' + location.href.slice(0, 120))
 				ctx.effect(function () {
 					if (!target) return undefined /* 无 hash 目标：嵌套实例零动作（防递归页签） */
 					var kind = target.slice(0, target.indexOf(':'))
@@ -1490,6 +1664,7 @@
 					function finishNavigate() {
 						if (done || registry.disposed) return
 						done = true
+						tr('finishNavigate current=' + currentSessionIdOf((function () { try { return ctx.sessions.list.getSnapshot() } catch (e) { return null } })()))
 						/* 隐藏 chrome：官方收起（展开态才 toggle；已收起再 toggle 会展开）+ 首轨归零 */
 						try {
 							var frameEl = findFrameEl()
@@ -1512,6 +1687,26 @@
 					}
 					if (kind === 'session') {
 						/* 等目录就绪且目标在位 → uiWorkspace.openSession；就绪后不在位（已删）→ warn 停在会话视图 */
+					/* 导航守卫（2026-12-15 live 实证：其它插件的 boot 落点会把嵌入实例顶回「新会话」）：
+					 * 导航完成后 12s 内每 500ms 复查，当前会话 ≠ 目标即重开（最多 3 次）；
+					 * 超窗或达上限即止，不与 iframe 内真实导航搏斗。 */
+					var reapplies = 0
+					var guardTimer = null
+					function startGuard() {
+						if (guardTimer || registry.disposed) return
+						var started = Date.now()
+						guardTimer = setInterval(function () {
+							if (registry.disposed || Date.now() - started > 12000) { clearInterval(guardTimer); guardTimer = null; return }
+							var snap = null
+							try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+							if (currentSessionIdOf(snap) === key) return
+							if (reapplies >= 3) { clearInterval(guardTimer); guardTimer = null; return }
+							reapplies++
+							tr('guard reapply #' + reapplies + ' current=' + currentSessionIdOf((function () { try { return ctx.sessions.list.getSnapshot() } catch (e) { return null } })()))
+							try { ctx.uiWorkspace.openSession(key) } catch (e2) { /* 零异常 */ }
+						}, 500)
+						registry.pollTimers.push(guardTimer)
+					}
 						pollUntil(ctx, function () {
 							var snap = null
 							try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
@@ -1529,6 +1724,7 @@
 							 * 超时（GRACE_MS）→ 零异常降级为直接打开。 */
 							var proceed = function () {
 								if (registry.disposed) return
+								tr('openSession ' + key + ' phase=' + (function () { try { return ctx.sessions.list.getSnapshot().phase } catch (e) { return '?' } })() + ' inCatalog=' + (function () { try { return ctx.sessions.list.getSnapshot().byId[key] !== undefined } catch (e) { return '?' } })() + ' current=' + currentSessionIdOf((function () { try { return ctx.sessions.list.getSnapshot() } catch (e) { return null } })()))
 								try { ctx.uiWorkspace.openSession(key) } catch (e) {
 									console.warn(LOG + 'openSession 失败（停在会话视图）', e)
 									return
@@ -1538,10 +1734,11 @@
 									var snap = null
 									try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
 									return currentSessionIdOf(snap) === key
-								}, finishNavigate, finishNavigate, 10000)
+								}, function () { finishNavigate(); startGuard() }, function () { finishNavigate(); startGuard() }, 10000)
 							}
 							var restored = null
 							try { restored = currentSessionIdOf(ctx.sessions.list.getSnapshot()) } catch (e) { restored = null }
+							tr('catalog ready restored=' + restored + ' total=' + (function () { try { return Object.keys(ctx.sessions.list.getSnapshot().byId || {}).length } catch (e) { return '?' } })())
 							if (restored === null) {
 								/* 目录 ready 可能早于官方 restoreSelection 落地（恢复走 workspaces
 								 * 加载异步链）——此刻读不到 mainView 不代表无恢复。先等 mainView

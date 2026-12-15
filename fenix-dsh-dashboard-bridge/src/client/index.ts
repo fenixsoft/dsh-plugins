@@ -40,6 +40,9 @@ import { currentThemeScheme, installThemeFollow } from './themeFollow.js'
 import type { ThemeFollowContext } from './themeFollow.js'
 import { currentLocaleScheme, installLocaleFollow } from './localeFollow.js'
 import type { LocaleFollowContext } from './localeFollow.js'
+import { installUrlRouter, normalizeRoute, parseViewHash } from './urlRouter.js'
+import type { UrlRouter } from './urlRouter.js'
+import { fiberLive } from './fiberLive.js'
 
 /** cordis 运行时 inject 回调缝（cc-import src/client/index.ts:26 同款结构化
  * 断言）：ctx.inject 为 registry 运行时 mixin，类型面未声明（cordis context.ts
@@ -238,7 +241,22 @@ export function installMenuLocaleRefresher(
 ): () => void {
   const icons = new Map<string, ReturnType<typeof fixedIconComponent>>()
   const disposers = new Map<string, () => void>()
+  // 停止位（2026-12-14，HMR 换代僵尸自愈）：① 收口置位后，已入事件循环队列的
+  // poll 回调不得再续期（finally 盲续期会让僵尸每秒刷「inactive context」warn，
+  // 真机实测旧代轮询在换代后持续 8 分钟以上）；② 宿主 fiber 已失效（apply
+  // disposer 未跑成的僵尸）→ 自停：refresh 再注册必抛 inactive context，重试无意义。
+  let stopped = false
+  const stopPoll = (): void => {
+    stopped = true
+    if (pollTimer !== undefined) clearTimeout(pollTimer)
+    pollTimer = undefined
+  }
   const refresh = (): void => {
+    if (stopped) return
+    if (!fiberLive(ctx)) {
+      stopPoll() // 失效实例：停轮询，不留每秒 warn 刷屏
+      return
+    }
     for (const entry of FIXED_ENTRIES) {
       // fenix-activities 的 -10 遮蔽位归 installOpsAlertBadge 独占（同 id 同
       // priority 注册冲突抛错，e8a287ba1bee）：此处 dispose 会拆掉告警徽标的
@@ -311,6 +329,12 @@ export function installMenuLocaleRefresher(
     // finally 收口续期（2026-11-29 review d5ffada66456）：scheme 读取/refresh
     // 任何异常都不再吞掉兜底续期，轮询链每秒自愈、不静默停摆。
     try {
+      // 失效实例自停先于档比对（2026-12-14）：档未变时不会进 refresh，若只在
+      // refresh 里探活，僵尸的 1s 轮询会一直空转。
+      if (!fiberLive(ctx)) {
+        stopPoll()
+        return
+      }
       const scheme = currentLocaleScheme()
       if (scheme !== lastScheme) {
         lastScheme = scheme
@@ -327,7 +351,8 @@ export function installMenuLocaleRefresher(
         }`,
       )
     } finally {
-      pollTimer = setTimeout(poll, 1000)
+      // 续期前查停止位：收口已置位则不再续期（见 stopPoll 注释①）。
+      if (!stopped) pollTimer = setTimeout(poll, 1000)
     }
   }
   // node 环境（vitest 单测）window 缺席不启动轮询链——与同文件 bootToNewSession /
@@ -336,7 +361,7 @@ export function installMenuLocaleRefresher(
   // （即时性主路径）不受影响，单测仍经 locale/change 驱动 refresh 全语义。
   if (typeof window !== 'undefined') poll()
   return () => {
-    if (pollTimer !== undefined) clearTimeout(pollTimer)
+    stopPoll()
     try {
       stop()
     } catch {
@@ -348,23 +373,60 @@ export function installMenuLocaleRefresher(
 }
 
 /**
- * boot 落新会话（2026-11-05 用户指令二次定调「进入/刷新默认停留在新会话界面」，
- * 覆盖同日先行指令「落概览」）：工作区模块的 restoreSelection 在 boot 链路把
- * mainReference 重开到上次会话（持久化 `dsh.sessions.current` 恢复 +
- * recentWorkspace 兜底，两条路都绕不开），默认落点是上次会话视图。本插件
- * boot 后短轮询调 `uiWorkspace.startSession()`——原生侧栏 New Session 按钮逐键
- * 路径（新建/复用空白会话，blank 会话即新会话界面）。URL 带 `#panel=<id>` 深
- * 链时改走 selectPanel 直达该面板（深链优先于默认落点）；面板未注册（boot
- * 早期项目面板尚未同步注册）抛错则回落 startSession 默认落点——项目面板
- * 注册到位后由 projectEntrySink.addProject 的补切挂点重试深链。门禁：工作区 list
- * 相位 'ready' 后才触发（过早调用 target 解析不到会 clearMain 落「选择工作区」
- * 空态，与按钮点击观感不符）；250ms ×40 上限；node 环境（vitest 单测）无
- * window 整段跳过，不产计时器泄漏。
+ * boot 落点（2026-11-05 用户指令二次定调「进入/刷新默认停留在新会话界面」，
+ * 覆盖同日先行指令「落概览」；2026-12-14 URL 路由器轮起深链全面优先）：工作区
+ * 模块的 restoreSelection 在 boot 链路把 mainReference 重开到上次会话（持久化
+ * `dsh.sessions.current` 恢复 + recentWorkspace 兜底，两条路都绕不开），默认落点
+ * 是上次会话视图。本插件 boot 后短轮询调 `uiWorkspace.startSession()`——原生侧栏
+ * New Session 按钮逐键路径（新建/复用空白会话，blank 会话即新会话界面）。
+ *
+ * 深链优先于默认落点（urlRouter.ts 三种形态）：
+ * - `#session=<id>`：会话在列表中且未归档 → `openSession` 直达（刷新/分享链接
+ *   停在该会话，取代「刷新落新会话」）；失效（不存在/已归档）→ warn 后回落默认
+ *   落点，URL 由 settleBoot 规范化为真实落点；
+ * - `#panel=<id>[&route=]`：selectPanel 直达（经路由器包装采纳 route）；未注册
+ *   （boot 早期项目面板尚未同步注册）→ 宽限轮询（PANEL_DEEP_LINK_GRACE_MS）等
+ *   注册即直达，超时才 warn 回落 startSession（深链失效，URL 规范化为真实落点）；
+ * - 无深链：startSession 默认落点。
+ * 落点完成后调 `router.settleBoot()`：此前路由器零写入（启动恢复链路的会话
+ * 换手不得冲掉用户带来的深链），之后视图变化才 push 历史。
+ *
+ * 门禁：工作区 list 与会话 list 相位均 'ready' 后才触发（过早调用 target 解析
+ * 不到会 clearMain 落「选择工作区」空态，与按钮点击观感不符；会话列表未就绪
+ * 时深链会话会被误判失效）；250ms ×40 上限；node 环境（vitest 单测）无 window
+ * 整段跳过，不产计时器泄漏。
  */
-function bootToNewSession(ctx: Context): () => void {
+export function bootToNewSession(ctx: Context, router: UrlRouter): () => void {
   if (typeof window === 'undefined') return () => {}
+  // 嵌入实例（fenix-dsh-pinned-tabs 页签 iframe）不落默认新会话：宿主已按 hash 目标
+  // openSession，boot 落点若在此 startSession 会把页签视图顶回「新会话」页（与
+  // urlRouter 的嵌入 no-op 同口径，2026-12-15 live 实证）。
+  if (window.top !== undefined && window.top !== window) return () => {}
   let tries = 0
+  /** 面板深链宽限阶段：待注册的面板视图与宽限起点（null = 尚未进入）。 */
+  let pending: { readonly panelId: string } | null = null
+  let graceStart = 0
   const timer = setInterval(() => {
+    if (pending !== null) {
+      // 面板深链宽限轮询：面板晚于 boot 注册（项目面板等首轮项目同步）是常态，
+      // 就绪首拍未命中不立刻回落——每 250ms 重试 selectPanel，注册即直达；
+      // 超过 PANEL_DEEP_LINK_GRACE_MS 仍未注册才回落默认落点（期间路由器零写入，URL 上
+      // 的深链原样保留）。
+      if (trySelectPanel(ctx, pending.panelId)) {
+        clearInterval(timer)
+        router.settleBoot()
+        return
+      }
+      if (Date.now() - graceStart >= PANEL_DEEP_LINK_GRACE_MS) {
+        clearInterval(timer)
+        // 未注册：warn 后回落 startSession 默认落点；settleBoot 把 URL 规范化为
+        // 真实落点（深链失效，地址栏不说谎）。
+        console.warn(`[fenix-dsh-dashboard-bridge] 深链面板 ${pending.panelId} 未注册，维持默认落点`)
+        router.settleBoot()
+        startSessionSafely(ctx)
+      }
+      return
+    }
     tries += 1
     // 失效上下文自守（2026-12-02 review d1cf3bd6d5f9）：ctx 是 cordis 代理，
     // 插件卸载后属性读取恒抛 'in inactive context'——读取原本不在任何 try 内，
@@ -383,54 +445,90 @@ function bootToNewSession(ctx: Context): () => void {
       return
     }
     let phase: string | undefined
+    let sessionsPhase: string | undefined
     try {
       phase = ui.workspaces?.list?.getSnapshot?.().phase
+      sessionsPhase = ctx.sessions?.list?.getSnapshot?.().phase
     } catch {
       // 快照形状漂移（getSnapshot 缺席返回 undefined/非对象或抛错）：按未就绪
       // 相位走既有重试/告警路径，不产生未处理异常（design Risks 条款）。
       phase = undefined
     }
-    if (phase !== 'ready' && tries < 40) return
-    clearInterval(timer)
-    if (phase !== 'ready') {
-      console.warn('[fenix-dsh-dashboard-bridge] boot 落新会话失败：工作区列表未就绪')
+    // 会话服务缺席（桩上下文）不设门；在场则须就绪（深链会话判定依赖完整列表）。
+    const sessionsReady = sessionsPhase === undefined || sessionsPhase === 'ready'
+    if ((phase !== 'ready' || !sessionsReady) && tries < 40) return
+    if (phase !== 'ready' || !sessionsReady) {
+      clearInterval(timer)
+      console.warn('[fenix-dsh-dashboard-bridge] boot 落点失败：工作区/会话列表未就绪')
+      router.settleBoot() // 落点缺席，但 URL 同步照常启用（之后视图变化仍进地址栏）
       return
     }
-    const hashPanelId = panelIdFromHash()
-    if (hashPanelId !== null) {
+    const view = parseViewHash(window.location.hash)
+    if (view.kind === 'session') {
+      clearInterval(timer)
+      if (router.openSessionDeepLink(view.sessionId)) {
+        router.settleBoot()
+        return // 会话深链直达：默认新会话落点让位
+      }
+      // 失效会话深链（warn 已留痕）：继续落默认落点，settleBoot 把 URL 规范化
+      startSessionSafely(ctx)
+      router.settleBoot()
+      return
+    }
+    if (view.kind === 'panel') {
       // 深链优先：URL 带 #panel=<id> 直达该面板，默认新会话落点让位。宿主
       // layout 侧 hasMainPanel 校验未注册 id 会抛错（dsh-runtime.d.ts 缝注释）
-      // ——boot 早期项目 main 面板要等 startProjectSync 首轮拉取后才注册，
-      // 项目深链（如分享/书签 #panel=fenix-project-X）刷新常命中此失败。
-      try {
-        ctx.layout?.selectPanel?.(hashPanelId)
+      // ——转入宽限轮询等待注册（见上方 pending 分支）。
+      if (trySelectPanel(ctx, view.panelId)) {
+        clearInterval(timer)
+        router.settleBoot()
         return // 深链直达成功：新会话默认落点让位
-      } catch {
-        // 未注册：warn 后继续落下方 startSession 默认落点（不提前 return——
-        // 提前返回会把用户留在 restoreSelection 恢复的上次会话视图，与 warn
-        // 文案「维持默认落点」相矛盾）；面板注册到位后由 projectEntrySink
-        // 的 addProject 补切挂点重试深链。
-        console.warn(`[fenix-dsh-dashboard-bridge] 深链面板 ${hashPanelId} 未注册，维持默认落点`)
       }
+      pending = { panelId: view.panelId }
+      graceStart = Date.now()
+      return
     }
-    try {
-      ui.startSession()
-    } catch (error) {
-      console.warn(
-        `[fenix-dsh-dashboard-bridge] boot 落新会话失败：${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      )
-    }
+    clearInterval(timer)
+    startSessionSafely(ctx)
+    router.settleBoot()
   }, 250)
   return () => {
     clearInterval(timer)
   }
 }
 
+/** 面板深链宽限上限（ms）：超过后面板仍未注册回落默认落点。 */
+export const PANEL_DEEP_LINK_GRACE_MS = 10_000
+
+/** selectPanel 一次尝试：未注册抛错返回 false，成功返回 true（其它异常同 false）。 */
+function trySelectPanel(ctx: Context, panelId: string): boolean {
+  try {
+    ctx.layout?.selectPanel?.(panelId)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** startSession 容错包装：失败 warn 不外溢。 */
+function startSessionSafely(ctx: Context): void {
+  try {
+    ctx.uiWorkspace?.startSession()
+  } catch (error) {
+    console.warn(
+      `[fenix-dsh-dashboard-bridge] boot 落新会话失败：${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    )
+  }
+}
+
+/** 项目 main 面板键前缀。 */
+const PROJECT_PANEL_PREFIX = 'fenix-project-'
+
 /** 项目 main 面板键：`fenix-project-<name>`（与旧顶层条目 id 一致，深链契约不变）。 */
 export function projectIdFor(name: string): string {
-  return `fenix-project-${name}`
+  return `${PROJECT_PANEL_PREFIX}${name}`
 }
 
 /** 项目面板深链：`#/projects/<name>`（name 经 URI 编码）。 */
@@ -703,17 +801,28 @@ function createWorkspaceFrom(
  * 项目 main 面板汇：ctx.slots 上 keyed 注册/注销，支持整体清理。
  * （spec 2026-10 分组化：侧栏不再逐项目注册 panellist 条目。）
  */
-export function projectEntrySink(ctx: Context, prefix: string): ProjectEntrySink & { disposeAll(): void } {
+export function projectEntrySink(
+  ctx: Context,
+  prefix: string,
+  router: UrlRouter,
+): ProjectEntrySink & { disposeAll(): void } {
   const disposers = new Map<string, () => void>()
   const registerProjectPanel = (name: string, route: string): void => {
     // 防御自守：重名重复 add 先注销旧注册，避免旧 disposer 被覆盖后无法注销（泄漏）。
     disposers.get(name)?.()
-    // 注册期拼串（非渲染惰性）取主题/语言缓存——installThemeFollow 与
-    // installLocaleFollow 接入点先于本注册（apply 顶部），首轮项目面板即
-    // 注入宿主当前档（design D3；i18n 宿主跟随轮同款纪律）。
-    const src = buildPanelSrc(prefix, route, currentThemeScheme(), currentLocaleScheme())
-    const disposePanel = ctx.slots.register({ name: 'main', key: projectIdFor(name) }, () =>
-      DashboardPanel({ src }),
+    // 渲染期惰性拼串（URL 路由器轮起，与固定条目面板同口径）：面板内路由经
+    // router.srcRouteFor 取——URL 深链（#panel=fenix-project-X&route=…）/ 后退
+    // 前进恢复的路由先于挂载进入路由器，注册期拼串会把它丢掉；挂载期 srcRouteFor
+    // 固定为挂载时路由，宿主重渲染不改 src（否则 iframe 整页重载）。主题/语言
+    // 缓存同固定条目面板取法（installThemeFollow / installLocaleFollow 接入点
+    // 先于本注册，首轮项目面板即注入宿主当前档，design D3）。
+    const panelId = projectIdFor(name)
+    const disposePanel = ctx.slots.register({ name: 'main', key: panelId }, () =>
+      DashboardPanel({
+        panelId,
+        router,
+        src: buildPanelSrc(prefix, router.srcRouteFor(panelId) ?? route, currentThemeScheme(), currentLocaleScheme()),
+      }),
     )
     disposers.set(name, disposePanel)
   }
@@ -726,8 +835,8 @@ export function projectEntrySink(ctx: Context, prefix: string): ProjectEntrySink
       // 补一次 selectPanel 兑现深链；hash 已被用户改动/清除（如 startSession 的
       // selectPanel(null) 已清 hash）则不切，尊重用户中途选择。addProject 仅在
       // 项目新增/消失后重现时触发（reconcileProjects 指纹幂等），常规 60s 轮询
-      // 不会重入把用户拽回深链面板。未注册/抛错吞掉（deepLinkPanels.applyHash
-      // 同口径：维持当前视图）。
+      // 不会重入把用户拽回深链面板。未注册/抛错吞掉（urlRouter 读向同口径：
+      // 维持当前视图）。
       const pending = panelIdFromHash()
       if (pending === projectIdFor(name)) {
         try {
@@ -738,9 +847,14 @@ export function projectEntrySink(ctx: Context, prefix: string): ProjectEntrySink
       }
     },
     openProjectAt(name, route) {
-      // 文件右键「在 Fenix 项目中定位」落点：dispose 旧 + 以深链 src 重注册
-      // （面板无 keep-alive，重注册是唯一让 iframe 载入新 hash 的途径）。
+      // 文件右键「在 Fenix 项目中定位」落点：dispose 旧 + 重注册（面板无
+      // keep-alive，重注册是唯一让在册 iframe 载入新 hash 的途径），再经路由器
+      // navigatePanel 保留深链路由切到该面板——URL 带 &route=、挂载 src 取该
+      // 路由（selectProject 由 locate 的 run 链路后续调用时 URL 已点名同面板带
+      // route，包装按保留口径处理）。
       registerProjectPanel(name, route)
+      const panelId = projectIdFor(name)
+      router.navigatePanel(panelId, route)
     },
     removeProject(name) {
       const dispose = disposers.get(name)
@@ -772,80 +886,15 @@ export function projectEntrySink(ctx: Context, prefix: string): ProjectEntrySink
 }
 
 /**
- * 面板深链 hash 解析（外层文档 URL：`#panel=<id>`）。与 iframe 内部的 dashboard
- * hash 路由（#/overview 等）互不相干——iframe 有独立 URL 命名空间。无 hash 或
- * 值为空返回 null。
+ * 面板深链 hash 解析（外层文档 URL：`#panel=<id>`，兼容 `&route=` 附加段——
+ * 只取 id）。与 iframe 内部的 dashboard hash 路由（#/overview 等）互不相干
+ * ——iframe 有独立 URL 命名空间。无 hash / 非面板形态 / 非法百分号序列
+ * （decodeURIComponent 抛 URIError）均返回 null。
  */
 export function panelIdFromHash(): string | null {
   if (typeof window === 'undefined') return null
-  const PANEL_HASH_PREFIX = '#panel='
-  if (!window.location.hash.startsWith(PANEL_HASH_PREFIX)) return null
-  // 非法百分号序列（分享/手输链接如 #panel=100%）令 decodeURIComponent 抛
-  // URIError——按无深链（null）处理，不让异常沿 hashchange 事件或 boot 轮询
-  // 回调外溢（applyHash 的 try 只包 original.call，此处抛出即未处理异常）。
-  try {
-    const id = decodeURIComponent(window.location.hash.slice(PANEL_HASH_PREFIX.length))
-    return id.length > 0 ? id : null
-  } catch {
-    return null
-  }
-}
-
-/**
- * 面板深链双向桥（2026-11-05 用户需求「菜单切换体现在 URL、可经 URL 直达」）：
- * dsh 原生面板选中无 hash 事实源（layout client 无 hashchange 监听、无面板
- * 订阅口），插件侧双向补齐、零改 dist——
- * - 写向：包装 `ctx.layout.selectPanel`（ui-sidebar 行点击即
- *   `ctx.layout.selectPanel(id)` 动态调用，包装拦全部切换源）。面板 id → 写
- *   `location.hash = 'panel=<id>'`（赋值产生历史条目：浏览器后退可在面板间回
- *   退，与 dashboard hash 路由同观感；hash 已同值时赋值无操作、无循环）；
- *   null（会话视图）→ `history.replaceState` 清 hash（保 token 查询串、不产
- *   垃圾历史条目、不触发 hashchange）。
- * - 读向：`hashchange` 监听 → 解析 `#panel=<id>` → selectPanel（未注册 id 抛
- *   错吞掉，维持当前视图）；刷新/分享链接/后退前进三类入口同路。
- * - boot：bootToNewSession 内 hash 深链优先于默认新会话落点（见其注释）。
- * 循环安全：hashchange → selectPanel → wrapper 复写同值 hash → 赋值无操作收敛。
- * 形状漂移/测试桩自守：无 window 或 layout.selectPanel 缺失时整体跳过。
- *
- * @returns 恢复函数（摘 hashchange 监听、还原原生 selectPanel）。
- */
-export function deepLinkPanels(ctx: Context): () => void {
-  if (typeof window === 'undefined') return () => {}
-  const layout = ctx.layout
-  if (typeof layout?.selectPanel !== 'function') return () => {}
-  // 原属性值原样保存/还原（不用 bind 副本：还原须恢复身份可逆性，防双层包装
-  // 残留——dispose/reload 语义下 bound 函数行为等价但身份漂移）
-  const original: (panelId: string | null) => void = layout.selectPanel
-  const applyHash = () => {
-    const id = panelIdFromHash()
-    if (id === null) return
-    try {
-      original.call(layout, id)
-    } catch {
-      // 未注册面板 id：忽略（维持当前视图）
-    }
-  }
-  const wrapped = (panelId: string | null): void => {
-    original.call(layout, panelId)
-    try {
-      if (panelId === null) {
-        if (panelIdFromHash() !== null) {
-          window.history.replaceState(null, '', window.location.pathname + window.location.search)
-        }
-        return
-      }
-      const want = '#panel=' + encodeURIComponent(panelId)
-      if (window.location.hash !== want) window.location.hash = want
-    } catch {
-      // 历史操作失败不致命（隐私模式等）
-    }
-  }
-  layout.selectPanel = wrapped
-  window.addEventListener('hashchange', applyHash)
-  return () => {
-    window.removeEventListener('hashchange', applyHash)
-    layout.selectPanel = original
-  }
+  const view = parseViewHash(window.location.hash)
+  return view.kind === 'panel' ? view.panelId : null
 }
 
 /**
@@ -905,6 +954,15 @@ export function installOpsAlertBadge(
 
   const reregister = (): void => {
     if (stopped) return
+    // 宿主 fiber 已失效（HMR 换代僵尸）：自停计数同步并退订——再注册必抛
+    // inactive context，60s 轮询只剩刷屏（2026-12-14）。
+    if (!fiberLive(ctx)) {
+      stopped = true
+      stopSync()
+      unsubscribeStore()
+      unsubscribeLocale()
+      return
+    }
     const { count } = alertCountStore.getSnapshot()
     // 先收上一次遮蔽注册（尚无在册则跳过 dispose）——两态路径共用，保证
     // slots 同 id 遮蔽条目至多一条。
@@ -964,6 +1022,24 @@ export function installOpsAlertBadge(
     shadowDispose?.()
     shadowDispose = undefined
   }
+}
+
+/**
+ * 面板默认首页路由（路由器省略 `&route=` 的判据；规范形态 `/overview`）：固定
+ * 条目取其 route，项目面板取 `#/projects/<name>`；官方面板（plugins/schedules
+ * 等，无 iframe）返回 undefined。
+ */
+function panelDefaultRoute(panelId: string): string | undefined {
+  const fixed = FIXED_ENTRIES.find((entry) => entry.id === panelId)
+  if (fixed !== undefined) return normalizeRoute(fixed.route)
+  if (panelId.startsWith(PROJECT_PANEL_PREFIX)) {
+    try {
+      return normalizeRoute(projectRouteFor(decodeURIComponent(panelId.slice(PROJECT_PANEL_PREFIX.length))))
+    } catch {
+      return undefined // 非法百分号序列的手输 id：按无默认路由
+    }
+  }
+  return undefined
 }
 
 /**
@@ -1065,6 +1141,12 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
     }
   })
 
+  // URL 路由器（页面/会话切换同步 URL，urlRouter.ts；2026-12-14 用户需求）：
+  // 须先于 main 面板注册装配——面板 src 经 router.srcRouteFor 取挂载路由
+  // （URL 深链 / 后退前进恢复的面板内路由）。取代 deepLinkPanels（首层面板
+  // 双向桥），会话视图与面板内路由一并进 hash。
+  const router = installUrlRouter(ctx, { defaultRouteOf: panelDefaultRoute })
+
   // main keyed 插槽：与侧栏条目同 id 的 iframe 面板（深链直达）。每项目面板
   // `fenix-project-<name>` 由项目同步注册（名称导航目标，契约不变）。
   // 「Fenix 项目」总览入口在右侧边栏页签（registerFenixRightTab），不在 main。
@@ -1073,8 +1155,11 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
       ctx.slots.register({ name: 'main', key: entry.id }, () =>
         // 渲染期同步取主题/语言缓存（固定条目面板为渲染惰性求值，注入档恒为
         // 宿主最近档）；缓存 undefined（宿主 API 缺席）→ 无 theme/locale 段。
+        // 面板内路由经路由器取（挂载期固定，宿主重渲染不改 src）。
         DashboardPanel({
-          src: buildPanelSrc(prefix, entry.route, currentThemeScheme(), currentLocaleScheme()),
+          panelId: entry.id,
+          router,
+          src: buildPanelSrc(prefix, router.srcRouteFor(entry.id) ?? entry.route, currentThemeScheme(), currentLocaleScheme()),
         }),
       ),
     )
@@ -1083,11 +1168,10 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
     }
   })
 
-  // 官方面板遮蔽重排 + boot 落新会话 + 面板深链双向桥 + 工作区行名称导航
+  // 官方面板遮蔽重排 + boot 落点（深链优先）+ 工作区行名称导航
   // （2026-11-05 / 2026-11-09 用户指令，见各函数注释）。
   const stopReorder = reorderOfficialPanels(ctx)
-  const stopBootSwitch = bootToNewSession(ctx)
-  const stopDeepLink = deepLinkPanels(ctx)
+  const stopBootSwitch = bootToNewSession(ctx, router)
   const stopWorkspaceNav = installWorkspaceNav(ctx, { selectProject: projectPanelSelector(ctx) })
   // dashboard 内嵌页「新会话」按钮宿主半（2026-11-11 用户需求）：SPEC 列表/
   // 详情页 filters 槽位按钮（仅 embed 态渲染）postMessage → 本监听新建会话
@@ -1097,7 +1181,7 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
   // 项目数据同步：main keyed 面板差异注册 + 名称导航数据源整体替换 + 工作区
   // 自动对齐（60s 周期 + window focus 幂等同步）。对齐依赖（uiWorkspace/
   // workspaces 服务）在 ctx 上装配，服务缺席整段禁用（测试桩零动作零网络）。
-  const sink = projectEntrySink(ctx, prefix)
+  const sink = projectEntrySink(ctx, prefix, router)
   const stopSync = startProjectSync({
     fetchProjects: options?.fetchProjects ?? defaultFetchProjects(prefix),
     sink,
@@ -1164,8 +1248,8 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
     guarded('stopRightTab', stopRightTab)
     guarded('stopWorkspaceNav', stopWorkspaceNav)
     guarded('stopHostSessionRequests', stopHostSessionRequests)
-    guarded('stopDeepLink', stopDeepLink)
     guarded('stopBootSwitch', stopBootSwitch)
+    guarded('router.dispose', () => router.dispose())
     guarded('stopReorder', stopReorder)
     guarded('stopAlertBadge', stopAlertBadge)
     guarded('stopThemeFollow', () => stopThemeFollowRef.current()) // 面板注销后再退订 theme/change + 清缓存（收口序，防悬空广播）

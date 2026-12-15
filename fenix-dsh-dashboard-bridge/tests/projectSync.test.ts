@@ -17,6 +17,7 @@ import {
   startProjectSync,
 } from '../src/client/projectSync.js'
 import { projectEntrySink } from '../src/client/index.js'
+import { installUrlRouter } from '../src/client/urlRouter.js'
 import type {
   ProjectEntrySink,
   ProjectRowInfo,
@@ -910,7 +911,8 @@ describe('sink 行沉淀回归（2026-11-11 projectEntrySink 漏实现 setProjec
         },
       },
     }
-    const sink = projectEntrySink(ctx as never, '/fenix-dashboard/')
+    // node 环境无 window → installUrlRouter 返回 no-op 路由器（面板 src 回退注册 route）。
+    const sink = projectEntrySink(ctx as never, '/fenix-dashboard/', installUrlRouter({} as never))
     // 类型面 setProjectRows 可选——漏实现时这里是 undefined，运行时被 `?.` 静默吞掉。
     expect(typeof sink.setProjectRows).toBe('function')
     const timer = fakeTimer()
