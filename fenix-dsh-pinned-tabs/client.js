@@ -878,7 +878,7 @@
 				'background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer;text-align:left;',
 				'font-family:inherit;}',
 				'.fdx-ptb-menu-item:hover{background:var(--dsw-alias-card-fill-hover);}',
-				'.fdx-ptb-list{position:fixed;right:8px;z-index:10000;min-width:220px;max-height:320px;overflow-y:auto;padding:4px;',
+				'.fdx-ptb-list{position:fixed;right:8px;bottom:46px;z-index:10000;min-width:220px;max-height:320px;overflow-y:auto;padding:4px;',
 				'background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;',
 				'box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1);}',
 				'.fdx-ptb-list-title{padding:6px 10px;font-size:11px;color:var(--dsw-alias-label-tertiary);}',
@@ -1287,7 +1287,26 @@
 					{ key: 'others', label: t('menuCloseOthers'), run: function () { storeApi.closeOthers(menu.tabId) } },
 					{ key: 'right', label: t('menuCloseRight'), run: function () { storeApi.closeRight(menu.tabId) } },
 				]
-				return createElement('div', { className: 'fdx-ptb-menu', role: 'menu', 'aria-label': t('tabMenuAria'), style: { left: menu.x, top: menu.y } },
+				return createElement('div', {
+					className: 'fdx-ptb-menu',
+					role: 'menu',
+					'aria-label': t('tabMenuAria'),
+					style: { left: menu.x, top: menu.y },
+					/* 视口钳制（1.1 根因 ①：页签栏贴视口底缘，光标 y 直接作 top 使条目整体
+					 * 落在视口外——真实指针不可点）。提交后绘制前测量实高翻转/钳制，
+					 * 零闪烁；菜单项集合与语义不变。 */
+					ref: function (el) {
+						if (!el) return
+						var pad = 8
+						var w = el.offsetWidth
+						var h = el.offsetHeight
+						if (!w || !h) return
+						var x = Math.min(Math.max(menu.x, pad), window.innerWidth - w - pad)
+						var y = Math.min(Math.max(menu.y, pad), window.innerHeight - h - pad)
+						el.style.left = x + 'px'
+						el.style.top = y + 'px'
+					},
+				},
 					items.map(function (item) {
 						return createElement('button', {
 							key: item.key,
@@ -1299,7 +1318,22 @@
 					}))
 			}
 			function renderAllTabsList(t, state, dotOf, close) {
-				return createElement('div', { className: 'fdx-ptb-list', role: 'listbox', 'aria-label': t('listTitle') }, [
+				return createElement('div', {
+					className: 'fdx-ptb-list',
+					role: 'listbox',
+					'aria-label': t('listTitle'),
+					/* 视口钳制（1.1 根因 ②：列表 fixed 无 top，静态位落点在贴底栏内、
+					 * 条目向视口下方溢出不可点）。CSS bottom 锚定栏上方 + 提交后测量
+					 * 矮视口再钳 maxHeight，条目全部落在视口内。 */
+					ref: function (el) {
+						if (!el) return
+						var rect = el.getBoundingClientRect()
+						var minTop = 8
+						if (rect.top >= minTop) return
+						var h = window.innerHeight - minTop - 46 - 8 /* 上缘 8px + 栏上方 46px 锚 + 下缘 8px */
+						if (h > 0) el.style.maxHeight = h + 'px'
+					},
+				}, [
 					createElement('div', { key: 'title', className: 'fdx-ptb-list-title' }, t('listTitle')),
 				].concat(state.tabs.map(function (id) {
 					var dot = dotOf(id)
@@ -1484,16 +1518,70 @@
 							return !!(snap && snap.phase === 'ready' && snap.byId && snap.byId[key] !== undefined)
 						}, function () {
 							if (registry.disposed) return
-							try { ctx.uiWorkspace.openSession(key) } catch (e) {
-								console.warn(LOG + 'openSession 失败（停在会话视图）', e)
+							/* 引用稳定化（1.1 根因 ③，D3 路径 B）：每个新客户端实例启动时官方
+							 * restoreSelection 会自动恢复上次选中会话 R（replaceMain→mainView 引用，
+							 * sidebar-right 同时为 R 建 SessionView 引用）；若 R 的 body 尚未打开完成
+							 * 就 openSession(目标)，uiSession 切换令 sidebar-right select(目标) 剪除
+							 * R 的视图——其引用在 ready 未决时被 release，`ready` reject 即官方
+							 * 「Sidebar Session opening failed: Session reference … is released」控制台错误。
+							 * 先以自有引用等 R 的 body 打开完成（同一 body 的 open 共享，自有 ready
+							 * resolve 蕴含此前所有 pending ready 已决），再切换；API 形状漂移 /
+							 * 超时（GRACE_MS）→ 零异常降级为直接打开。 */
+							var proceed = function () {
+								if (registry.disposed) return
+								try { ctx.uiWorkspace.openSession(key) } catch (e) {
+									console.warn(LOG + 'openSession 失败（停在会话视图）', e)
+									return
+								}
+								/* 导航完成判定：当前会话 = 目标（best effort ≤10s）后隐藏 chrome */
+								pollUntil(ctx, function () {
+									var snap = null
+									try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+									return currentSessionIdOf(snap) === key
+								}, finishNavigate, finishNavigate, 10000)
+							}
+							var restored = null
+							try { restored = currentSessionIdOf(ctx.sessions.list.getSnapshot()) } catch (e) { restored = null }
+							if (restored === null) {
+								/* 目录 ready 可能早于官方 restoreSelection 落地（恢复走 workspaces
+								 * 加载异步链）——此刻读不到 mainView 不代表无恢复。先等 mainView
+								 * 落地（有界 GRACE_MS；落地即恢复已定型）再取 R，否则把切换
+								 * 提前会剪除后落地恢复视图的未决引用（残余竞态实证
+								 * session-… is released 复现于本序）。 */
+								pollUntil(ctx, function () {
+									var snap = null
+									try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+									return currentSessionIdOf(snap) !== null
+								}, function () {
+									if (registry.disposed) return
+									openWithRestoredStable()
+								}, openWithRestoredStable, GRACE_MS)
 								return
 							}
-							/* 导航完成判定：当前会话 = 目标（best effort ≤10s）后隐藏 chrome */
-							pollUntil(ctx, function () {
-								var snap = null
-								try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
-								return currentSessionIdOf(snap) === key
-							}, finishNavigate, finishNavigate, 10000)
+							openWithRestoredStable()
+							function openWithRestoredStable() {
+								var restored2 = null
+								try { restored2 = currentSessionIdOf(ctx.sessions.list.getSnapshot()) } catch (e) { restored2 = null }
+								if (!restored2 || restored2 === key) { proceed(); return }
+								var ref = null
+								try { ref = ctx.sessions.retain(restored2, { source: PLUGIN_ID + '.embed' }) } catch (e) { ref = null }
+								var ready = ref && ref.ready && typeof ref.ready.then === 'function' ? ref.ready : null
+								var release = ref && typeof ref.release === 'function' ? ref.release : null
+								if (!ready || !release) { proceed(); return }
+								var settled = false
+								var settle = function (note) {
+									if (settled) return
+									settled = true
+									registry.pollTimers = registry.pollTimers.filter(function (t) { return t !== timer })
+									if (timer !== null) clearTimeout(timer)
+									try { release.call(ref) } catch (e) { /* 幂等 */ }
+									if (note) console.warn(LOG + note)
+									proceed()
+								}
+								var timer = setTimeout(function () { settle('启动恢复会话 ' + GRACE_MS / 1000 + 's 未就绪，直接打开目标') }, GRACE_MS)
+								registry.pollTimers.push(timer)
+								ready.then(function () { settle(null) }, function () { settle('启动恢复会话 body 打开失败，直接打开目标') })
+							}
 						}, function () {
 							console.warn(LOG + '嵌入会话目标未就绪或不存在: ' + key + '（停在会话视图）')
 						}, GRACE_MS)
