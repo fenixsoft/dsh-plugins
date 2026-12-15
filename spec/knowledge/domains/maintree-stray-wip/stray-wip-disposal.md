@@ -2,7 +2,7 @@
 > 最后更新：2026-12-14 17:45 UTC+8
 
 <!-- knowledge: capability=stray-wip-disposal rev=11
-     sources=spec/changes/add-bridge-theme-channel, admin 2026-12-11 第 43 度处置轮（run admin-dsh-plugins-1796984858）, admin 2026-12-14 第 46 度处置轮（run admin-dsh-plugins-1797240739，指纹更换 43079dad795a715b、特征集 4→13 文件活增量实证） -->
+     sources=spec/changes/add-bridge-theme-channel -->
 
 Admin 盘点信号 `maintree_stray_wip_stale`（主树 tracked 散件 WIP 无主滞留，major）在本项目的收编处置口径，兼作复发型散件显式跟踪项的跨月承载页；供 Admin 处置轮直接消费、缩短定位链。
 

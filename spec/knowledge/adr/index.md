@@ -14,3 +14,4 @@
 | [ADR-010](ADR-010-cross-plugin-toggle-linkage-contract.md) | accepted | 跨插件功能开关联动：设置端持有 localStorage 真相源 + window CustomEvent 通知，受控插件只读缺省启用、可逆挂载/卸载零残留 |
 | [ADR-011](ADR-011-cross-repo-theme-follow-contract.md) | accepted | 跨帧主题跟随走双仓显式契约（URL 初始参数 + postMessage 广播，fenixd 侧钉死、桥接侧镜像），禁宿主 DOM 直读 |
 | [ADR-012](ADR-012-official-subtree-presentation-level-reorder.md) | accepted | dsh web 官方子树视觉重排走呈现属性级干预：内联 CSS order 重排零 reparent、React 未管理属性补挂自愈重贴、容器级事件委托 |
+| [ADR-013](ADR-013-same-origin-iframe-resident-views.md) | accepted | 多视图常驻走同源自嵌 iframe（dsh web 嵌自身）+ 嵌入模式契约（top 判定、hash 指定目标、官方 API 导航、首轨归零降级），自嵌实例主题原生不适用 ADR-011 |
