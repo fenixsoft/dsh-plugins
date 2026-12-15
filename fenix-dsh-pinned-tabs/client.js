@@ -443,20 +443,29 @@
 			}
 
 			/* ══ 舞台与 iframe（命令式 mount/show/hide/destroy；不进 React 协调）══ */
-			var stageEl = null
-			var frames = new Map() // 页签 id → iframe
+			/* 页面级持有者（2026-12-15 live 实证：官方 dsh-client-hmr 在 client.js 变更时重载本插件条目，旧实例
+			 * teardown 销毁舞台与全部 iframe → 所有页签重载）：舞台与 iframe 由 window 级持有者托管，
+			 * 条目重载后的新实例直接复用（不重建、不重载）；真卸载/停用时 10s 内无实例接管即自清。 */
+			var HOLDER_KEY = '__fdxPinnedTabsHolder'
+			var holder = window[HOLDER_KEY]
+			if (!holder || typeof holder !== 'object') holder = window[HOLDER_KEY] = { stageEl: null, frames: new Map(), orphanTimer: null, adopted: false }
+			var stageEl = holder.stageEl
+			var frames = holder.frames // 页签 id → iframe（页面级，跨条目重载存活）
+			if (holder.orphanTimer) { clearTimeout(holder.orphanTimer); holder.orphanTimer = null }
+			holder.adopted = true
 			function frameSrc(id) {
 				return location.origin + location.pathname + '#fenix-pinned-tabs=' + encodeURIComponent(targetOf(id)) // 实例后缀不进嵌入 hash
 			}
 			function ensureStage(center) {
 				if (!center) return null
-				if (!stageEl) {
+				if (!stageEl || (stageEl.parentElement !== center && !stageEl.isConnected)) {
 					stageEl = document.createElement('div')
 					stageEl.setAttribute(MARK, 'stage')
 					stageEl.className = 'fdx-ptb-stage'
+					holder.stageEl = stageEl
 				}
-				/* 末位 flex 子项（官方主面板之后）；已是末位则零写入 */
-				if (stageEl.parentElement !== center || center.lastElementChild !== stageEl) center.appendChild(stageEl)
+				/* 只在舞台不在主列时挂入（末位）；在列内时不挪位——移动含 iframe 的元素会触发浏览器重载 */
+				if (stageEl.parentElement !== center) center.appendChild(stageEl)
 				return stageEl
 			}
 			/* 嵌入实例网络挂起（2026-12-15 live 阻塞实证：每实例 1 条 /plugins/events SSE + 第三方
@@ -1335,10 +1344,19 @@
 				registry.docListeners.length = 0
 				registry.disposables.forEach(function (fn) { try { fn() } catch (e) { /* 幂等 */ } })
 				registry.disposables.length = 0
-				/* 舞台与全部 iframe */
-				if (stageEl) { stageEl.remove(); stageEl = null }
-				frames.forEach(function (f) { f.remove() })
-				frames.clear()
+				/* 舞台与全部 iframe 交给页面级持有者（HMR 重载复用）：只隐藏舞台；10s 内无新实例
+				 * 接管（真卸载/停用）才移除舞台与 iframe */
+				if (stageEl) stageEl.style.display = 'none'
+				holder.adopted = false
+				if (holder.orphanTimer) clearTimeout(holder.orphanTimer)
+				holder.orphanTimer = setTimeout(function () {
+					holder.orphanTimer = null
+					if (holder.adopted) return
+					frames.forEach(function (f) { try { f.remove() } catch (e) { /* 幂等 */ } })
+					frames.clear()
+					if (holder.stageEl) { try { holder.stageEl.remove() } catch (e) { /* 幂等 */ } }
+					holder.stageEl = null
+				}, 10000)
 				/* 自有 style */
 				if (styleEl) { styleEl.remove(); styleEl = null }
 				document.querySelectorAll('style[' + MARK + ']').forEach(function (el) { el.remove() })
@@ -1867,6 +1885,7 @@
 				if (cols.length === 0) return false
 				cols[0] = '0px'
 				frameEl.setAttribute(MARK + '-embed', '')
+				if (!embeddedStyleEl) embeddedStyleEl = document.querySelector('style[' + MARK + '="embedded"]') // 条目重载后复用既有 style
 				if (!embeddedStyleEl) {
 					embeddedStyleEl = document.createElement('style')
 					embeddedStyleEl.setAttribute(MARK, 'embedded')
@@ -1879,8 +1898,8 @@
 				return true
 			}
 			function teardownEmbedded() {
-				if (embeddedFrameEl) { try { embeddedFrameEl.removeAttribute(MARK + '-embed') } catch (e) { /* 幂等 */ } }
-				if (embeddedStyleEl) { embeddedStyleEl.remove(); embeddedStyleEl = null }
+				/* 条目重载（HMR）不拆 chrome：嵌入实例只存在于本插件 iframe 内，插件卸载时 iframe 一并消失；
+				 * 保留 style 与归零属性避免重载间隙侧栏闪现，新实例 applyEmbeddedColumns 幂等重贴 */
 			}
 			/* 嵌入实例网络节流（父侧经 postMessage 下发可见性）：隐藏 = 挂起 fetch/XHR（排队，同
 			 * method+url 只留最新，防轮询堆积；切回 FIFO 放行），嵌套同源窗口（bridge dashboard）
