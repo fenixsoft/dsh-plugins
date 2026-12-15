@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-15
+mode: fast-track
+title: 修复固定页签弹层可点性与会话打开竞争
