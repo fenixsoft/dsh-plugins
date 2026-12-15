@@ -1518,16 +1518,49 @@
 							return !!(snap && snap.phase === 'ready' && snap.byId && snap.byId[key] !== undefined)
 						}, function () {
 							if (registry.disposed) return
-							try { ctx.uiWorkspace.openSession(key) } catch (e) {
-								console.warn(LOG + 'openSession 失败（停在会话视图）', e)
-								return
+							/* 引用稳定化（1.1 根因 ③，D3 路径 B）：每个新客户端实例启动时官方
+							 * restoreSelection 会自动恢复上次选中会话 R（replaceMain→mainView 引用，
+							 * sidebar-right 同时为 R 建 SessionView 引用）；若 R 的 body 尚未打开完成
+							 * 就 openSession(目标)，uiSession 切换令 sidebar-right select(目标) 剪除
+							 * R 的视图——其引用在 ready 未决时被 release，`ready` reject 即官方
+							 * 「Sidebar Session opening failed: Session reference … is released」控制台错误。
+							 * 先以自有引用等 R 的 body 打开完成（同一 body 的 open 共享，自有 ready
+							 * resolve 蕴含此前所有 pending ready 已决），再切换；API 形状漂移 /
+							 * 超时（GRACE_MS）→ 零异常降级为直接打开。 */
+							var proceed = function () {
+								if (registry.disposed) return
+								try { ctx.uiWorkspace.openSession(key) } catch (e) {
+									console.warn(LOG + 'openSession 失败（停在会话视图）', e)
+									return
+								}
+								/* 导航完成判定：当前会话 = 目标（best effort ≤10s）后隐藏 chrome */
+								pollUntil(ctx, function () {
+									var snap = null
+									try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+									return currentSessionIdOf(snap) === key
+								}, finishNavigate, finishNavigate, 10000)
 							}
-							/* 导航完成判定：当前会话 = 目标（best effort ≤10s）后隐藏 chrome */
-							pollUntil(ctx, function () {
-								var snap = null
-								try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
-								return currentSessionIdOf(snap) === key
-							}, finishNavigate, finishNavigate, 10000)
+							var restored = null
+							try { restored = currentSessionIdOf(ctx.sessions.list.getSnapshot()) } catch (e) { restored = null }
+							if (!restored || restored === key) { proceed(); return }
+							var ref = null
+							try { ref = ctx.sessions.retain(restored, { source: PLUGIN_ID + '.embed' }) } catch (e) { ref = null }
+							var ready = ref && ref.ready && typeof ref.ready.then === 'function' ? ref.ready : null
+							var release = ref && typeof ref.release === 'function' ? ref.release : null
+							if (!ready || !release) { proceed(); return }
+							var settled = false
+							var settle = function (note) {
+								if (settled) return
+								settled = true
+								registry.pollTimers = registry.pollTimers.filter(function (t) { return t !== timer })
+								if (timer !== null) clearTimeout(timer)
+								try { release.call(ref) } catch (e) { /* 幂等 */ }
+								if (note) console.warn(LOG + note)
+								proceed()
+							}
+							var timer = setTimeout(function () { settle('启动恢复会话 ' + GRACE_MS / 1000 + 's 未就绪，直接打开目标') }, GRACE_MS)
+							registry.pollTimers.push(timer)
+							ready.then(function () { settle(null) }, function () { settle('启动恢复会话 body 打开失败，直接打开目标') })
 						}, function () {
 							console.warn(LOG + '嵌入会话目标未就绪或不存在: ' + key + '（停在会话视图）')
 						}, GRACE_MS)
