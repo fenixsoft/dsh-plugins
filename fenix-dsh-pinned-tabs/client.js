@@ -470,10 +470,40 @@
 				var act = store.get().active
 				frames.forEach(function (f, id) { postFrameVisibility(f, id === act) })
 			}
+			/* 预置值还原：最后一次挂载 8s 后把 dsh.sessions.current 写回预置前的值（嵌入实例启动早已读取），
+			 * 不改变顶层实例「上次会话」语义；顶层自身选中会随时覆写该键，还原失败/值已变均零影响 */
+			var seedRestore = { prev: undefined, timer: null }
+			function scheduleSeedRestore() {
+				if (seedRestore.timer) clearTimeout(seedRestore.timer)
+				seedRestore.timer = setTimeout(function () {
+					seedRestore.timer = null
+					try { if (seedRestore.prev !== undefined && seedRestore.prev !== null) localStorage.setItem('dsh.sessions.current', seedRestore.prev) } catch (e) { /* 零异常 */ }
+				}, 8000)
+				registry.pollTimers.push(seedRestore.timer)
+			}
 			function mountFrame(id, title) {
 				var f = frames.get(id)
 				if (f) return f
 				f = document.createElement('iframe')
+				/* 预设共享的 dsh.sessions.current（2026-12-15 live 实证：同源 iframe 共享 localStorage，官方
+				 * restoreSelection 恢复的是「任一实例最后选中」的会话 R；R ≠ 目标且 R 打开慢时，等 R 就绪
+				 * 超时后直接打开目标会触发官方引用释放竞争 → 目标打开失败、视图停在 R）。把持久化值
+				 * 预设为目标，让嵌入实例启动即恢复目标，R ≡ 目标无竞争；顶层实例内存选中不受影响
+				 * （官方无 storage 监听），下次刷新顶层恢复的是最近固定的会话，可接受。 */
+				try {
+					var tgt = targetOf(id)
+					if (tgt.indexOf('session:') === 0) {
+						var sid = targetOf(id).slice(8)
+						var curRaw = localStorage.getItem('dsh.sessions.current')
+						var curId = null
+						try { curId = curRaw ? JSON.parse(curRaw).sessionId : null } catch (e) { curId = null }
+						if (curId !== sid) {
+							if (seedRestore.prev === undefined) seedRestore.prev = curRaw // 首次预置前记住原值，嵌入实例启动完成后还原
+							localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: sid }))
+						}
+						scheduleSeedRestore()
+					}
+				} catch (e) { /* 存储不可用：走既有守卫 */ }
 				f.src = frameSrc(id)
 				f.addEventListener('load', function () { postFrameVisibility(f, store.get().active === id) })
 				f.setAttribute(MARK, 'frame')
@@ -1890,8 +1920,19 @@
 						}
 					} catch (e) { /* 形状漂移：仅 fetch 接管 */ }
 				}
+				/* 启动期不挂起：嵌入实例自身的目录/工作区加载是初始导航的前提，隐藏页签恢复时若在
+				 * 导航完成前挂起会把实例卡在「选择工作区」（2026-12-15 live 回归实证）。收到的隐藏
+				 * 通知先记为待挂起，finishNavigate（或无目标/超时）后再生效。 */
+				var netBootDone = false
+				var netPendingSuspend = false
+				function markNetBootDone() {
+					if (netBootDone) return
+					netBootDone = true
+					if (netPendingSuspend) { netPendingSuspend = false; setNetSuspended(true) }
+				}
 				function setNetSuspended(v) {
 					v = v === true
+					if (!netBootDone) { netPendingSuspend = v; return }
 					if (v === netSuspended) return
 					netSuspended = v
 					tr('network ' + (v ? 'suspended' : 'resumed') + ' queued=' + netQueue.length)
@@ -1937,7 +1978,7 @@
 				tr('apply target=' + target + ' href=' + location.href.slice(0, 120))
 				installNetworkThrottle(ctx) // trace 就绪后再装（client-hmr 移除 / 网络节流记录可追溯）
 				ctx.effect(function () {
-					if (!target) return undefined /* 无 hash 目标：嵌套实例零动作（防递归页签） */
+					if (!target) { markNetBootDone(); return undefined /* 无 hash 目标：嵌套实例零动作（防递归页签） */ }
 					var kind = target.slice(0, target.indexOf(':'))
 					var key = target.slice(target.indexOf(':') + 1)
 					var done = false
@@ -1945,6 +1986,7 @@
 						if (done || registry.disposed) return
 						done = true
 						tr('finishNavigate current=' + currentSessionIdOf((function () { try { return ctx.sessions.list.getSnapshot() } catch (e) { return null } })()))
+						markNetBootDone()
 						/* 隐藏 chrome：官方收起（展开态才 toggle；已收起再 toggle 会展开）+ 首轨归零 */
 						try {
 							var frameEl = findFrameEl()
@@ -1972,14 +2014,33 @@
 					 * 超窗或达上限即止，不与 iframe 内真实导航搏斗。 */
 					var reapplies = 0
 					var guardTimer = null
+					var viewMismatchSince = 0
+					/* 视图校验（2026-12-15 用户实证：选中态已是目标但目标打开失败时视图停在旧会话）：
+					 * 嵌入实例 DocumentTitle 只在会话视图可见时取所选会话标题，故 document.title 含目标
+					 * displayTitle 即视图确实切到了目标；选中态对但标题不符持续 >3s 视为打开失败重开 */
+					function viewShowsTarget(snap) {
+						try {
+							var node = snap && snap.byId && snap.byId[key]
+							var dt = node && node.displayTitle
+							if (!dt) return true // 无标题可比：按选中态为准
+							return (document.title || '').indexOf(dt) !== -1
+						} catch (e) { return true }
+					}
 					function startGuard() {
 						if (guardTimer || registry.disposed) return
 						var started = Date.now()
 						guardTimer = setInterval(function () {
-							if (registry.disposed || Date.now() - started > 12000) { clearInterval(guardTimer); guardTimer = null; return }
+							if (registry.disposed || Date.now() - started > 20000) { clearInterval(guardTimer); guardTimer = null; return }
 							var snap = null
 							try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
-							if (currentSessionIdOf(snap) === key) return
+							var cur = currentSessionIdOf(snap)
+							if (cur === key) {
+								if (viewShowsTarget(snap)) { viewMismatchSince = 0; return } // 选中对 + 视图对 = 到位
+								if (!viewMismatchSince) { viewMismatchSince = Date.now(); return } // 视图渲染宽限 3s
+								if (Date.now() - viewMismatchSince < 3000) return
+								tr('guard view mismatch: title="' + (document.title || '').slice(0, 40) + '"')
+							}
+							viewMismatchSince = 0
 							if (reapplies >= 3) { clearInterval(guardTimer); guardTimer = null; return }
 							reapplies++
 							tr('guard reapply #' + reapplies + ' current=' + currentSessionIdOf((function () { try { return ctx.sessions.list.getSnapshot() } catch (e) { return null } })()))
@@ -2061,6 +2122,7 @@
 							}
 						}, function () {
 							console.warn(LOG + '嵌入会话目标未就绪或不存在: ' + key + '（停在会话视图）')
+							markNetBootDone()
 						}, GRACE_MS)
 					} else {
 						/* panel：selectPanel 对未知键抛错且不改选中 → 条件轮询等注册表 */
@@ -2083,6 +2145,7 @@
 							}
 						}, function () {
 							console.warn(LOG + '嵌入面板目标长期未注册: ' + key + '（停在会话视图）')
+							markNetBootDone()
 						}, GRACE_MS)
 					}
 					/* frame 内联 style 被 React 重写（右栏开合等）→ attributes[style] 自愈重算 */
