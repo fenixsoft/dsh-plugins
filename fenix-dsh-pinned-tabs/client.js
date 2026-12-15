@@ -464,6 +464,7 @@
 			 * 父侧标记 ready 并补做挂起的激活 */
 			if (!holder.ready) holder.ready = new Set()
 			if (!('spare' in holder)) holder.spare = null // 预热备用实例（iframe 元素）
+			if (holder.spareReady === undefined) holder.spareReady = false
 			var pendingActivate = null
 			var loadingEl = null
 			function frameReadyFor(id) { return frames.has(id) && holder.ready.has(id) }
@@ -558,7 +559,19 @@
 				f.setAttribute(MARK, 'spare')
 				f.title = 'pinned-tabs warm spare'
 				f.style.display = 'none'
-				f.addEventListener('load', function () { postFrameVisibility(f, true) }) // 预热期保持网络不挂起
+				f.addEventListener('load', function () {
+					postFrameVisibility(f, true) // 预热期保持网络不挂起（目录加载）
+					/* 目录就绪探测：嵌入侧 trace 出现 'catalog ready' 或 'apply target=null' 后 1.5s 视为就绪 */
+					var tries = 0
+					var probe = setInterval(function () {
+						if (!holder.spare || holder.spare !== f) { clearInterval(probe); return }
+						tries++
+						var ok = false
+						try { ok = /catalog ready|apply target=null/.test((f.contentWindow.__fdxPinnedTabsEmbedTrace || []).join('\n')) } catch (e) { ok = false }
+						if (ok || tries > 40) { clearInterval(probe); holder.spareReady = true }
+					}, 250)
+					registry.pollTimers.push(probe)
+				})
 				el.appendChild(f)
 				holder.spare = f
 				return f
@@ -566,10 +579,11 @@
 			function mountFrame(id, title) {
 				var f = frames.get(id)
 				if (f) return f
-				if (holder.spare && holder.spare.isConnected) {
+				if (holder.spare && holder.spare.isConnected && holder.spareReady) {
 					/* 复用备用实例：同文档改 hash（不重载）→ 嵌入侧 hashchange 导航到目标 */
 					f = holder.spare
 					holder.spare = null
+									holder.spareReady = false
 					seedTarget(id)
 					f.setAttribute(MARK, 'frame')
 					f.title = title || id
@@ -608,6 +622,7 @@
 					var f = mountFrame(id, tabTitle(id))
 					if (f.parentElement !== el) el.appendChild(f)
 				})
+				ensureSpare(el) // 常驻一个预热实例（目录已就绪），下次固定直接复用
 				/* 已不在固定集合的遗留 frame（异常路径兜底）→ 销毁 */
 				frames.forEach(function (f, id) {
 					if (s.tabs.indexOf(id) === -1) destroyFrame(id)
@@ -628,7 +643,6 @@
 					removeMainPanelDisplay(a.mainPanel)
 					frames.forEach(function (f) { postFrameVisibility(f, false) })
 					ensureLoadingPlaceholder(el, null)
-					ensureSpare(el) // 常驻一个预热实例，下次固定直接复用
 				}
 			}
 
