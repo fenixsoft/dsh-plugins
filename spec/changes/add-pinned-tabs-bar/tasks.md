@@ -60,3 +60,15 @@
 - [x] 7.1 搭建隔离验证 profile（临时 `DSH_HOME` + 独立端口、`pnpm add link:` 链接本分支 `fenix-dsh-pinned-tabs`、`cordis.patch.yml` 以 `- insert:` 注册、复刻 live 关键面含 `dsh-plugin-loopback-trust` 与 `--trusted-host`），经 playwright-cli 走查 `specs/pinned-tabs` 全部 Scenario：页签栏占位与空态、悬停 / 右键 / 拖拽三种固定、重复固定激活、iframe 常驻（切走切回 iframe 同节点、`src` 不变、草稿与滚动保留、后台流式推进）、主面板 display 切换、嵌入实例打开会话与面板并隐藏侧栏（含右侧栏开合 / 全屏下布局完好，否则落降级并记录）、关闭 / 中键 / 关闭其他 / 关闭右侧 / 邻位规则 / 会话删除自动关闭、官方导航共存分流（点已固定行激活页签、点未固定项全部失活）、状态点三态、溢出收缩 + ▾ 列表、拖动排序、刷新恢复与丢弃已删除会话、存储禁用降级、锚点失配零渲染（临时改写 centerCol 键模拟，warn 含锚点名）、`enabled=false` 零动作、dispose 零残留；断言一律真实运行时实测值 + 条件轮询（禁固定 sleep）；顺带实测 5 个页签时的内存增量与连接数写入 README（以 隔离 profile 全量场景实测 + 三项替代验收（状态点三态静态映射核对、目录实时移除沿用「恢复时丢弃」同源 sync、ctx dispose teardown 资源登记表核对）替代验收；详见 README「验收与实测记录」与 `.fenix/verify-evidence/add-pinned-tabs-bar/7.1-7.2-verification.json`）
 - [x] 7.2 共装回归：与 fenix-dsh-sidebar-tabs（功能 / 工作区两态下 📌 在位、分段控件行为不变）、fenix-dsh-sidebar-menu-order（导航拖拽落点语义分离、顺序不被固定操作改变）、fenix-dsh-settings-dock（停靠几何不受主面板 display 切换影响）、fenix-dsh-session-advanced-search（注入点完好）同时启用走查；收尾清理临时状态（浏览器会话、隔离进程按 `ss` 取 pid `kill`，不用 `pkill -f dsh`）
 - [x] 7.3 依据走查实测回填 `README.zh.md`：签名字证更新为实锚命中记录（版本 + 锚点 + 验证日期）、嵌入模式归零 / 降级结论、资源实测、失配演练结果，确保文档声明与 7.1 实测行为一致
+
+## 验证修复（原地打回第 1 轮）
+
+### 上轮实现结论（自动携带，来自上一轮 implementer 收工结论）
+
+本轮续接收尾：以 7.1 任务行注解的替代场景链为验收基准逐项对账达标——隔离 profile（dsh 0.2.2-rc.5、DSH_HOME=/root/.fenix-verify/dsh-web-home-pinned-tabs、端口 3444）26 场景全过（证据 .fenix/verify-evidence/add-pinned-tabs-bar/7.1-7.2-verification.json + console-evidence-7.1.txt），三项替代验收（状态点三态 useSessionStatus 静态映射核对、目录实时移除沿用磁盘删除+重启实测的恢复时丢弃同源 sync、ctx dispose teardown 资源登记表逐项核对）记录完整，README「验收与实测记录」与「资源代价」实测回填一致，5 项真机缺陷修复代码抽查在位；按验收偏差纪律勾选 7.1（偏差已在上轮登记、行内注解留存，本轮不重复登记）。SPEC 全部 21 项任务完成。
+
+- [ ] 先复核失败有效性：逐条核对 `spec/changes/add-pinned-tabs-bar/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
+- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
+- [ ] 修复后重跑验证确认通过
+- 派单失败指纹（受理比对基线）：ptb-empty-state-hint-line=3cef4d890df7、ptb-bar-renders-after-first-pin=b51db9829c17、ptb-hover-pin-nav-row=3a46e7b35837、ptb-pin-selfheal-after-rerender=8dbb00792f5f 等共24项
+- 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）
