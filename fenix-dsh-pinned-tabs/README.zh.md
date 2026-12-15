@@ -209,6 +209,14 @@ live 实测：固定后会话页签 → `[主视图「新会话」| 会话页签
 
 **live 实测**：顶层选中大会话后快速连固定两个会话 → 两个页签各显各的（第二个实例 `restored=目标`）；3 页签刷新恢复（2 个隐藏）→ 三实例各就各位、`finishNavigate` 后才 `network suspended`、切回 `resumed` 并放行排队请求；预置值 1s 时为目标、9s 后还原原值而页签内容不变。残留：刷新多实例时官方自身仍可能报 1 条 `Sidebar Session opening failed`（sidebar-right 多实例共享 `dsh.sidebar-right.v1.*` 恢复视图的官方竞争，仅控制台、无功能影响）。
 
+### 页签刷新规则与热重载修复（2026-12-15）
+
+**规则**：页签的 iframe 在固定（或页面刷新后按 `fenix-pinned-tabs.v1` 恢复）时创建一次，关闭页签（或会话被删除自动关闭）才销毁；切换页签只改 `display`，舞台在主列内不挪位（移动含 iframe 的元素会触发浏览器重载）；页面刷新全部重载并恢复集合。
+
+**此前意外重载的根因（live 实证）**：官方 `dsh-client-hmr` 监听 `/plugins/events`，`client.js` 一有变更就重载本插件条目——旧实例 teardown 销毁舞台与全部 iframe → 新实例重建 → 所有页签重载（iframe `performance.timeOrigin` 变化）。面板切换、跨断点缩放、页签来回切换均不触发。
+
+**修复**：舞台与 iframe 由页面级持有者 `window.__fdxPinnedTabsHolder` 托管；条目重载时 teardown 只隐藏舞台（监听器/观察器/样式照常清理），新实例接管复用既有 iframe；10s 内无实例接管（真卸载/清单停用）才移除舞台与 iframe。嵌入侧条目重载不拆 chrome（style 复用），避免重载间隙侧栏闪现。实测：改文件 → 热重载 → 还原文件 → 再热重载，页签 iframe `timeOrigin` 全程不变。
+
 ## 已知限制
 
 - 每页签一个完整 dsh web 实例（内存 / 独立连接），固定集合大时刷新启动变重；不做休眠 / 回收。
