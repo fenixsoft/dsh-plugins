@@ -1542,25 +1542,46 @@
 							}
 							var restored = null
 							try { restored = currentSessionIdOf(ctx.sessions.list.getSnapshot()) } catch (e) { restored = null }
-							if (!restored || restored === key) { proceed(); return }
-							var ref = null
-							try { ref = ctx.sessions.retain(restored, { source: PLUGIN_ID + '.embed' }) } catch (e) { ref = null }
-							var ready = ref && ref.ready && typeof ref.ready.then === 'function' ? ref.ready : null
-							var release = ref && typeof ref.release === 'function' ? ref.release : null
-							if (!ready || !release) { proceed(); return }
-							var settled = false
-							var settle = function (note) {
-								if (settled) return
-								settled = true
-								registry.pollTimers = registry.pollTimers.filter(function (t) { return t !== timer })
-								if (timer !== null) clearTimeout(timer)
-								try { release.call(ref) } catch (e) { /* 幂等 */ }
-								if (note) console.warn(LOG + note)
-								proceed()
+							if (restored === null) {
+								/* 目录 ready 可能早于官方 restoreSelection 落地（恢复走 workspaces
+								 * 加载异步链）——此刻读不到 mainView 不代表无恢复。先等 mainView
+								 * 落地（有界 GRACE_MS；落地即恢复已定型）再取 R，否则把切换
+								 * 提前会剪除后落地恢复视图的未决引用（残余竞态实证
+								 * session-… is released 复现于本序）。 */
+								pollUntil(ctx, function () {
+									var snap = null
+									try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+									return currentSessionIdOf(snap) !== null
+								}, function () {
+									if (registry.disposed) return
+									openWithRestoredStable()
+								}, openWithRestoredStable, GRACE_MS)
+								return
 							}
-							var timer = setTimeout(function () { settle('启动恢复会话 ' + GRACE_MS / 1000 + 's 未就绪，直接打开目标') }, GRACE_MS)
-							registry.pollTimers.push(timer)
-							ready.then(function () { settle(null) }, function () { settle('启动恢复会话 body 打开失败，直接打开目标') })
+							openWithRestoredStable()
+							function openWithRestoredStable() {
+								var restored2 = null
+								try { restored2 = currentSessionIdOf(ctx.sessions.list.getSnapshot()) } catch (e) { restored2 = null }
+								if (!restored2 || restored2 === key) { proceed(); return }
+								var ref = null
+								try { ref = ctx.sessions.retain(restored2, { source: PLUGIN_ID + '.embed' }) } catch (e) { ref = null }
+								var ready = ref && ref.ready && typeof ref.ready.then === 'function' ? ref.ready : null
+								var release = ref && typeof ref.release === 'function' ? ref.release : null
+								if (!ready || !release) { proceed(); return }
+								var settled = false
+								var settle = function (note) {
+									if (settled) return
+									settled = true
+									registry.pollTimers = registry.pollTimers.filter(function (t) { return t !== timer })
+									if (timer !== null) clearTimeout(timer)
+									try { release.call(ref) } catch (e) { /* 幂等 */ }
+									if (note) console.warn(LOG + note)
+									proceed()
+								}
+								var timer = setTimeout(function () { settle('启动恢复会话 ' + GRACE_MS / 1000 + 's 未就绪，直接打开目标') }, GRACE_MS)
+								registry.pollTimers.push(timer)
+								ready.then(function () { settle(null) }, function () { settle('启动恢复会话 body 打开失败，直接打开目标') })
+							}
 						}, function () {
 							console.warn(LOG + '嵌入会话目标未就绪或不存在: ' + key + '（停在会话视图）')
 						}, GRACE_MS)
