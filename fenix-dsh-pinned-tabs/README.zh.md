@@ -174,6 +174,20 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 
 live 实测（2026-12-15 14:20–14:40）：会话行「置顶会话」点击 → `["置顶会话","固定到页签栏"]` 且置顶态不变；右键「插件」两次 → `panel:plugins@1/@2` 两个独立 iframe 页签、「关闭该面板的全部页签」批量销毁；「指挥中心」页签标题 = 嵌套 dashboard 标题；开关关闭刷新后无页签零渲染、有页签照常、事件开回即时出现；进行中会话页签渲染 spinner；控制台零错误。
 
+### live 反馈第三轮（2026-12-15，浏览器同源连接池耗尽）
+
+**现象**：开两个「概览」页签（dashboard 面板）后第二个永远 loading，切到会话页签发送一直转圈。
+
+**根因（CDP 实测）**：dsh web 为 HTTP/1.1，浏览器对同一 origin 的 HTTP/1.1 连接上限为 6。每个 dsh 实例（顶层 + 每个页签 iframe）固定持有 **1 条 `GET /plugins/events` SSE**（官方 `dsh-client-hmr` 插件热更新流，bootstrap 阶段建立）+ 第三方 `dsh-plugin-edit-files` 用 `fetch()` 发的 `git/changes` 慢轮询（本仓库大、单次数秒、每实例多条并发）；3 个实例实测 **8 条在途 > 6**，之后所有同源 HTTP 请求排队——第二个概览的资源、会话发送链路的 POST 全部卡住（WS 不计入上限，所以流式仍在）。多实例页签把这个上限放大暴露，但占用者是 dsh 自身与第三方插件。
+
+**修复（本插件内，两层）**：
+1. **隐藏页签挂起网络**：父页经 `postMessage('fenix-pinned-tabs:visibility')` 通知嵌入实例；嵌入侧接管 `window.fetch` / `XMLHttpRequest.send`（含嵌套 dashboard iframe 窗口），隐藏期间请求排队（同 method+url 只保留最新，防轮询堆积），切回 FIFO 放行；WS 不受影响，后台会话流式照常。嵌入实例启动期主动询问当前可见性，父侧按 `e.source` 反查 frame 回应。
+2. **嵌入实例移除 `@deepseek-ai/dsh-client-hmr`**（经 `ctx.loader` 官方移除路径，其 effect 清理关闭 SSE）：后台页签不需要插件热更新，每实例省 1 条常驻 SSE。
+
+**live 实测**：顶层 + 2 概览 + 5 页签（4 隐藏）各阶段在途连接始终 ≤ 1（仅顶层 SSE）、无 pending；隐藏即 `network suspended`、切回 `network resumed`（trace 可追溯）；顶层与活动页签内 `POST /api/session/list` 均 ≤ 11ms；控制台零错误。
+
+**残留边界**：活动页签（1 个）与顶层各自仍有 edit-files 轮询，若该插件在超大仓库上单次请求极慢且并发多条，仍可能短暂占满——届时需在 edit-files 侧收敛轮询，或宿主启用 HTTP/2。
+
 ## 已知限制
 
 - 每页签一个完整 dsh web 实例（内存 / 独立连接），固定集合大时刷新启动变重；不做休眠 / 回收。

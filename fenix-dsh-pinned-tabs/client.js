@@ -452,11 +452,23 @@
 				if (stageEl.parentElement !== center || center.lastElementChild !== stageEl) center.appendChild(stageEl)
 				return stageEl
 			}
+			/* 嵌入实例网络挂起（2026-12-15 live 阻塞实证：每实例 1 条 /plugins/events SSE + 第三方
+			 * fetch 轮询，3 实例 8 条在途 > 同源 HTTP/1.1 上限 6 → 其后所有同源请求排队：
+			 * 第二个概览永远 loading、会话发送 POST 转圈）。隐藏页签 postMessage 通知嵌入实例
+			 * 挂起 fetch/XHR（排队、同键留最新），切回放行；WS 流式不受影响。 */
+			function postFrameVisibility(f, visible) {
+				try { if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'fenix-pinned-tabs:visibility', visible: visible === true }, location.origin) } catch (e) { /* 跨源/未挂载：忽略 */ }
+			}
+			function broadcastVisibility() {
+				var act = store.get().active
+				frames.forEach(function (f, id) { postFrameVisibility(f, id === act) })
+			}
 			function mountFrame(id, title) {
 				var f = frames.get(id)
 				if (f) return f
 				f = document.createElement('iframe')
 				f.src = frameSrc(id)
+				f.addEventListener('load', function () { postFrameVisibility(f, store.get().active === id) })
 				f.setAttribute(MARK, 'frame')
 				f.title = title || id
 				frames.set(id, f)
@@ -486,6 +498,7 @@
 						var f = mountFrame(id, tabTitle(id))
 						if (f.parentElement !== el) el.appendChild(f)
 						f.style.display = id === s.active ? 'block' : 'none'
+						postFrameVisibility(f, id === s.active)
 					})
 					/* 已不在固定集合的遗留 frame（异常路径兜底）→ 销毁 */
 					frames.forEach(function (f, id) {
@@ -494,6 +507,7 @@
 				} else {
 					el.style.display = 'none'
 					removeMainPanelDisplay(a.mainPanel)
+					frames.forEach(function (f) { postFrameVisibility(f, false) })
 				}
 			}
 
@@ -1679,6 +1693,12 @@
 					attachDirectoryWatch(ctx)
 					startTitleFollower()
 					listen(window, EMPTY_BAR_EVENT, function (e) { emptyBarStore.set(e && e.detail ? e.detail.enabled === false : false) })
+					/* 嵌入实例启动期询问可见性（其监听器可能晚于父侧首次广播）：按 source 反查 frame 回应当前态 */
+					listen(window, 'message', function (e) {
+						if (!e || !e.data || e.data.type !== 'fenix-pinned-tabs:visibility-request') return
+						var act = store.get().active
+						frames.forEach(function (f, id) { if (f.contentWindow === e.source) postFrameVisibility(f, id === act) })
+					})
 					attachCoexistence(ctx)
 					attachClickIntent()
 					attachRowMenuDismiss()
@@ -1786,13 +1806,90 @@
 				if (embeddedFrameEl) { try { embeddedFrameEl.removeAttribute(MARK + '-embed') } catch (e) { /* 幂等 */ } }
 				if (embeddedStyleEl) { embeddedStyleEl.remove(); embeddedStyleEl = null }
 			}
-			function runEmbedded(ctx) {
-				var target = parseHashTarget()
-				/* 嵌入导航 trace（诊断辅助）：window.__fdxPinnedTabsEmbedTrace 收集关键时序，
-				 * live 排障用（只读数组，不参与任何判定） */
-				var trace = (window.__fdxPinnedTabsEmbedTrace = [])
-				function tr(note) { try { trace.push(Math.round(performance.now()) + 'ms ' + note) } catch (e) { /* 零异常 */ } }
+			/* 嵌入实例网络节流（父侧经 postMessage 下发可见性）：隐藏 = 挂起 fetch/XHR（排队，同
+			 * method+url 只留最新，防轮询堆积；切回 FIFO 放行），嵌套同源窗口（bridge dashboard）
+			 * 一并接管；并移除 @deepseek-ai/dsh-client-hmr（后台实例不需要插件热更新，消掉每实例
+			 * 1 条 /plugins/events SSE——同源 HTTP/1.1 连接池上限 6 的主要常驻占用）。 */
+				var netSuspended = false
+				var netQueue = []
+				function netEnqueue(key, run, drop) {
+					for (var i = netQueue.length - 1; i >= 0; i--) if (netQueue[i].key === key) { netQueue[i].drop(); netQueue.splice(i, 1) }
+					netQueue.push({ key: key, run: run, drop: drop })
+				}
+				function patchWindowNet(w) {
+					if (!w || w.__fdxPtbNetPatched) return
+					w.__fdxPtbNetPatched = true
+					var origFetch = w.fetch
+					if (typeof origFetch === 'function') {
+						w.fetch = function (input, init) {
+							if (!netSuspended) return origFetch.apply(w, arguments)
+							var url = typeof input === 'string' ? input : (input && input.url) || String(input)
+							var method = (init && init.method) || (input && input.method) || 'GET'
+							var args = arguments
+							return new Promise(function (resolve, reject) {
+								netEnqueue(method + ' ' + url, function () { origFetch.apply(w, args).then(resolve, reject) }, function () { reject(new DOMException('fenix-pinned-tabs: request superseded while suspended', 'AbortError')) })
+							})
+						}
+					}
+					try {
+						var xp = w.XMLHttpRequest && w.XMLHttpRequest.prototype
+						if (xp && xp.send && xp.open) {
+							var origSend = xp.send, origOpen = xp.open
+							xp.open = function (m, u) { this.__fdxM = m; this.__fdxU = u; return origOpen.apply(this, arguments) }
+							xp.send = function (body) {
+								if (!netSuspended) return origSend.call(this, body)
+								var xhr = this
+								netEnqueue((xhr.__fdxM || 'GET') + ' ' + (xhr.__fdxU || ''), function () { try { origSend.call(xhr, body) } catch (e) { /* 已 abort */ } }, function () { try { xhr.abort() } catch (e) { /* 幂等 */ } })
+							}
+						}
+					} catch (e) { /* 形状漂移：仅 fetch 接管 */ }
+				}
+				function setNetSuspended(v) {
+					v = v === true
+					if (v === netSuspended) return
+					netSuspended = v
+					tr('network ' + (v ? 'suspended' : 'resumed') + ' queued=' + netQueue.length)
+					if (!v) { var q = netQueue; netQueue = []; q.forEach(function (it) { try { it.run() } catch (e) { /* 零异常 */ } }) }
+				}
+				/* 嵌入导航 trace（诊断辅助，模块级）：window.__fdxPinnedTabsEmbedTrace 收集关键时序（导航 /
+				 * 网络节流 / client-hmr 移除），live 排障用（只读数组，不参与任何判定） */
+				var embedTrace = (window.__fdxPinnedTabsEmbedTrace = [])
+				function tr(note) { try { embedTrace.push(Math.round(performance.now()) + 'ms ' + note) } catch (e) { /* 零异常 */ } }
+				function installNetworkThrottle(ctx) {
+					patchWindowNet(window)
+					window.addEventListener('message', function (e) {
+						if (!e || !e.data || e.data.type !== 'fenix-pinned-tabs:visibility') return
+						setNetSuspended(e.data.visible === false)
+					})
+					var patchedNested = []
+					var sweep = setInterval(function () {
+						if (registry.disposed) { clearInterval(sweep); return }
+						var ifr = document.querySelectorAll('iframe')
+						for (var i = 0; i < ifr.length; i++) {
+								var cw = null
+								try { cw = ifr[i].contentWindow } catch (err) { cw = null }
+								if (!cw || patchedNested.indexOf(cw) !== -1) continue
+								try { patchWindowNet(cw); patchedNested.push(cw) } catch (err) { /* 跨源：跳过 */ }
+						}
+						if (patchedNested.length > 64) patchedNested.splice(0, 32)
+					}, 2000)
+					registry.pollTimers.push(sweep)
+					try { window.parent.postMessage({ type: 'fenix-pinned-tabs:visibility-request' }, location.origin) } catch (e) { /* 跨源父级：忽略 */ }
+					/* 移除 client-hmr（官方 loader 移除路径 → 其 effect 清理关闭 SSE） */
+					try {
+						if (ctx.loader && typeof ctx.loader.entries === 'function' && typeof ctx.loader.remove === 'function') {
+							var arr = Array.from(ctx.loader.entries())
+							for (var i = 0; i < arr.length; i++) {
+								var en = arr[i]
+								if (en && en.options && en.options.name === '@deepseek-ai/dsh-client-hmr') { ctx.loader.remove(en.id); tr('client-hmr removed (embedded: no plugin HMR, frees /plugins/events SSE)'); break }
+							}
+						}
+					} catch (e) { tr('client-hmr remove skipped: ' + (e && e.message)) }
+				}
+				function runEmbedded(ctx) {
+					var target = parseHashTarget()
 				tr('apply target=' + target + ' href=' + location.href.slice(0, 120))
+				installNetworkThrottle(ctx) // trace 就绪后再装（client-hmr 移除 / 网络节流记录可追溯）
 				ctx.effect(function () {
 					if (!target) return undefined /* 无 hash 目标：嵌套实例零动作（防递归页签） */
 					var kind = target.slice(0, target.indexOf(':'))
@@ -1964,7 +2061,7 @@
 
 			/* ══ 装配（loader 以对象插件装载本模块返回值）══ */
 			return {
-				inject: ['slots', 'layout', 'uiWorkspace', 'sessions', 'locale', 'contextMenus'],
+				inject: ['slots', 'layout', 'uiWorkspace', 'sessions', 'locale', 'contextMenus', 'loader'],
 				apply: function (ctx) {
 					if (EMBEDDED) runEmbedded(ctx)
 					else runShell(ctx)
