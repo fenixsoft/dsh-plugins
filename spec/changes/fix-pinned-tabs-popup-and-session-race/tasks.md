@@ -17,8 +17,8 @@
 
 ## 2. 修复实现
 
-- [ ] 2.1 `client.js` 弹层可点性修复（按 1.1 实证根因对症处理，并统一满足 design D2 纪律）：弹层打开动画只允许一次性 ≤150ms 透明度过渡、无循环动画；「点击外部关闭」监听跳过打开该弹层的同一事件（打开事件 `stopPropagation` 或事件标识去重），不因官方 context-menu 系统的全局关闭逻辑误关；弹层 `z-index` 高于舞台与 `shell.bottom` 行且不被裁剪层叠上下文包裹；菜单项集合与语义不变
-- [ ] 2.2 `client.js` 拖放落点语义不外溢（design D3）：优先路径 A——页签栏 `drop` 处理 `preventDefault` + `stopPropagation`，并在 document 捕获阶段拦截官方行 drop 处理对「落点为页签栏内」的打开语义（`Element.contains` 严格判定落点，树内 drop 不进入拦截分支，官方重排不受影响）；若实证官方打开语义无法干净拦截则走路径 B——嵌入实例 `openSession` 延迟到顶层当前会话引用稳定（监听官方目录 `retainedBy.mainView` 或条件轮询等待引用非 released）后执行；两条路径均不改官方会话树 DOM 与拖拽实现；修复后顶层与 iframe 控制台零 `Session reference … is released` 错误
+- [x] 2.1 `client.js` 弹层可点性修复（按 1.1 实证根因对症处理，并统一满足 design D2 纪律）：弹层打开动画只允许一次性 ≤150ms 透明度过渡、无循环动画；「点击外部关闭」监听跳过打开该弹层的同一事件（打开事件 `stopPropagation` 或事件标识去重），不因官方 context-menu 系统的全局关闭逻辑误关；弹层 `z-index` 高于舞台与 `shell.bottom` 行且不被裁剪层叠上下文包裹；菜单项集合与语义不变
+- [x] 2.2 `client.js` 拖放落点语义不外溢（design D3）：优先路径 A——页签栏 `drop` 处理 `preventDefault` + `stopPropagation`，并在 document 捕获阶段拦截官方行 drop 处理对「落点为页签栏内」的打开语义（`Element.contains` 严格判定落点，树内 drop 不进入拦截分支，官方重排不受影响）；若实证官方打开语义无法干净拦截则走路径 B——嵌入实例 `openSession` 延迟到顶层当前会话引用稳定（监听官方目录 `retainedBy.mainView` 或条件轮询等待引用非 released）后执行；两条路径均不改官方会话树 DOM 与拖拽实现；修复后顶层与 iframe 控制台零 `Session reference … is released` 错误
 - [x] 2.3 `README.zh.md` 新增「主题跟随验收」小节（design D4）：写明可执行路径——在页签栏可见态（有页签）或空态提示行下，经官方主题入口或 `body[data-ds-dark-theme]` 属性探针切换亮暗，断言页签栏计算样式（背景 / 文字 / 边框）等于官方 token 对应取值；并注明有活动页签时主面板按 SPEC 隐藏、不得以主面板内设置页为验收前提
 
 ## 3. 静态验证
