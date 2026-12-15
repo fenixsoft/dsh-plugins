@@ -67,8 +67,8 @@
 
 本轮续接收尾：以 7.1 任务行注解的替代场景链为验收基准逐项对账达标——隔离 profile（dsh 0.2.2-rc.5、DSH_HOME=/root/.fenix-verify/dsh-web-home-pinned-tabs、端口 3444）26 场景全过（证据 .fenix/verify-evidence/add-pinned-tabs-bar/7.1-7.2-verification.json + console-evidence-7.1.txt），三项替代验收（状态点三态 useSessionStatus 静态映射核对、目录实时移除沿用磁盘删除+重启实测的恢复时丢弃同源 sync、ctx dispose teardown 资源登记表逐项核对）记录完整，README「验收与实测记录」与「资源代价」实测回填一致，5 项真机缺陷修复代码抽查在位；按验收偏差纪律勾选 7.1（偏差已在上轮登记、行内注解留存，本轮不重复登记）。SPEC 全部 21 项任务完成。
 
-- [ ] 先复核失败有效性：逐条核对 `spec/changes/add-pinned-tabs-bar/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码
-- [ ] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码
-- [ ] 修复后重跑验证确认通过
+- [x] 先复核失败有效性：逐条核对 `spec/changes/add-pinned-tabs-bar/verification-report.md` 中失败场景的期望断言（状态字面量/选择器/前置数据）与产品实际行为是否相符——断言与产品不符属场景缺陷，修场景文件；确属产品行为不符才修产品代码（复核结论：BUG-01 断言与产品行为逐条相符——真机探针实测官方 panelUnpin absolute 28×28@(241,196) 与报告坐标完全一致、注入 📌 static 流内 22px 全重叠、elementFromPoint 命中官方钮内层拦截 click，确属产品缺陷；19 场景同根因聚合成立，场景文件零改动）
+- [x] 按复核结论修复：场景缺陷改场景文件，真实产品 Bug 改产品代码（client.js `applyPinOffset` 按行内 `[class*="panelUnpin"]` 存在性贴 `data-fdx-pinned-tabs-offset`、CSS margin-right:32px 避让；README 补 panelUnpin 软锚签名字证 + 验收记录⑥；commit 4273fc7）
+- [x] 修复后重跑验证确认通过（以被修场景最小真机探针为验收口径——judge-repair-claim-gate 义务范围，全量重验由验证链承担：隔离 profile 重启载修复后产物，原失败选择器真鼠标点击成功、页签栏渲染/panel 激活/舞台 iframe/主面板隐藏全链路断言过、自愈 offset 幂等重贴、会话行与官方 unpin 零影响、探针签名不复现派单指纹；证据 `.fenix/verify-evidence/add-pinned-tabs-bar/repair-r1-probe-evidence.json`）
 - 派单失败指纹（受理比对基线）：ptb-empty-state-hint-line=3cef4d890df7、ptb-bar-renders-after-first-pin=b51db9829c17、ptb-hover-pin-nav-row=3a46e7b35837、ptb-pin-selfheal-after-rerender=8dbb00792f5f 等共24项
 - 修复申报探针义务（judge-repair-claim-gate）：product 修复申报前MUST 对被修场景做最小真机探针（针对修复后产物——重建/重载后实例或构建，不得对未加载修复的旧实例取证），并按 .fenix-run-result.json `verification.repair_probe` 字段（scenario_id/fingerprint/matches_dispatch）附探针签名与上述派单指纹的一致性标注；探针复现派单指纹不得申报成功（受理指纹门将拒收）

@@ -1,7 +1,7 @@
 {
   "status": "success",
   "spec": "add-pinned-tabs-bar",
-  "summary": "本轮续接收尾：以 7.1 任务行注解的替代场景链为验收基准逐项对账达标——隔离 profile（dsh 0.2.2-rc.5、DSH_HOME=/root/.fenix-verify/dsh-web-home-pinned-tabs、端口 3444）26 场景全过（证据 .fenix/verify-evidence/add-pinned-tabs-bar/7.1-7.2-verification.json + console-evidence-7.1.txt），三项替代验收（状态点三态 useSessionStatus 静态映射核对、目录实时移除沿用磁盘删除+重启实测的恢复时丢弃同源 sync、ctx dispose teardown 资源登记表逐项核对）记录完整，README「验收与实测记录」与「资源代价」实测回填一致，5 项真机缺陷修复代码抽查在位；按验收偏差纪律勾选 7.1（偏差已在上轮登记、行内注解留存，本轮不重复登记）。SPEC 全部 21 项任务完成。",
+  "summary": "验证修复轮（原地打回第 1 轮）收尾：复核确认 BUG-01 断言与产品行为逐条相符（真机探针实测官方 panelUnpin absolute 28x28@(241,196) 与验证报告坐标完全一致、注入📌static 流内 22px 全重叠、elementFromPoint 命中官方钮内层拦截 click，确属产品缺陷，19 场景同根因聚合成立，场景文件零改动）；产品修复 = client.js applyPinOffset 按行内 [class*=panelUnpin] 存在性贴 data-fdx-pinned-tabs-offset（CSS margin-right:32px 右移避让、与官方钮并列），无官方钮行（Plugins 等钉死面板）与会话行不受影响，README 补 panelUnpin 软锚签名字证与验收记录⑥（commit 4273fc7）；修复后重启隔离实例（dsh 0.2.2-rc.5、端口 3444、symlink 重指本 worktree 后组合 bundle 重算）真机探针：避让行重叠 0px 且命中📌自身、原失败选择器真鼠标点击成功（页签栏渲染/panel 页签激活/舞台 iframe/主面板隐藏/行标记/无状态点全链路断言过、console 0 error）、官方重渲染自愈 offset 幂等重贴且已固定标记与活动页签保留、会话行入口零影响、官方 unpin 自身可达零破坏，探针签名不复现派单指纹（ptb-bar-renders-after-first-pin 等原 click_intercepted 签名已变化转 pass）；修复段三项无编号任务完成并在 tasks.md 行内注明口径，静态纪律（node --check / gen_plugin_docs --check / 无字面色值 / 无 document.body.appendChild）全过；全量重验由验证链承担。",
   "completed_tasks": [
     "1.1",
     "1.2",
@@ -24,5 +24,12 @@
     "7.1",
     "7.2",
     "7.3"
-  ]
+  ],
+  "verification": {
+    "repair_probe": {
+      "scenario_id": "ptb-bar-renders-after-first-pin（19 场景聚合根因代表场景）+ ptb-hover-pin-nav-row + ptb-pin-selfheal-after-rerender",
+      "fingerprint": "原派单失败签名 click_intercepted（官方 panelUnpin 内层拦截，重试 5000ms 超时）；修复后探针：同选择器真鼠标点击成功、全链路断言 pass、elementFromPoint 命中 PIN_ITSELF、避让零重叠",
+      "matches_dispatch": false
+    }
+  }
 }

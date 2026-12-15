@@ -560,6 +560,14 @@
 
 			/* ══ 行装饰（📌 按钮 + 标记；只追加自有子节点，不 reparent 官方行）══ */
 			var tShared = fallbackT /* 激活后替换为 ctx.locale 档 */
+			/* 导航行避让偏移：官方取消固定钮（panelUnpin，absolute 贴行右缘）hover 显现时
+			 * 与流内行尾 📌 同位叠压，elementFromPoint 命中官方钮致 click 被拦截——
+			 * 行内存在官方钮时给 📌 贴偏移属性（CSS 右移避让），无则摘除保持贴右缘。
+			 * 幂等，decorateRow 每次维护重贴（官方行重渲染重建后经自愈重判）。 */
+			function applyPinOffset(rowEl, btn) {
+				if (rowEl.querySelector('[class*="panelUnpin"]')) btn.setAttribute(MARK + '-offset', 'unpin')
+				else btn.removeAttribute(MARK + '-offset')
+			}
 			function decorateRow(rowEl, targetId) {
 				if (!rowEl || !targetId) return
 				rowMap.set(rowEl, targetId)
@@ -584,6 +592,7 @@
 					btn.addEventListener('mousedown', function (e) { e.stopPropagation() })
 					rowEl.appendChild(btn)
 				}
+				applyPinOffset(rowEl, btn)
 				refreshRowMark(rowEl, targetId)
 			}
 			function refreshRowMark(rowEl, targetId) {
@@ -886,6 +895,10 @@
 				'[' + MARK + '="pin"]{flex:none;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;',
 				'border:0;border-radius:4px;background:transparent;padding:0;margin:0 2px;font-size:12px;line-height:1;',
 				'color:var(--dsw-alias-label-tertiary);cursor:pointer;opacity:0;}',
+				/* 导航行官方 hover 显现的取消固定钮（panelUnpin，absolute 贴行右缘 28px）与流内
+				 * 📌 同位叠压（定位层恒压 static 层，click 被官方钮拦截）——有官方钮的行给 📌
+				 * 贴避让偏移（28px 行内偏移 + 4px 余量），无官方钮的行保持贴右缘。 */
+				'[' + MARK + '="pin"][data-fdx-pinned-tabs-offset]{margin-right:32px;}',
 				'[' + MARK + '="row"]:hover [' + MARK + '="pin"],',
 				'[' + MARK + '="row"]:focus-within [' + MARK + '="pin"]{opacity:1;}',
 				'[' + MARK + '="pin"]:hover{background:var(--dsw-alias-card-fill-hover);color:var(--dsw-alias-label-primary);}',
