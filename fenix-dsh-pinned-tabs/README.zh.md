@@ -120,6 +120,16 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 - **本轮真机走查发现并修复的产品缺陷**：① `SEL` 缺 `sidebarCol` 键导致嵌入模式 `findFrameEl()` 恒空、归零降级为仅收起（补键后归零成功）；② `dropState.set` 裸调未定义的 `notify()` 导致 dragover 抛 `ReferenceError`、指示线永不渲染（改为 IIFE 内具名函数后指示线正常）；③ 空态分支提前返回无拖放处理器导致无法拖入首个页签、不显示落点提示（空态补拖放处理器与虚线落点）；④ 页签缺 `box-sizing:border-box` 使最小宽度实为 76+padding=93px、且最小宽度后页签溢出覆盖尾部计数（补 `border-box` 并把横向滚动收进页签区、尾部固定）；⑤ 指示线 `left` 相对 bar 计算却挂在 `.fdx-ptb-tabs` 内偏移 lead 34px（改为相对页签容器并计入 scrollLeft 后与插入边界重合）；⑥（验证修复轮，2026-12-15）导航行 📌 与官方 hover 显现的取消固定钮 `[class*="panelUnpin"]`（absolute 贴行右缘 28×28 @241,196）同位叠压（定位层恒压 static 层），`elementFromPoint(📌 中心)` 命中官方钮内层 → 真鼠标 click 被拦截重试超时，导航行固定入口完全不可用（验证轮 19 场景聚合根因）——修复 = `applyPinOffset` 按行内 panelUnpin 存在性贴 `data-fdx-pinned-tabs-offset`（CSS `margin-right:32px` 右移避让、与官方钮并列），无官方钮行（Plugins 等钉死面板）与会话行不受影响；修复后真机探针（证据 `.fenix/verify-evidence/add-pinned-tabs-bar/repair-r1-probe-evidence.json`）：避让行重叠 0px 且命中 📌 自身、原失败选择器真鼠标点击成功（页签栏渲染 / panel 页签激活 / 舞台 iframe / 主面板隐藏全链路过）、官方重渲染后 offset 幂等重贴、官方 unpin 自身仍可达（零破坏）、console 0 error。
 - **本轮未能在真机驱动的验收项（已登记替代验收 / 偏差）**：① 状态点三态（运行中 / 待处理 / 刚完成）——隔离 profile 的 deepseek-official 报 `MISSING_CREDENTIAL`、bigmodel.cn 报 `AUTH`（API key 无效），无法产生真实运行 / 待审批 / 完成未读状态；`useSessionStatus` 字段映射、`data-dot` 与 token 样式经源码与 DOM 静态核对，真机三态待有可用模型凭据的环境复验；② 会话在官方目录中实时消失触发的自动关闭——rc.5 公开 UI 无删除会话入口（归档保留目录成员），仅经磁盘删除 + 重启实测「恢复时丢弃」分支，实时目录移除与其共用同一目录订阅 sync 路径；③ ctx dispose 运行的零残留——rc.5 插件页的启用开关 / 卸载不即时卸载运行中 client 模块（需重启，等同 enabled=false 零动作已实测），`teardown()` 按资源登记表逐项核对（观察器 / document 监听 / 轮询定时器 / iframe / 自有 style / 主面板内联 display / 行装饰 / contextMenus disposer）但未在真机触发 live dispose。
 
+## 主题跟随验收
+
+主题跟随（颜色全部引用官方 token，零字面色值，随 `body[data-ds-dark-theme]` 亮暗翻转）的可执行验收路径（design D4，不依赖官方主面板内设置页）：
+
+- **前提形态**：固定集合非空且页签栏可见（38px 栏），或固定集合为空的空态提示行（30px）——两种形态下页签栏 DOM 均在场，均可断言计算样式。**有活动页签时官方主面板按 SPEC `display:none` 隐藏，MUST NOT 把「在官方主面板内找主题开关/设置页」作为验收前提**（该路径在有活动页签时永不可见——add-pinned-tabs-bar 原场景 `ptb-dark-theme-follow` 的设计冲突即在此）。
+- **切换入口（二选一）**：
+  1. **官方主题入口**：无活动页签时主面板在屏，可经官方设置页的外观主题项切换；或官方暴露的明暗切换控件。
+  2. **属性探针（推荐，无主面板依赖）**：直接翻转 `document.body` 的 `data-ds-dark-theme` 属性（`body.setAttribute('data-ds-dark-theme','')` 置暗 / `removeAttribute` 置亮）——官方样式即按该属性选择器切换 token 取值，页签栏与主面板全部跟随，无需任何官方 UI 入场。
+- **断言（计算样式，非字面类名）**：官方 token 变量定义在 `body`（`getComputedStyle(body).getPropertyValue('--dsw-alias-bg-layer-1')` 等；`documentElement` 上为空）。切换暗色后断言页签栏（`.fdx-ptb-bar`，空态为 `.fdx-ptb-empty`）的计算样式等于对应 token 的暗色取值：`backgroundColor` ↔ `--dsw-alias-bg-layer-1`、`borderTopColor` ↔ `--dsw-alias-border-l2`，文字色取引用 `--dsw-alias-label-secondary` 系的元素（页签标题 `.fdx-ptb-title`）；hex 取值与 rgb(a) 计算值按 `#rrggbb[aa]` → `rgba(r, g, b, a/255)` 换算后逐位比对，切回亮色同法比对浅色取值；固定集合与活动页签不受切换影响。**实测换算验证（2026-12-15，隔离 profile dsh 0.2.2-rc.5，属性探针路径）**：亮态 token `#fff / #0000001a` ↔ 页签栏 `rgb(255,255,255) / rgba(0,0,0,0.1)`，暗态 token `#232324 / #ffffff1f` ↔ `rgb(35,35,36) / rgba(255,255,255,0.12)`，全部逐位相等。
+
 ## 已知问题与修复记录
 
 ### 修复轮（2026-12-15，spec=fix-pinned-tabs-popup-and-session-race）
