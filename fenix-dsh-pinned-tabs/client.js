@@ -464,6 +464,20 @@
 			 * 父侧标记 ready 并补做挂起的激活 */
 			if (!holder.ready) holder.ready = new Set()
 			if (!('spare' in holder)) holder.spare = null // 预热备用实例（iframe 元素）
+			/* 完成提醒消除（2026-12-16 用户反馈：点会话页签应与点工作区会话行一样消除绿点）：官方 completionUnread 是客户端
+			 * 本地集合，消除条件 isMain = retainedBy.mainView > 0（会话被顶层主视图持有）。页签会话在 iframe 内打开，
+			 * 顶层的 isMain 不成立 → 绿点不消。活动页签为会话时，顶层以 source:'mainView' retain 一下该会话（官方状态机
+			 * 即视为已查看），离开活动态/关闭页签/卸载时 release；不渲染、不改变官方主面板选中，仅影响本地提醒标记。 */
+			var ackRef = null
+			var ackId = null
+			function syncCompletionAck(ctx) {
+				var s = store.get()
+				var id = s.active && s.active.indexOf('session:') === 0 ? targetOf(s.active).slice(8) : null
+				if (id === ackId) return
+				if (ackRef) { try { ackRef.release() } catch (e) { /* 幂等 */ } ackRef = null; ackId = null }
+				if (!id || !ctx || !ctx.sessions || typeof ctx.sessions.retain !== 'function') return
+				try { ackRef = ctx.sessions.retain(id, { source: 'mainView' }); ackId = id } catch (e) { ackRef = null; ackId = null }
+			}
 			if (holder.spareReady === undefined) holder.spareReady = false
 			var pendingActivate = null
 			var loadingEl = null
@@ -1436,6 +1450,7 @@
 				registry.docListeners.length = 0
 				registry.disposables.forEach(function (fn) { try { fn() } catch (e) { /* 幂等 */ } })
 				registry.disposables.length = 0
+				if (ackRef) { try { ackRef.release() } catch (e) { /* 幂等 */ } ackRef = null; ackId = null }
 				/* 舞台与全部 iframe 交给页面级持有者（HMR 重载复用）：只隐藏舞台；10s 内无新实例
 				 * 接管（真卸载/停用）才移除舞台与 iframe */
 				if (stageEl) stageEl.style.display = 'none'
@@ -1933,6 +1948,7 @@
 					/* 5. store 订阅 → 舞台显隐 + 行标记（组件卸载后仍生效） */
 					var unsubStore = store.subscribe(function () {
 						applyActiveState()
+						syncCompletionAck(ctx) // 活动会话页签 → 顶层 mainView 持有 → 官方完成提醒（绿点）按已查看消除
 						refreshAllRowMarks()
 					})
 					registry.disposables.push(unsubStore)
