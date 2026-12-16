@@ -497,7 +497,10 @@
 					el.appendChild(loadingEl)
 				}
 				loadingEl.textContent = ''
-				loadingEl.appendChild(pinIconElement('li'))
+				var li = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+	li.setAttribute('width', '14'); li.setAttribute('height', '14'); li.setAttribute('class', 'fdx-ptb-pin-icon'); li.setAttribute('aria-hidden', 'true')
+	li.innerHTML = '<use href="#dsw-icon-pin-outline-regular"></use>'
+	loadingEl.appendChild(li) // 注：此前误用 React createElement 返回的元素 appendChild → TypeError 使 applyActiveState 中断、iframe 未挂载
 				var sp = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
 				sp.setAttribute('class', 'fdx-ptb-spinner')
 				sp.setAttribute('viewBox', '0 0 24 24')
