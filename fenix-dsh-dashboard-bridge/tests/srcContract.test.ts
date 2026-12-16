@@ -62,11 +62,13 @@ import {
   WORKSPACE_TIP_TESTID,
   WORKSPACE_TIP_WIDTH_PX,
   daemonPillOf,
+  pickSummaryDescription,
   shouldRenderRichTip,
   statusPillsOf,
   tipCardSpec,
 } from '../src/client/wsTooltip.js'
 import type { ProjectSummaryProjection } from '../src/client/projectSync.js'
+import { resetPluginLocale, setPluginLocale } from '../src/client/pluginLocale.js'
 
 const flush = async (): Promise<void> => {
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -561,6 +563,7 @@ describe('工作区行项目富提示契约面', () => {
     name: 'fenixd',
     path: '/root/fenixd',
     description: null,
+    description_en: null,
     daemon: null,
     hosting: null,
     exists: true,
@@ -634,6 +637,7 @@ describe('工作区行项目富提示契约面', () => {
       'name',
       'path',
       'description',
+      'description_en',
       'daemon',
       'hosting',
       'exists',
@@ -720,6 +724,25 @@ describe('工作区行项目富提示契约面', () => {
     expect(full.daemon).toEqual({ label: '运行中', tone: 'good' })
     expect(full.pills).toEqual([{ status: 'implementing', label: '实现中', tone: 'warning', count: 2 }])
     expect(full.description.empty).toBe(false)
+  })
+
+  it('简介按插件文案档选择（project-description-bilingual 双仓镜像）：英文档取 description_en、中文档取 description；所选语言空回退另一语言；旧版 dashboard 缺键回退中文', () => {
+    const both = summaryOf({ description: '中文简介', description_en: 'English desc' })
+    // 缺省（宿主语言能力缺席）与 zh 档：中文
+    expect(pickSummaryDescription(both)).toBe('中文简介')
+    setPluginLocale('zh')
+    expect(tipCardSpec(both).description).toEqual({ text: '中文简介', empty: false })
+    setPluginLocale('en')
+    expect(tipCardSpec(both).description).toEqual({ text: 'English desc', empty: false })
+    // 英文空 → 回退中文；中文空 → 英文档直显英文
+    expect(pickSummaryDescription(summaryOf({ description: '仅中文' }))).toBe('仅中文')
+    expect(pickSummaryDescription(summaryOf({ description_en: '仅英文' }))).toBe('仅英文')
+    // 旧版 dashboard 无 description_en 键：英文档回退中文，不显示占位
+    expect(pickSummaryDescription(summaryOf({ description: '旧版只有中文' }))).toBe('旧版只有中文')
+    // 两语言皆空：占位口径（en 档占位文案随档）
+    expect(tipCardSpec(summaryOf({})).description).toEqual({ text: 'No description', empty: true })
+    resetPluginLocale()
+    expect(tipCardSpec(summaryOf({})).description).toEqual({ text: '暂无简介', empty: true })
   })
 })
 

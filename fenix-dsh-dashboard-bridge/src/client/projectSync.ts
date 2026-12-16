@@ -73,7 +73,11 @@ export interface ProjectRowInfo {
 export interface ProjectSummaryProjection {
   readonly name: string
   readonly path: string | null
+  /** 中文简介（/api/projects description）；英文简介见 description_en，tooltip 按
+   *  插件文案档选择（project-description-bilingual 双仓镜像，wsTooltip
+   *  pickSummaryDescription） */
   readonly description: string | null
+  readonly description_en: string | null
   readonly daemon: string | null
   readonly hosting: string | null
   readonly exists: boolean
@@ -90,6 +94,7 @@ export const PROJECT_SUMMARY_KEYS = [
   'name',
   'path',
   'description',
+  'description_en',
   'daemon',
   'hosting',
   'exists',
@@ -209,6 +214,8 @@ export function parseProjectSummaries(payload: unknown, names: readonly string[]
       // path 复用 parseProjectPath 判据（exists:true 且非空字符串才可用）。
       path: parseProjectPath(payload, name),
       description: strOf(record.description),
+      // 英文简介（fenixd project-description-bilingual 起下发；旧版 dashboard 缺键 → null）
+      description_en: strOf(record.description_en),
       daemon: strOf(record.daemon),
       hosting: strOf(record.hosting),
       exists: record.exists === true,

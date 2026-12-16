@@ -23,7 +23,7 @@
  * 奏效时按静默降级纪律处理（富提示自身显隐不受影响，不破坏原生提示）。
  */
 import type { ProjectSummaryProjection } from './projectSync.js'
-import { pluginT } from './pluginLocale.js'
+import { pluginLocale, pluginT } from './pluginLocale.js'
 
 /** 富提示卡锚属性（幂等/消解判定的存活锚；srcContract 钉值）。 */
 export const WORKSPACE_TIP_ATTR = 'data-fenix-wstip'
@@ -202,9 +202,19 @@ export interface TipCardSpec {
   readonly activeRuns: string | null
 }
 
+/** 简介按插件文案档选择（project-description-bilingual 双仓镜像，与 fenixd 前端
+ * utils/projectDescription.ts pickProjectDescription 同契约）：英文档取
+ *  description_en、中文档取 description；所选语言为空回退另一语言（有一种就
+ *  显示，不伪装「暂无简介」）；两语言皆空返回空串，由 tipCardSpec 展示占位。 */
+export function pickSummaryDescription(summary: ProjectSummaryProjection): string {
+  const zh = summary.description ?? ''
+  const en = summary.description_en ?? ''
+  return pluginLocale() === 'en-US' ? en || zh : zh || en
+}
+
 /** 投影 → 富卡内容规格（简介空/缺失 → 「暂无简介」，与概览台账口径一致）。 */
 export function tipCardSpec(summary: ProjectSummaryProjection): TipCardSpec {
-  const descText = summary.description ?? ''
+  const descText = pickSummaryDescription(summary)
   return {
     name: summary.name,
     daemon: daemonPillOf(summary),

@@ -598,6 +598,7 @@ describe('parseProjectSummaries（tooltip 投影数据面，四类 fixture）', 
               name: 'fenixd',
               path: '/root/fenixd',
               description: 'Fenix 主仓',
+              description_en: 'Fenix main repo',
               daemon: 'running',
               hosting: 'managed',
               exists: true,
@@ -620,6 +621,7 @@ describe('parseProjectSummaries（tooltip 投影数据面，四类 fixture）', 
         name: 'fenixd',
         path: '/root/fenixd',
         description: 'Fenix 主仓',
+        description_en: 'Fenix main repo',
         daemon: 'running',
         hosting: 'managed',
         exists: true,
@@ -636,6 +638,8 @@ describe('parseProjectSummaries（tooltip 投影数据面，四类 fixture）', 
   it('② 缺失 description：null 口径（tooltip 显示「暂无简介」不伪装）', () => {
     const [row] = parseProjectSummaries({ projects: [{ name: 'x', exists: true }] }, ['x'])
     expect(row?.description).toBeNull()
+    // 英文简介同样 null 口径（project-description-bilingual 双仓镜像）
+    expect(row?.description_en).toBeNull()
   })
 
   it('③ exists:false 降级项：path null + exists false（tooltip 回退判定的降级标记）', () => {
@@ -646,6 +650,7 @@ describe('parseProjectSummaries（tooltip 投影数据面，四类 fixture）', 
         name: 'ghost',
         path: null,
         description: null,
+        description_en: null,
         daemon: null,
         hosting: null,
         exists: false,
@@ -659,7 +664,7 @@ describe('parseProjectSummaries（tooltip 投影数据面，四类 fixture）', 
     ])
   })
 
-  it('④ 字段全缺（null 口径）：裸 name 行投影 12 键齐、值域 null/false', () => {
+  it('④ 字段全缺（null 口径）：裸 name 行投影 13 键齐、值域 null/false', () => {
     const rows = parseProjectSummaries({ projects: [{ name: 'bare' }] }, ['bare'])
     expect(rows).toHaveLength(1)
     const row = rows[0]
@@ -668,6 +673,7 @@ describe('parseProjectSummaries（tooltip 投影数据面，四类 fixture）', 
       'active_runs',
       'daemon',
       'description',
+      'description_en',
       'discovered',
       'error',
       'exists',
@@ -745,6 +751,7 @@ describe('startProjectSync 投影沉淀链路（tooltip 数据源）', () => {
         name: 'fenixd',
         path: '/r/fenixd',
         description: null,
+        description_en: null,
         daemon: null,
         hosting: null,
         exists: true,
@@ -838,6 +845,7 @@ describe('projectGroupStore（名称导航数据源契约）', () => {
       name: 'a',
       path: '/r/a',
       description: null,
+      description_en: null,
       daemon: null,
       hosting: null,
       exists: true,
