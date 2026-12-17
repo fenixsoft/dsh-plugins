@@ -2,3 +2,5 @@ schema: spec-driven
 created: 2026-12-14
 mode: full
 title: 新增主区下方常驻固定页签栏
+title_en: Persistent pinned tabs bar under the main content area
+locale: zh

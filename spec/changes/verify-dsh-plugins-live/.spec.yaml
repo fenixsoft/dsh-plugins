@@ -1,3 +1,6 @@
 schema: spec-driven
 created: 2026-10-14
 mode: full
+title: 修复 cc-import 激活并验证两插件在 dsh web 生效
+title_en: Fix cc-import activation and verify both plugins live on dsh web
+locale: zh

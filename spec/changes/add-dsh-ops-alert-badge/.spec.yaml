@@ -2,3 +2,5 @@ schema: spec-driven
 created: 2026-11-13
 mode: fast-track
 title: dsh web 运维菜单挂待裁决告警数徽标
+title_en: Pending-alert count badge on the dsh web ops menu
+locale: zh

@@ -2,3 +2,5 @@ schema: spec-driven
 created: 2026-12-03
 mode: full
 title: 浮窗最大化按钮与会话中断自动恢复
+title_en: Float window maximize button and auto-resume of interrupted sessions
+locale: zh

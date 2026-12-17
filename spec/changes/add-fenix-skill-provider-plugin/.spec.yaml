@@ -1,3 +1,6 @@
 schema: spec-driven
 created: 2026-10-15
 mode: fast-track
+title: 注册 fenix 技能的 dsh web 技能提供插件
+title_en: Skill provider plugin registering fenix skills in dsh web
+locale: zh

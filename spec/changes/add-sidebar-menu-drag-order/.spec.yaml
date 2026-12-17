@@ -2,3 +2,5 @@ schema: spec-driven
 created: 2026-12-02
 mode: fast-track
 title: 侧栏功能菜单拖动排序
+title_en: Drag-and-drop reordering for the sidebar menu
+locale: zh
