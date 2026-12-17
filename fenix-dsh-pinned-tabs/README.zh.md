@@ -91,8 +91,8 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 
 每个页签 = 一个完整 dsh web 客户端实例（独立文档 + React 根 + 一条独立连接；全量客户端包约 9.6MB 未压缩 JS 的按需子集）。代价边界：
 
-- 仅固定项开实例、缺省空集零代价；页签数由用户自控；休眠 / 内存回收为非目标后续项。
-- 页面刷新 = 全部 iframe 重载（顺序恢复、各实例独立并行加载）；固定集合大时启动变重。
+- 仅固定项开实例、缺省空集零代价（预热 spare 常驻一个，经共享键中性化后停在空白页、不渲染任何会话，2026-12-17 起）；页签数由用户自控；休眠 / 内存回收为非目标后续项。
+- 页面刷新 = 全部 iframe 重载（顺序恢复；实例启动串行化——前一个嵌入实例装载完成后才创建下一个，避免争用共享键 `dsh.sessions.current`）；固定集合大时启动变重。
 
 实测记录（7.1 真机走查回填，2026-12-14，dsh 0.2.2-rc.5 隔离 profile，headless Chromium 1280×720）：0 页签基线浏览器进程树 RSS 680,148 KB、ESTAB（:3444）4 条；固定 5 页签（2 面板 + 3 会话）并全部加载完成后 RSS 808,804 KB（增量 128,656 KB ≈ 125.6 MiB），ESTAB 24 条（增量 20 条 ≈ 每 iframe 4 条连接），5 个 iframe 均命中嵌入模式样式且侧栏列隐藏。
 
@@ -227,7 +227,7 @@ live 实测：固定后会话页签 → `[主视图「新会话」| 会话页签
 
 **三项优化**：
 1. **就绪门控**：固定时页签先出现（标题半透明 + 旋转弧），当前视图保持不动；嵌入实例视图确认显示目标（`document.title` 含目标标题）后 postMessage `navigated`，父侧才切换过去。所有页签的 iframe 始终挂载（未就绪/非活动的隐藏后台启动），舞台内在就绪前显示「正在打开 …」占位。页面刷新恢复同理（占位 → 内容）。
-2. **预热备用实例**：插件加载即后台启动一个隐藏的 dsh 实例（目录早已就绪、无 SSE、网络不挂起）；固定时直接复用它（同文档改 hash → 嵌入侧 hashchange 导航，**不重载**），再后台补一个新备用。实测冷启动 0.5s 内备用就绪；固定到可见 ≈0.5–1s（原 1.5–2.5s；大会话的消息加载本身占大头）。
+2. **预热备用实例**：插件加载即后台启动一个隐藏的 dsh 实例（目录早已就绪、无 SSE、网络不挂起、停在空白页——启动前把共享键 `dsh.sessions.current` 中性化指向既有空白会话，见「内存缺陷修复」R2）；固定时直接复用它（同文档改 hash → 嵌入侧 hashchange 导航，**不重载**），再后台补一个新备用。实测冷启动 0.5s 内备用就绪；固定到可见 ≈0.5–1s（原 1.5–2.5s；大会话的消息加载本身占大头）。
 3. 守卫轮询 500ms → 200ms。
 
 **对「已打开的会话」直接固定**：仍需独立实例（官方单视图不能既做主视图又常驻），但有了就绪门控 + 预热，体感是「点固定 → 页签出现 → 立刻切过去」，不再闪新会话页。
@@ -240,9 +240,28 @@ live 实测：固定后会话页签 → `[主视图「新会话」| 会话页签
 
 **实测（live）**：会话在后台完成 → 行出现 `done` 绿点 → 固定为页签（固定即激活）→ 1.6s 内行与页签的绿点均消除；非活动页签不持有引用，绿点保留到点开它。同批修正：加载占位图标误用 React `createElement` 返回值 `appendChild`（TypeError 中断 `applyActiveState` 致 iframe 未挂载），改为纯 DOM `createElementNS`。
 
+### 内存缺陷修复：主线程冻死 + 隐藏重复渲染（2026-12-17）
+
+**现象**（live，Edge 打开 dsh web 卡死在「dsh Web 增加常驻 Tab 页签区域」会话）：主线程单任务长阻塞（`document.readyState` 都查不动）、渲染进程 CPU 100% 持续、内存以 ~45MB/s 线性涨到 19.9GB、网络完全静止、16 分钟不自愈。
+
+**根因（隔离 profile 真机实证，headless Chromium + CDP）**：
+
+- **R3（致命，主线程冻死本体）**：`ensureLoadingPlaceholder` 每次调用都清空重建子节点 → documentElement 子树 MutationObserver → `maintain → applyActiveState → ensureLoadingPlaceholder` 重建 → …… **微任务环永不回到宏任务队列**：嵌入实例的 `navigated` postMessage 永远得不到处理（就绪态永不翻转），环永不停；每轮迭代分配 DOM 节点 / mutation records / postMessage 副本 → 内存线性增长。触发条件 = 活动页签未就绪（刷新恢复、关闭活动页签时邻位未就绪），**与会话大小无关**。冻结时 `Debugger.pause` 调用栈逐字为 `ensureLoadingPlaceholder ← applyActiveState ← maintain ← (microtask)`，8s CPU profile 全在该环内（`querySelector/querySelectorAll` 32%、`ensureLoadingPlaceholder` 9.1%、`decorateRow`、`postMessage`…）。
+- **R2（隐藏重复渲染）**：官方 `restoreSelection`（dsh-client-ui-workspace `navigation.ts:465`）让**每个**新实例完整打开共享键 `dsh.sessions.current` 指向的非空白会话——隐藏的预热 spare 与面板页签实例也不例外，即零页签时插件也在后台整份渲染「上次选中会话」（实证：spare 标题 = 上次会话标题、4433 节点）。
+- **R1 排除**：会话体积不是原因。同一 14.6MB 会话在隔离 profile 实测——无页签 / 仅页签 iframe / 主视图 + 页签 + spare 三份同时渲染，均 **2–3s 打开、RSS ≈1.1–1.2GB、90s 零 ping 超时**。曾实现的「体积门槛（超大会话页签不自动挂载）」据此**撤销**：没有页签栏时会话能正常打开，页签里也必须照常打开。
+
+**修复**：
+
+1. **R3**：占位按内容键幂等（`__fdxKey` 未变零 DOM 触碰），`applyActiveState` 稳态零 childList 变更（iframe 只在缺失时挂入、舞台 / 主面板只写 style），环在第二轮断开。
+2. **R2**：创建 spare / 面板实例前把共享键**中性化**（`seedNeutral`：指向目录内既有空白会话，官方走 `restoreBlank` 附着既有空白、零渲染零新建；无空白则移除，官方落到工作区空白页）；8s 后**对比还原**原值（仅当现值仍是本插件写入的值——顶层 write-back / 用户切换会话后以顶层为准）。顶层自身在 snapshot store 构造时同步读键、内存持有选中，不受影响。
+3. **R2 的三处竞争**（均实证）：① 顶层 `replaceMain` 先 `retain`（目录行 mainView 翻转 → 本插件目录订阅同步触发）后 `selection.set` 写回——按「顶层已持有 mainView」判定落地仍会被 2ms 后的写回覆盖 → 目录通知同步栈内不预置（`listNotifying` 守卫）+ 落地翻转后宏任务再挂载 + 预置后 100ms 重贴直到目标实例装载（`seedHold`）；② 嵌入实例自身的 `selection.set` 会把键写成页签目标（覆盖顶层「上次会话」，也覆盖并发启动的 spare 的中性化）→ 嵌入角色拦截该键写入（`Storage.prototype.setItem/removeItem`，读取不受影响）；③ spare 与会话 iframe 相隔 15ms 并发启动、共用一键只能满足一方 → **启动串行化**（有 iframe 未装载不建 spare，spare 未装载不建会话 iframe；嵌入插件装载后 `scheduleApply` 补建）。
+4. 嵌入导航守卫的「选中对但标题不符」宽限 3s → 8s：大会话视图渲染 2–3s+，3s 会误判重开，触发官方 sidebar-right 引用释放竞争（`Sidebar Session opening failed: Session reference … is released`）。
+
+**实测（隔离 profile `DSH_HOME=/root/.fenix-verify/dsh-web-home-ptbmem`、端口 3446、headless Chrome 151、playwright 驱动，断言取运行时实测值 + 条件轮询；脚本与结果 `.fenix/verify-evidence/fix-pinned-tabs-memory/`）**：A 顶层恢复 1.3MB 会话 → 隐藏 spare 停在空白页（标题 `DeepSeek Harness`、1318 节点）、顶层照常恢复、共享键 8s 后还原原值；B 真实 14.6MB 会话刷新恢复 → 页签 iframe 直接挂载渲染（4330 节点、标题正确）、主线程 12s 探针最大 ping 119ms 零超时、spare 仍空白；C 普通会话页签照常；E 14.6MB + 1.3MB 两页签混合恢复均就绪、spare 空白；全部零插件错误。14.6MB 会话三场景（无页签 / 仅页签 / 主视图 + 页签）均 2s 打开、RSS ≈1.16GB。修复前对照：A 中 spare 标题为上次会话标题；B 中页面 `evaluate` 120s 不返回（主线程冻死）。
+
 ## 已知限制
 
-- 每页签一个完整 dsh web 实例（内存 / 独立连接），固定集合大时刷新启动变重；不做休眠 / 回收。
+- 每页签一个完整 dsh web 实例（内存 / 独立连接），固定集合大时刷新启动变重；不做休眠 / 回收。超大会话（隔离实测 14.6MB）单页签 ≈2s 打开、RSS ≈1.2GB，与无页签栏时一致；官方会话视图本身无虚拟化，体积再大数倍时的上限未测。
 - 会话行拖拽固定依赖官方行的 `draggable`（仅会话可重排时具备）；不可重排时该入口自然缺席（悬停 📌 / 右键可用）。
 - 右键固定入口对功能导航项缺席（官方无等价目标种类）；悬停 📌 / 拖拽可用。
 - 树虚拟化滚动时 📌 按钮允许一帧闪断（MutationObserver 自愈，与 sidebar-tabs 已知限制同级）。

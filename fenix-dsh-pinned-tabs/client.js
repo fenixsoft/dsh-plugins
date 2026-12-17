@@ -99,6 +99,12 @@
  *  - 失配退出：舞台必需锚点（centerCol/mainPanel）任一未命中 → 页签栏组件渲染空、
  *    不注入舞台与 style、不写 localStorage；侧栏锚点（panelList/regionArea）15s
  *    静默宽限后按锚点名限流 warn（同锚一次、命中恢复复位），零异常。
+ *  - 内存缺陷修复（2026-12-17）：① 活动页签未就绪时的舞台占位按内容键幂等——此前每次
+ *    maintain 都重建占位子节点，经 documentElement 子树观察器形成永不回宏任务的微任务环，
+ *    嵌入实例 navigated 永远进不来、父页面主线程饿死、内存线性增长（主线程冻死本体，与会话
+ *    大小无关）；② 预热 spare / 面板实例启动前把共享键 dsh.sessions.current 中性化到既有空白
+ *    会话（官方 restoreSelection 会让每个新实例整份打开该键指向的会话，隐藏实例因此多渲染
+ *    一份「上次选中会话」），嵌入实例不回写该键，实例启动串行化，预置只在顶层恢复落地后进行。
  *  - teardown（ctx dispose / 组件卸载同源）：断开全部观察器与 document 级监听、
  *    移除舞台与全部 iframe、移除自有 style、移除 mainPanel 内联 display、移除行内
  *    📌 与标记、移除补挂 draggable、注销右键条目；往返幂等、零残留。
@@ -144,36 +150,30 @@
 			var TAB_MIN = 76
 			var TAB_MAX = 240
 
-			/* ══ 超大会话体积门槛（2026-12-17 内存缺陷修复，R1）══
-			 * 根因：dsh web 会话视图无虚拟化全量渲染（ChatFlow 把 snapshot.nodes 全量 map 成 DOM，
-			 * 每条 assistant 消息同步走 markdown 解析 + 高亮），转录 ≥ ~10MB 的会话单实例即可把渲染
-			 * 进程打到 CPU 100% / 内存 ~45MB/s 涨到 20GB 冻结；本插件每个页签 = 一个完整实例，
-			 * 再叠 spare 备用实例即 2–3 份同时渲染。门槛信号取官方目录摘要随行下发的投影
-			 * byId[id].projectionValues.tokenUsage.outputTokens（整份日志累计输出 token，
-			 * dsh-token-meter usage-projection.ts wire.view = state.totals）。校准（本机会话，
-			 * 转录解压体积 ↔ outputTokens）：14.6MB↔513,602 / 14.8MB↔442,604 / 10.6MB↔394,973
-			 * 均冻；6.9MB↔228,548 / 3.7MB↔111,249 / 1.3MB↔27,936 正常（≈30 字节/token）。
-			 * 超限会话页签「休眠」：不自动挂载实例（pin / 刷新恢复 / 共存分流均同），舞台只给提示，
-			 * 用户显式点「仍然加载」才挂载；同意只存页面级持有者（跨 HMR 存活、不跨刷新持久化）。
-			 * 门槛可经 localStorage 键 fenix-pinned-tabs.heavy-tokens 覆盖（非负有限数；0 = 关闭门槛）；
-			 * 投影缺席（旧版 dsh / 形状漂移）按不超限处理（fail-open，与修复前行为一致）。 */
-			var HEAVY_TOKENS_KEY = 'fenix-pinned-tabs.heavy-tokens'
-			var HEAVY_OUTPUT_TOKENS_DEFAULT = 200000
-			var HEAVY_SEED_SETTLE_MS = 3000
-			var heavyTokensLimit = (function () {
-				try {
-					var raw = window.localStorage.getItem(HEAVY_TOKENS_KEY)
-					if (raw === null || raw === '') return HEAVY_OUTPUT_TOKENS_DEFAULT
-					var n = Number(raw)
-					return isFinite(n) && n >= 0 ? n : HEAVY_OUTPUT_TOKENS_DEFAULT
-				} catch (e) { return HEAVY_OUTPUT_TOKENS_DEFAULT }
-			})()
+			/* 共享键预置的顶层恢复落地宽限（R2）：目录就绪后顶层仍未持有 mainView 引用时，最多再等这么久 */
+			var SEED_SETTLE_MS = 3000
 
 			/* 角色：window.top !== window → embedded（跨源 Top 属性访问抛错时按嵌入处理，
 			 * 宁可少注入不可递归嵌套页签） */
 			var EMBEDDED = (function () {
 				try { return window.top !== window } catch (e) { return true }
 			})()
+			/* 嵌入实例不回写共享键 dsh.sessions.current（R2，2026-12-17 隔离 profile 实证）：官方 selection store 每次 set 都
+			 * localStorage.setItem 该键。嵌入实例恢复/导航到目标时会把它覆写成页签目标——既让顶层的「上次会话」变成
+			 * 任一页签最后落地的会话，也会在并发启动期覆盖其它实例的预置（页签 iframe 写回 HV → 300ms 后启动的 spare 读到 HV）。
+			 * 嵌入实例的选中完全由本插件 hash 导航决定、无需持久化，故在本 iframe 内拦截对该键的写入（读取不受影响）；
+			 * 模块工厂早于目录就绪（官方 restoreSelection 在目录就绪后才 selection.set），拦截必然先于首次写回。 */
+			if (EMBEDDED) {
+				try {
+					var sp = window.Storage && window.Storage.prototype
+					if (sp && typeof sp.setItem === 'function' && !sp.__fdxPinnedTabsNoSeedWrite) {
+						var origSetItem = sp.setItem, origRemoveItem = sp.removeItem
+						sp.setItem = function (k, v) { if (k === 'dsh.sessions.current') return; return origSetItem.call(this, k, v) }
+						sp.removeItem = function (k) { if (k === 'dsh.sessions.current') return; return origRemoveItem.call(this, k) }
+						sp.__fdxPinnedTabsNoSeedWrite = true
+					}
+				} catch (e) { /* 形状漂移：退化为预置保持兜底 */ }
+			}
 
 			/* ══ locale 词典（D8 内联中英；zh 缺省中文、en 英文，经 register 选项注入 t）══ */
 			var LOCALE_NS = 'fenix-pinned-tabs'
@@ -205,10 +205,6 @@
 				loadingTab: '正在打开',
 				homeNewSession: '新会话',
 				homeTabAria: '主视图（新会话与未固定的会话、功能页在此显示）',
-				heavyTabTitle: '会话过大，未自动加载（打开页签查看提示）',
-				heavyHint: '该会话体积过大（累计输出约 {n} tokens），未自动加载：每个页签都是一个完整的 dsh web 实例，超大会话会耗尽内存并冻结页面。',
-				heavyLoadAnyway: '仍然加载（可能卡顿或冻结）',
-				heavyAria: '会话过大，未自动加载',
 				},
 				en: {
 					tablistAria: 'Pinned tabs',
@@ -237,10 +233,6 @@
 				loadingTab: 'Opening',
 				homeNewSession: 'New session',
 				homeTabAria: 'Main view (new sessions and unpinned sessions / panels show here)',
-				heavyTabTitle: 'Session too large — not loaded automatically (open the tab for details)',
-				heavyHint: 'This session is very large (about {n} output tokens) and was not loaded automatically: every tab is a full dsh web instance, and oversize sessions can exhaust memory and freeze the page.',
-				heavyLoadAnyway: 'Load anyway (may stall or freeze)',
-				heavyAria: 'Session too large, not loaded automatically',
 				},
 			}
 			/* 语言降级词典（ctx.locale 全链缺席时 zh 直出，零异常） */
@@ -496,39 +488,16 @@
 			 * 就绪前不切走当前视图（页签先出现、带 loading），嵌入实例视图确认显示目标后 postMessage navigated，
 			 * 父侧标记 ready 并补做挂起的激活 */
 			if (!holder.ready) holder.ready = new Set()
-			if (!holder.heavyConsent) holder.heavyConsent = new Set() // 用户显式「仍然加载」同意的超大会话页签（页面级；不跨刷新）
 			if (!('spare' in holder)) holder.spare = null // 预热备用实例（iframe 元素）
-			/* ══ 超大会话判定（R1）══ */
-			function outputTokensOf(sessionId) {
-				var row = sessionMeta.byId[sessionId]
-				var tu = row && row.projectionValues && row.projectionValues.tokenUsage
-				if (!tu) return null
-				var v = typeof tu.outputTokens === 'number' ? tu.outputTokens : (tu.totals && typeof tu.totals.outputTokens === 'number' ? tu.totals.outputTokens : null)
-				return typeof v === 'number' && isFinite(v) ? v : null
-			}
-			function isHeavySession(id) {
-				if (id.indexOf('session:') !== 0 || heavyTokensLimit <= 0) return false
-				var n = outputTokensOf(id.slice(8))
-				return n !== null && n >= heavyTokensLimit
-			}
-			/* 休眠 = 超限 且 未挂载 且 未获显式同意（同意后 mountFrame 正常创建实例） */
-			function isDormantHeavy(id) { return isHeavySession(id) && !frames.has(id) && !holder.heavyConsent.has(id) }
-			function consentHeavy(id) {
-				if (isHeavySession(id)) console.info(LOG + '用户显式加载超大会话页签（outputTokens=' + outputTokensOf(id.slice(8)) + '）: ' + id)
-				holder.heavyConsent.add(id)
-				metaStore.touch()
-				applyActiveState()
-			}
 			/* 完成提醒消除（2026-12-16 用户反馈：点会话页签应与点工作区会话行一样消除绿点）：官方 completionUnread 是客户端
 			 * 本地集合，消除条件 isMain = retainedBy.mainView > 0（会话被顶层主视图持有）。页签会话在 iframe 内打开，
 			 * 顶层的 isMain 不成立 → 绿点不消。活动页签为会话时，顶层以 source:'mainView' retain 一下该会话（官方状态机
-			 * 即视为已查看），离开活动态/关闭页签/卸载时 release；不渲染、不改变官方主面板选中，仅影响本地提醒标记。
-			 * 休眠的超大会话页签不 retain：retain 会在顶层打开该会话 body（超大会话 = 顶层再来一份加载），且无内容可「已查看」。 */
+			 * 即视为已查看），离开活动态/关闭页签/卸载时 release；不渲染、不改变官方主面板选中，仅影响本地提醒标记。 */
 			var ackRef = null
 			var ackId = null
 			function syncCompletionAck(ctx) {
 				var s = store.get()
-				var id = s.active && s.active.indexOf('session:') === 0 && !isDormantHeavy(s.active) ? targetOf(s.active).slice(8) : null
+				var id = s.active && s.active.indexOf('session:') === 0 ? targetOf(s.active).slice(8) : null
 				if (id === ackId) return
 				if (ackRef) { try { ackRef.release() } catch (e) { /* 幂等 */ } ackRef = null; ackId = null }
 				if (!id || !ctx || !ctx.sessions || typeof ctx.sessions.retain !== 'function') return
@@ -538,9 +507,10 @@
 			var pendingActivate = null
 			var loadingEl = null
 			var catalogReadyAt = 0
-			var informedHeavy = new Set() /* 休眠判定 console.info 一次 */
-			/* 休眠页签无实例可等：视为就绪（激活后舞台显示提示占位） */
-			function frameReadyFor(id) { return (frames.has(id) && holder.ready.has(id)) || isDormantHeavy(id) }
+			var listNotifying = false /* 目录订阅同步栈标记（R2 竞争守卫） */
+			var applyDeferred = false
+			function scheduleApply() { if (applyDeferred) return; applyDeferred = true; setTimeout(function () { applyDeferred = false; if (!registry.disposed) applyActiveState() }, 0) }
+			function frameReadyFor(id) { return frames.has(id) && holder.ready.has(id) }
 			function markFrameReady(id) {
 				if (holder.ready.has(id)) return
 				holder.ready.add(id)
@@ -549,19 +519,20 @@
 			}
 			/* 顶层官方启动恢复是否已落地（R2）：官方 restoreSelection 落地时会把选中会话 write-back 到共享键
 			 * dsh.sessions.current；顶层尚在恢复期时预置 / 中性化该键会被这次 write-back 覆盖。判据 = 目录就绪
-			 * 且顶层已持有 mainView 引用（currentSessionIdOf），或目录就绪后宽限 HEAVY_SEED_SETTLE_MS。 */
+			 * 且顶层已持有 mainView 引用（currentSessionIdOf），或目录就绪后宽限 SEED_SETTLE_MS。 */
 			function shellRestoreSettled() {
 				if (graceStart > 0 && Date.now() - graceStart > GRACE_MS) return true // 目录长期未就绪（恢复 15s 超时分支）：不再等待
 				if (sessionMeta.phase !== 'ready') return false
 				if (currentSessionIdOf(sessionMeta) !== null) return true
-				return catalogReadyAt > 0 && Date.now() - catalogReadyAt > HEAVY_SEED_SETTLE_MS
+				return catalogReadyAt > 0 && Date.now() - catalogReadyAt > SEED_SETTLE_MS
 			}
-			/* 舞台内的占位（恢复/激活未就绪页签时显示，不露嵌入实例的新会话落点；休眠超大会话页签显示提示 + 显式加载钮）。
+			/* 舞台内的占位（恢复/激活未就绪页签时显示，不露嵌入实例的新会话落点）。
 			 * 幂等（R3，2026-12-17 实证根因）：此前每次调用都清空重建子节点 → documentElement 子树 MutationObserver →
 			 * maintain → applyActiveState → 本函数重建 → …… 微任务环永不回到宏任务队列，嵌入实例的 navigated
 			 * postMessage 永远得不到处理（就绪态永不翻转），父页面主线程饿死：CPU 100%、内存随迭代线性增长、
-			 * 永不自愈——只要活动页签未就绪（刷新恢复 / 关闭活动页签时邻位未就绪）即触发，与会话大小无关。
-			 * 内容键未变即不触 DOM，环在第二轮断开。 */
+			 * 永不自愈——只要活动页签未就绪（刷新恢复 / 关闭活动页签时邻位未就绪）即触发，与会话大小无关
+			 * （隔离 profile 实证：同一 14.6MB 会话无页签 / 仅页签 / 主视图+页签+spare 三份渲染均 2–3s 打开、
+			 * RSS ≈1.2GB、零卡顿）。内容键未变即不触 DOM，环在第二轮断开。 */
 			function svgIcon(cls, href) {
 				var sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
 				sv.setAttribute('width', '14'); sv.setAttribute('height', '14'); sv.setAttribute('class', cls); sv.setAttribute('aria-hidden', 'true')
@@ -570,7 +541,7 @@
 			}
 			function ensureLoadingPlaceholder(el, spec) {
 				if (!spec) { if (loadingEl) { loadingEl.remove(); loadingEl = null } return }
-				var key = (spec.heavy ? 'heavy:' : 'loading:') + spec.id + ':' + spec.title
+				var key = 'loading:' + spec.id + ':' + spec.title
 				if (loadingEl && loadingEl.parentElement === el && loadingEl.__fdxKey === key) return
 				if (!loadingEl || loadingEl.parentElement !== el) {
 					loadingEl = document.createElement('div')
@@ -579,33 +550,15 @@
 				}
 				loadingEl.__fdxKey = key
 				loadingEl.textContent = ''
-				if (spec.heavy) {
-					loadingEl.classList.add('fdx-ptb-heavy')
-					loadingEl.setAttribute('role', 'status')
-					loadingEl.appendChild(svgIcon('fdx-ptb-status-icon fdx-ptb-heavy-icon', '#dsw-icon-warning-triangle-outline-regular'))
-					var tx = document.createElement('span')
-					tx.className = 'fdx-ptb-heavy-text'
-					tx.textContent = tShared('heavyHint').replace('{n}', String(outputTokensOf(spec.id.slice(8))))
-					loadingEl.appendChild(tx)
-					var btn = document.createElement('button')
-					btn.type = 'button'
-					btn.className = 'fdx-ptb-heavy-btn'
-					btn.textContent = tShared('heavyLoadAnyway')
-					btn.addEventListener('click', function (e) { e.stopPropagation(); consentHeavy(spec.id) })
-					loadingEl.appendChild(btn)
-					return
-				}
-				loadingEl.classList.remove('fdx-ptb-heavy')
-				loadingEl.removeAttribute('role')
 				loadingEl.appendChild(svgIcon('fdx-ptb-pin-icon', '#dsw-icon-pin-outline-regular')) // 注：此前误用 React createElement 返回的元素 appendChild → TypeError 使 applyActiveState 中断、iframe 未挂载
 				var sp = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
 				sp.setAttribute('class', 'fdx-ptb-spinner')
 				sp.setAttribute('viewBox', '0 0 24 24')
 				sp.innerHTML = '<g class="fdx-ptb-spinner-motion"><circle class="fdx-ptb-spinner-track" cx="12" cy="12" r="9.5"></circle><circle class="fdx-ptb-spinner-arc" cx="12" cy="12" r="9.5"></circle></g>'
 				loadingEl.appendChild(sp)
-				var tx2 = document.createElement('span')
-				tx2.textContent = tShared('loadingTab') + ' ' + spec.title
-				loadingEl.appendChild(tx2)
+				var tx = document.createElement('span')
+				tx.textContent = tShared('loadingTab') + ' ' + spec.title
+				loadingEl.appendChild(tx)
 			}
 			function frameSrc(id) {
 				return location.origin + location.pathname + '#fenix-pinned-tabs=' + encodeURIComponent(targetOf(id)) // 实例后缀不进嵌入 hash
@@ -636,6 +589,7 @@
 			/* 预置值还原：最后一次挂载 8s 后把 dsh.sessions.current 写回预置前的值（嵌入实例启动早已读取），
 			 * 不改变顶层实例「上次会话」语义。对比还原（2026-12-17）：仅当现值仍是我们写入的值才还原——
 			 * 顶层 restoreSelection / 用户切换会话会 write-back 该键，此时以顶层为准、不再用旧值覆写。 */
+			var SEED_KEY = 'dsh.sessions.current'
 			var seedRestore = { prev: undefined, written: undefined, timer: null }
 			function scheduleSeedRestore() {
 				if (seedRestore.timer) clearTimeout(seedRestore.timer)
@@ -643,34 +597,57 @@
 					seedRestore.timer = null
 					try {
 						if (seedRestore.prev === undefined || seedRestore.prev === null) return
-						if (localStorage.getItem('dsh.sessions.current') !== seedRestore.written) return
-						localStorage.setItem('dsh.sessions.current', seedRestore.prev)
+						if (localStorage.getItem(SEED_KEY) !== seedRestore.written) return
+						localStorage.setItem(SEED_KEY, seedRestore.prev)
 					} catch (e) { /* 零异常 */ }
 				}, 8000)
 				registry.pollTimers.push(seedRestore.timer)
 			}
+			function writeSeedRaw(raw) {
+				var cur = localStorage.getItem(SEED_KEY)
+				if (raw === null) { if (cur !== null) localStorage.removeItem(SEED_KEY) }
+				else if (cur !== raw) localStorage.setItem(SEED_KEY, raw)
+			}
+			/* 预置保持（2026-12-17 实证竞争）：顶层 restoreSelection 在 replaceMain 内先 retain（目录行 mainView 翻转 →
+			 * 本插件目录订阅同步触发）后才 selection.set 写回共享键——按「顶层已持有 mainView」判定落地再预置，仍会被
+			 * 2ms 后的写回覆盖（时间线：737ms 预置空白 → 739ms 顶层写回原会话 → 780ms spare 读到原会话）。
+			 * 故预置后按 100ms 重贴，直到目标 iframe 内的嵌入插件装载（其 visibility-request 晚于该实例读键）或
+			 * 5s 到期；同一时刻只保持最近一次预置（共享键只有一个，多实例并发恢复时其余走既有稳定化路径）。 */
+			var seedHold = { raw: undefined, frame: null, timer: null, ticks: 0 }
+			function startSeedHold(raw, frame) {
+				seedHold.raw = raw
+				seedHold.frame = frame || null
+				seedHold.ticks = 0
+				if (seedHold.timer) clearInterval(seedHold.timer)
+				seedHold.timer = setInterval(function () {
+					if (registry.disposed || seedHold.ticks++ > 50 || (seedHold.frame && seedHold.frame.__fdxBooted)) { clearInterval(seedHold.timer); seedHold.timer = null; return }
+					try { writeSeedRaw(seedHold.raw) } catch (e) { /* 零异常 */ }
+				}, 100)
+				registry.pollTimers.push(seedHold.timer)
+			}
+			function seedSessionId(sid, frame) {
+				var want = JSON.stringify({ sessionId: sid })
+				writeSeedRaw(want)
+				seedRestore.written = want
+				scheduleSeedRestore()
+				startSeedHold(want, frame)
+			}
 			/* 预置共享的 dsh.sessions.current（2026-12-15 live 实证：同源 iframe 共享 localStorage，官方 restoreSelection
 			 * 恢复的是「任一实例最后选中」的会话 R；R ≠ 目标且 R 打开慢时，等 R 就绪超时后直接打开目标会触发
 			 * 官方引用释放竞争 → 目标打开失败、视图停在 R）。预置为目标让嵌入实例启动即恢复目标，R ≡ 目标无竞争 */
-			function seedTarget(id) {
+			function seedTarget(id, frame) {
 				try {
 					var tgt = targetOf(id)
 					if (tgt.indexOf('session:') !== 0) return
 					var sid = tgt.slice(8)
-					var curRaw = localStorage.getItem('dsh.sessions.current')
-					var curId = null
-					try { curId = curRaw ? JSON.parse(curRaw).sessionId : null } catch (e) { curId = null }
-					if (seedRestore.prev === undefined) seedRestore.prev = curRaw // 首次预置前记住原值，嵌入实例启动完成后还原
-					var want = JSON.stringify({ sessionId: sid })
-					if (curId !== sid) localStorage.setItem('dsh.sessions.current', want)
-					seedRestore.written = want
-					scheduleSeedRestore()
+					if (seedRestore.prev === undefined) seedRestore.prev = localStorage.getItem(SEED_KEY) // 首次预置前记住原值，嵌入实例启动完成后还原
+					seedSessionId(sid, frame)
 				} catch (e) { /* 存储不可用：走既有守卫 */ }
 			}
 			/* 中性化共享的 dsh.sessions.current（R2，2026-12-17 实证根因）：官方 restoreSelection（dsh-client-ui-workspace
 			 * navigation.ts:465）让每个新实例——包括隐藏的预热 spare 与面板页签实例——完整打开该键指向的非空白会话
-			 * （replaceMain → mainView 引用 → 会话视图全量渲染）。即零页签时插件也在后台多渲染一份「上次选中会话」，
-			 * 超大会话即多一份冻结源（会话排查复现：spare 标题 = 上次会话标题）。创建 spare / 面板实例前把该键指向
+			 * （replaceMain → mainView 引用 → 会话视图全量渲染）。即零页签时插件也在后台多渲染一份「上次选中会话」
+			 * （隔离 profile 复现：spare 标题 = 上次会话标题、4433 节点）。创建 spare / 面板实例前把该键指向
 			 * 目录内既有空白会话（官方走 restoreBlank → 附着既有空白，零渲染零新建），目录无空白则移除（官方落到
 			 * 工作区空白页）；顶层自身已在内存持有选中（snapshot store 构造时同步读键），不受影响。 */
 			function findBlankSessionId(preferCwd) {
@@ -683,20 +660,20 @@
 				}
 				return fallback
 			}
-			function seedNeutral() {
+			function seedNeutral(frame) {
 				try {
-					var curRaw = localStorage.getItem('dsh.sessions.current')
+					var curRaw = localStorage.getItem(SEED_KEY)
 					var curId = null
 					try { curId = curRaw ? JSON.parse(curRaw).sessionId : null } catch (e) { curId = null }
 					var row = curId ? sessionMeta.byId[curId] : null
-					if (row && row.blank) return // 已指向空白会话：官方落到 restoreBlank，无需改写
+					if (row && row.blank) { startSeedHold(curRaw, frame); return } // 已指向空白会话：只需保持
 					if (seedRestore.prev === undefined) seedRestore.prev = curRaw
 					var blank = findBlankSessionId(row && row.cwd)
 					var want = blank ? JSON.stringify({ sessionId: blank }) : null
-					if (want === null) { if (curRaw !== null) localStorage.removeItem('dsh.sessions.current') }
-					else if (curRaw !== want) localStorage.setItem('dsh.sessions.current', want)
+					writeSeedRaw(want)
 					seedRestore.written = want
 					scheduleSeedRestore()
+					startSeedHold(want, frame)
 				} catch (e) { /* 存储不可用：零异常，退化为官方默认落点 */ }
 			}
 			/* 预热备用实例（2026-12-15 用户反馈：固定后要等新实例启动 1–2s 才见会话）：后台常驻一个已启动、
@@ -707,9 +684,15 @@
 			function ensureSpare(el) {
 				if (!el) return null
 				if (holder.spare && holder.spare.isConnected) return holder.spare
-				if (!shellRestoreSettled()) return null
-				seedNeutral()
+				if (!shellRestoreSettled() || listNotifying) return null
+				/* 启动串行化（2026-12-17 隔离 profile 实证：spare 与会话 iframe 相隔 15ms 并发启动，共享键只能满足一方——spare 文档
+				 * 开始执行时会话 iframe 已把键预置成目标 → spare 读到目标会话并整份渲染）：有 iframe 尚未装载完成时不创建 spare，
+				 * 其嵌入插件装载（visibility-request）后 scheduleApply 补建 */
+				var booting = false
+				frames.forEach(function (fr) { if (!fr.__fdxBooted) booting = true })
+				if (booting) return null
 				var f = document.createElement('iframe')
+				seedNeutral(f)
 				f.src = frameSrc('spare') // hash 目标 'spare' 不匹配 session|panel → 嵌入侧只启动不导航
 				f.setAttribute(MARK, 'spare')
 				f.title = 'pinned-tabs warm spare'
@@ -734,23 +717,22 @@
 			function mountFrame(id, title) {
 				var f = frames.get(id)
 				if (f) return f
-				if (isDormantHeavy(id)) return null // R1：超大会话不自动挂载（同意后不再休眠，走下方常规路径）
 				if (holder.spare && holder.spare.isConnected && holder.spareReady) {
 					/* 复用备用实例：同文档改 hash（不重载）→ 嵌入侧 hashchange 导航到目标 */
 					f = holder.spare
 					holder.spare = null
-									holder.spareReady = false
-					seedTarget(id)
-					f.setAttribute(MARK, 'frame')
-					f.title = title || id
+					holder.spareReady = false
 					frames.set(id, f)
 					try { f.contentWindow.location.hash = 'fenix-pinned-tabs=' + encodeURIComponent(targetOf(id)) } catch (e) { /* 跨源/未就绪：退化为常规路径 */ }
+					f.setAttribute(MARK, 'frame')
+					f.title = title || id
 					return f
 				}
-				if (!shellRestoreSettled()) return null // 顶层恢复落地前不预置共享键（write-back 会覆盖），目录订阅再触发挂载
-				if (isPanelTab(id)) seedNeutral() // 面板实例同样会把该键指向的会话整份打开后再切到面板
-				else seedTarget(id)
+				if (!shellRestoreSettled() || listNotifying) return null // 顶层恢复落地前不预置共享键（write-back 会覆盖）；目录订阅 / maintain 再触发挂载
+				if (holder.spare && holder.spare.isConnected && !holder.spare.__fdxBooted) return null // 启动串行化：等 spare 装载完成（避免两实例争用共享键），其装载后 scheduleApply 补挂
 				f = document.createElement('iframe')
+				if (isPanelTab(id)) seedNeutral(f) // 面板实例同样会把该键指向的会话整份打开后再切到面板
+				else seedTarget(id, f)
 				f.src = frameSrc(id)
 				f.addEventListener('load', function () { postFrameVisibility(f, store.get().active === id) })
 				f.setAttribute(MARK, 'frame')
@@ -764,7 +746,6 @@
 				f.remove()
 				frames.delete(id)
 				holder.ready.delete(id) // 就绪标记随实例销毁；重新固定须重新走就绪门控
-				holder.heavyConsent.delete(id) // 显式同意随关闭失效：再次固定重新询问
 			}
 			function removeMainPanelDisplay(mainPanel) {
 				if (mainPanel && mainPanel.style.removeProperty) mainPanel.style.removeProperty('display')
@@ -779,24 +760,21 @@
 				var el = ensureStage(a.center)
 				if (!el) return
 				var s = store.get()
-				/* 所有页签的 iframe 始终挂载（非活动/未就绪的隐藏后台启动）：待激活的页签必须先启动才能就绪；
-				 * 休眠的超大会话页签例外（R1：不自动挂载） */
+				/* 所有页签的 iframe 始终挂载（非活动/未就绪的隐藏后台启动）：待激活的页签必须先启动才能就绪 */
+				var deferred = false
 				s.tabs.forEach(function (id) {
-					if (isDormantHeavy(id)) {
-						if (!informedHeavy.has(id)) { informedHeavy.add(id); console.info(LOG + '超大会话页签未自动挂载（outputTokens=' + outputTokensOf(id.slice(8)) + ' ≥ 门槛 ' + heavyTokensLimit + '）: ' + id + '（舞台提示，用户显式「仍然加载」才挂载）') }
-						return
-					}
 					var f = mountFrame(id, tabTitle(id))
-					if (f && f.parentElement !== el) el.appendChild(f)
+					if (!f) deferred = true // 目录通知栈内不预置：宏任务后补挂
+					else if (f.parentElement !== el) el.appendChild(f)
 				})
-				ensureSpare(el) // 常驻一个预热实例（目录已就绪），下次固定直接复用
+				if (!ensureSpare(el)) deferred = deferred || listNotifying
+				if (deferred) scheduleApply()
 				/* 已不在固定集合的遗留 frame（异常路径兜底）→ 销毁 */
 				frames.forEach(function (f, id) {
 					if (s.tabs.indexOf(id) === -1) destroyFrame(id)
 				})
 				if (s.active) {
-					var dormant = isDormantHeavy(s.active)
-					var activeReady = !dormant && frameReadyFor(s.active)
+					var activeReady = frameReadyFor(s.active)
 					el.style.display = 'block'
 					a.mainPanel.style.setProperty('display', 'none')
 					s.tabs.forEach(function (id) {
@@ -807,15 +785,13 @@
 						postFrameVisibility(f, show) // 未就绪/非活动 → 隐藏（嵌入侧启动期不挂起，导航完成后才按可见性挂起）
 					})
 					if (activeReady) ensureLoadingPlaceholder(el, null)
-					else ensureLoadingPlaceholder(el, { id: s.active, title: tabTitle(s.active), heavy: dormant })
+					else ensureLoadingPlaceholder(el, { id: s.active, title: tabTitle(s.active) })
 				} else {
 					el.style.display = 'none'
 					removeMainPanelDisplay(a.mainPanel)
 					frames.forEach(function (f) { postFrameVisibility(f, false) })
 					ensureLoadingPlaceholder(el, null)
 				}
-				/* 目录晚到把挂起激活目标判成休眠超大会话：无实例可等，直接激活（舞台显示提示） */
-				if (pendingActivate && isDormantHeavy(pendingActivate)) store.activate(pendingActivate)
 			}
 
 			/* ══ 面板页签实时标题（2026-12-15 用户需求：tab 名称跟随页面 title 变化）：
@@ -1307,7 +1283,7 @@
 				var unsubList = function () {}
 				var unsubPanel = function () {}
 				try {
-					unsubList = ctx.sessions.list.subscribe(function () { sync(false) })
+					unsubList = ctx.sessions.list.subscribe(function () { listNotifying = true; try { sync(false) } finally { listNotifying = false } })
 				} catch (e) { /* 服务形状漂移：共存分流缺席，页签仍可用 */ }
 				try {
 					unsubPanel = ctx.layout.panelInfo.subscribe(function () { sync(false) })
@@ -1322,6 +1298,10 @@
 				var unsub = function () {}
 				var settledSeen = false
 				function sync() {
+					listNotifying = true // R2：目录通知同步栈内（replaceMain → retain → 本回调 → 之后才写回共享键）不预置
+					try { syncList() } finally { listNotifying = false }
+				}
+				function syncList() {
 					var snap = null
 					try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
 					if (!snap) return
@@ -1343,7 +1323,10 @@
 					/* 目录就绪 / 顶层恢复落地（shellRestoreSettled 翻转）时补做挂载：此前因等待落地而未创建的
 					 * iframe 与 spare 在此创建；目录未就绪的 15s 超时恢复分支亦由此路径挂载 */
 					var settledNow = shellRestoreSettled()
-					if (settledNow !== settledSeen) { settledSeen = settledNow; applyActiveState() }
+					if (settledNow !== settledSeen) {
+						settledSeen = settledNow
+						if (settledNow) setTimeout(function () { if (!registry.disposed) applyActiveState() }, 0) // 宏任务：等 replaceMain 的写回落地再预置
+					}
 				}
 				try {
 					unsub = ctx.sessions.list.subscribe(function () { sync() })
@@ -1473,15 +1456,6 @@
 				'.fdx-ptb-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;color:var(--dsw-alias-label-tertiary);font-size:13px;background:var(--dsw-alias-bg-base);}',
 				'.fdx-ptb-loading .fdx-ptb-spinner{width:16px;height:16px;}',
 				'.fdx-ptb-tab[data-loading="true"] .fdx-ptb-title{opacity:.6;}',
-				/* 休眠的超大会话页签（R1）：琥珀警告三角 + 标题降不透明度；舞台占位 = 提示 + 显式「仍然加载」钮 */
-				'.fdx-ptb-tab[data-heavy="true"] .fdx-ptb-title{opacity:.7;}',
-				'.fdx-ptb-heavy-icon{color:var(--dsw-static-amber-500);}',
-				'.fdx-ptb-loading.fdx-ptb-heavy{flex-direction:column;gap:8px;padding:0 24px;text-align:center;line-height:1.6;color:var(--dsw-alias-label-secondary);}',
-				'.fdx-ptb-loading.fdx-ptb-heavy .fdx-ptb-heavy-icon{width:18px;height:18px;color:var(--dsw-static-amber-500);}',
-				'.fdx-ptb-loading.fdx-ptb-heavy .fdx-ptb-heavy-text{max-width:560px;}',
-				'.fdx-ptb-heavy-btn{flex:none;padding:4px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;',
-				'background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer;font-family:inherit;}',
-				'.fdx-ptb-heavy-btn:hover{background:var(--dsw-alias-card-fill-hover);}',
 				/* ── 侧栏行 📌 与已固定标记 ── */
 				'[' + MARK + '="pin"]{flex:none;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;',
 				'border:0;border-radius:4px;background:transparent;padding:0;margin:0 2px;font-size:12px;line-height:1;',
@@ -1635,7 +1609,6 @@
 					frames.forEach(function (f) { try { f.remove() } catch (e) { /* 幂等 */ } })
 					frames.clear()
 					if (holder.ready) holder.ready.clear()
-					if (holder.heavyConsent) holder.heavyConsent.clear()
 					if (holder.stageEl) { try { holder.stageEl.remove() } catch (e) { /* 幂等 */ } }
 					holder.stageEl = null
 					if (holder.spare) { try { holder.spare.remove() } catch (e) { /* 幂等 */ } }; holder.spare = null
@@ -1654,7 +1627,6 @@
 				anchorStore.set(false)
 				dropState.set({ index: null, hint: false })
 				informedClosed.clear()
-				informedHeavy.clear()
 				warnedAnchors = {}
 				graceStart = 0
 			}
@@ -1854,15 +1826,13 @@
 				var homeSep = createElement('span', { key: 'sep', className: 'fdx-ptb-tablist-sep', 'aria-hidden': 'true' })
 				var tabEls = tabs.map(function (id, i) {
 					var ready = frameReadyFor(id)
-					var heavy = isDormantHeavy(id) // 休眠的超大会话页签（R1）：无实例、显示提示
 					var dot = dotOf(id)
 					var active = id === state.active
 					var children = [
 						createElement('span', { key: 'title', className: 'fdx-ptb-title' }, tabTitle(id)),
 					]
 					if (dot) children.push(statusGlyphElement('dot', dot))
-					if (heavy) children.push(statusGlyphElement('heavy', 'heavy')) // 超大会话未自动加载：琥珀警告三角
-					else if (!ready) children.push(statusGlyphElement('loading', 'running')) // 未就绪：旋转弧
+					if (!ready) children.push(statusGlyphElement('loading', 'running')) // 未就绪：旋转弧
 					children.push(createElement('button', {
 						key: 'close',
 						className: 'fdx-ptb-close',
@@ -1880,13 +1850,11 @@
 						'data-has-dot': dot ? 'true' : 'false',
 						'data-flash': flashId === id ? 'true' : 'false',
 						'data-loading': ready ? 'false' : 'true',
-						'data-heavy': heavy ? 'true' : null,
-						'aria-label': heavy ? t('heavyAria') : undefined,
 						'data-fdx-pinned-tabs': 'tab',
 						'data-fdx-pinned-tabs-id': id,
 						tabIndex: 0,
 						draggable: true,
-						title: heavy ? tabTitle(id) + ' — ' + t('heavyTabTitle') : tabTitle(id),
+						title: tabTitle(id),
 						onClick: function () { store.activate(id) },
 						onAuxClick: function (e) {
 							if (e.button === 1) { e.preventDefault(); e.stopPropagation(); store.close(id) } /* 中键关闭 */
@@ -1975,9 +1943,6 @@
 						createElement('g', { className: 'fdx-ptb-spinner-motion' },
 							createElement('circle', { className: 'fdx-ptb-spinner-track', cx: 12, cy: 12, r: 9.5 }),
 							createElement('circle', { className: 'fdx-ptb-spinner-arc', cx: 12, cy: 12, r: 9.5 })))
-				}
-				if (dot === 'heavy') {
-					return createElement('svg', { key: key, className: 'fdx-ptb-status-icon fdx-ptb-heavy-icon', width: 14, height: 14, 'aria-hidden': 'true' }, createElement('use', { href: '#dsw-icon-warning-triangle-outline-regular' }))
 				}
 				if (dot === 'scheduled') {
 					return createElement('svg', { key: key, className: 'fdx-ptb-status-icon', width: 14, height: 14, 'aria-hidden': 'true' }, createElement('use', { href: '#dsw-icon-clock-outline-regular' }))
@@ -2086,7 +2051,10 @@
 					listen(window, 'message', function (e) {
 						if (!e || !e.data || e.data.type !== 'fenix-pinned-tabs:visibility-request') return
 						var act = store.get().active
-						frames.forEach(function (f, id) { if (f.contentWindow === e.source) postFrameVisibility(f, id === act) })
+						var bootedNow = false
+						frames.forEach(function (f, id) { if (f.contentWindow === e.source) { if (!f.__fdxBooted) bootedNow = true; f.__fdxBooted = true; postFrameVisibility(f, id === act) } })
+						if (holder.spare && holder.spare.contentWindow === e.source) { if (!holder.spare.__fdxBooted) bootedNow = true; holder.spare.__fdxBooted = true } // 嵌入插件已装载 = 该实例早已读过共享键：预置保持可停
+						if (bootedNow) scheduleApply() // 启动串行化：等待中的 spare / iframe 此时可以创建
 					})
 						/* 嵌入实例视图就绪通知（视图确认显示目标后发）：标记 ready，补做挂起的激活 */
 						listen(window, 'message', function (e) {
@@ -2350,7 +2318,7 @@
 					var viewMismatchSince = 0
 					/* 视图校验（2026-12-15 用户实证：选中态已是目标但目标打开失败时视图停在旧会话）：
 					 * 嵌入实例 DocumentTitle 只在会话视图可见时取所选会话标题，故 document.title 含目标
-					 * displayTitle 即视图确实切到了目标；选中态对但标题不符持续 >3s 视为打开失败重开 */
+					 * displayTitle 即视图确实切到了目标；选中态对但标题不符持续 >8s 视为打开失败重开（大会话渲染慢，宽限从 3s 放宽） */
 					function viewShowsTarget(snap) {
 						try {
 							var node = snap && snap.byId && snap.byId[key]
@@ -2369,8 +2337,8 @@
 							var cur = currentSessionIdOf(snap)
 							if (cur === key) {
 								if (viewShowsTarget(snap)) { viewMismatchSince = 0; notifyNavigated(); return } // 选中对 + 视图对 = 到位 → 通知父侧可切换
-								if (!viewMismatchSince) { viewMismatchSince = Date.now(); return } // 视图渲染宽限 3s
-								if (Date.now() - viewMismatchSince < 3000) return
+								if (!viewMismatchSince) { viewMismatchSince = Date.now(); return } // 视图渲染宽限 8s（2026-12-17：大会话视图渲染 2–3s+，3s 宽限会误判重开 → 官方 sidebar-right 引用释放竞争）
+								if (Date.now() - viewMismatchSince < 8000) return
 								tr('guard view mismatch: title="' + (document.title || '').slice(0, 40) + '"')
 							}
 							viewMismatchSince = 0
