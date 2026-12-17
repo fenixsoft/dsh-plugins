@@ -111,14 +111,14 @@ done
 **bundle / plain 分流清单**（决定装载机制，§4 注册前先判别）：
 
 <!-- fenix:auto-plugin-list:catalog BEGIN（scripts/gen_plugin_docs.py 生成，勿手改） -->
-当前 `main` 共 **16 个插件**（bundle 10 + plain 6）：
+当前 `main` 共 **16 个插件**（bundle 11 + plain 5）：
 
 - 声明 `dsh.bundle`（→ 进 bundles 数组，宿主侧启动挂载）：fenix-dsh-auth、fenix-dsh-chat-polish、fenix-dsh-clipboard-fallback、
   fenix-dsh-float-maximize、fenix-dsh-pinned-tabs、fenix-dsh-rpc-guard、
-  fenix-dsh-session-advanced-search、fenix-dsh-settings-dock、
-  fenix-dsh-sidebar-menu-order、fenix-dsh-sidebar-tabs；
+  fenix-dsh-session-advanced-search、fenix-dsh-session-resume、
+  fenix-dsh-settings-dock、fenix-dsh-sidebar-menu-order、fenix-dsh-sidebar-tabs；
 - 未声明（**只能**走 §5 loader insert，不得进 bundles）：cc-import、fenix-dsh-brand-fenix、fenix-dsh-dashboard-bridge、
-  fenix-dsh-session-grouper、fenix-dsh-session-resume、fenix-skill-provider。
+  fenix-dsh-session-grouper、fenix-skill-provider。
 <!-- fenix:auto-plugin-list:catalog END -->
 
 判别命令（在 `<plugins>` 目录执行）：
