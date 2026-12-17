@@ -1631,3 +1631,22 @@
 ## 2026-12-17
 
 - 自上次自省以来无 SPEC 活动，跳过自省。
+
+## 2026-12-18
+
+### 浪费
+- **主树残留 2 行无主探针注释与三个已完结 SPEC 的锁文件遗骸**
+  - 影响：当前主树唯一源码残留是 fenix-dsh-pinned-tabs/client.js 末尾 2 行未提交改动（含注释 /* hmr-probe-aging */），作者不可考；另有 3 个 0 字节 .tasks.md.lock（SPEC 任务清单的写锁文件）遗骸。单笔量级极小，但复发敞口＝下轮 maintree_stray_wip_stale（主树散件 WIP 滞留盘点告警）与 untracked 族信号将把它们升级为新告警，继续消耗每轮 admin 盘点轮的归因核查预算。
+  - 证据：git status 与 git diff 核实 client.js 仅 +2 行（空行＋注释，文件 mtime 2026-12-17 16:01:25）；git log --all -S "hmr-probe-aging" 全分支零命中——该注释从未被任何提交引入；.tasks.md.lock×3 位于 spec/changes/add-sidebar-menu-drag-order（12-02）/add-sidebar-tabs-toggle（11-30）/fix-pinned-tabs-popup-and-session-race（12-15），三个 SPEC 均已完结合并（后者 merge 见 e0fe666），锁文件未随收尾清理。
+  - 调查评估：在处置 12-17 admin 盘点轮（run admin-dsh-plugins-1797476131）收口后的主树状态时暴露。已核实事实：diff 仅 2 行注释、git log -S 全分支零命中、mtime 晚于该处置轮收口时点（其 tracked 残留登记表 stray_tracked_registry.json 当前 tracked 为空），属处置轮之后新落的工作区改动。根因：作者不可考——可回收证据（提交历史、核销记录）零命中，结论只写到形态层（无主探针注释残留），多假说并存（dsh web 产品会话直改遗留／某车道 HMR 探针未清），不给单一归因。与存量工作关系：知识域 stray-wip-disposal 已定义 tracked 散件的完整处置口径（按度数台账处置），本残留尚未进入盘点；untracked 锁文件遗骸属 untracked 族信号（archive/ignore/delete 三裁决）管辖，非源码散件，无重复立项。结论：损失极小但会喂给下轮盘点产生新告警噪声，顺手处置即可，不支撑独立立项。
+  - 建议：人工或下轮 admin 处置轮确认 /* hmr-probe-aging */ 注释无保留价值后删除，或随 fenix-dsh-pinned-tabs 下次迭代一并收编；框架在 SPEC 收尾（archive/merge）时主动清理 .tasks.md.lock 写锁遗骸，可并入告警台账卫生项一并立项。
+
+### 失误
+- （当日无）
+
+### 可改进
+- **告警姊妹条目核销不联动，12 条超龄催办的标的物实际已全部消解**
+  - 影响：数据摘要报「超 24 小时未处理提醒 12 条（最长一条自述已登记 10 天 8.2 小时）＋升级告警未处理 1 条」，经台账逐条回源核查，13 条无一需要活处置：9 条 maintree_stray_wip_stale（主树散件 WIP 滞留盘点告警）标的物已被提交覆盖核销，3 条为已失效或纯记录性质，1 条当轮标的物已入库。复发敞口＝每轮 admin 盘点轮被迫携带对已收口条目的重复催办核查（12-17 轮处置记录即含「催办核查 5 条 24h+ 全收口」动作），且噪声每天重复进入自省摘要。
+  - 证据：admin_alerts.json（.fenix 告警台账，共 120 条）中 maintree_stray_wip_stale 的 signal（盘点信号）族 10 条全部 handled=true，核销注记写明「认领核销：指纹文件集已全部被条目基线后提交覆盖（佐证提交 db6e717dfce / f15f0f9695d）」；而同族 9 条超 24h 的 escalation（升级告警）全部 handled=false，自身 resolve_note 却已写「标的物已消解：同族 signal 条目认领复查命中」——同一事实两种闭环状态并存。3 条其余未处理 escalation：token_budget（add-pinned-tabs-bar 预算 81.67M/100M 提醒，12-15）对应 SPEC 已于 e4f577a 完结合并；code_review_writeoff_resume_unresolved（code-review 锚续审 2 轮未收敛）自述已清锚停止自动续审等下一周期；self_review_phantom_failure（daemon 终态与产物侧失败归因分叉）自述「不计入」。
+  - 调查评估：在处置 12-17 admin 盘点轮（run admin-dsh-plugins-1797476131）登记的升级告警时暴露，问题源是框架告警生命周期管理而非散件本身。已核实事实：逐条读取 admin_alerts.json，maintree_stray_wip_stale 每轮盘点产生 signal＋disposition（处置记录）×2＋escalation 四类条目；signal 条目随后被认领核销（handled=true，注记引用覆盖提交 db6e717dfce=dashboard-bridge 13 文件集与 session-grouper 2 文件集、f15f0f9695d=session-resume 10 文件集），但同族 escalation/disposition 姊妹条目仅被补写同样的 resolve_note，handled 标志不联动翻转——12-07 至 12-17 共 10 轮盘点全部如此，属系统性模式而非一次性失误。根因：同族条目核销联动缺失的状态机缺口（signal 核销不传播到同 dedup_key/同族姊妹条目）。与存量工作关系：活跃区 16 个 SPEC 目录与 .fenix/STATE.md 在飞条目均无覆盖告警台账状态回写者（add-dsh-ops-alert-badge 是 dsh web 侧告警徽章 UI，非台账回写机制）；知识域 stray-wip-disposal 只定义散件处置口径、不涉告警状态机，非重复立项。结论：真实待处置告警为零而统计口径报 13 条未处理，支撑框架侧立项做核销联动与一次性僵尸条目清理。
+  - 建议：框架侧立项：同 dedup_key（告警去重键）/同族 signal 核销时，联动把同族 escalation 与 disposition 置 handled=true；「未处理／超 24h 未处理」统计口径过滤已带「标的物已消解」核销注记的条目；对当前 12 条超龄僵尸催办做一次性批量核销。
