@@ -32,16 +32,39 @@ export interface ResumeScanDeps {
   readonly registry: DshWorkspaceRegistry
   readonly persistence: DshSessionPersistence
   readonly log: ScanLogger
+  /**
+   * 时间窗口（毫秒）：只续接「dsh 倒下时正在跑」的会话——最后活跃距今超过
+   * 该窗口的待恢复会话跳过（原因 stale）。缺省 DEFAULT_MAX_IDLE_MS；`0`
+   * 关闭窗口（恢复无时间约束的旧行为）。
+   */
+  readonly maxIdleMs?: number
+  /** 判定「距今」的基准时刻（epoch ms）；缺省 Date.now()。测试注入固定值。 */
+  readonly nowMs?: number
 }
+
+/** 缺省时间窗口：60 分钟。覆盖「重启/崩溃后几分钟内拉起」的常规场景，
+ * 同时挡住日志库里以可继续失败收尾的陈旧历史会话（实测数十个一个月以上
+ * 的旧会话会在首次启动时被无窗口规则命中）。 */
+export const DEFAULT_MAX_IDLE_MS = 3_600_000
 
 export interface ResumeScanResult {
   /** 待恢复清单：按最近活跃新→旧排序（调度层按序错峰消费）。 */
   readonly items: readonly ResumeScanItem[]
-  /** 参与判定的会话总数。 */
+  /** 参与判定的会话总数（不含子代理来源的结构性跳过）。 */
   readonly evaluated: number
   /** 读取失败被跳过的会话数（已 warn）。 */
   readonly readFailures: number
+  /** 跳过明细：原因 → 会话数（含 subagent-origin；汇总行由此生成）。 */
+  readonly skips: Readonly<Record<string, number>>
 }
+
+/**
+ * 「平凡」跳过原因：每会话一条决策日志的默认噪音面（实测 1502 个会话里
+ * 1189 个落在这三类），只计数进汇总行、不逐条记。其余（候选 resume、
+ * stale、no-user-work、pending-approval-gate）与发送结果仍逐条记——
+ * 「为什么 X 没被恢复」的答案必须能在日志里直接找到。
+ */
+export const TRIVIAL_SKIP_REASONS: ReadonlySet<string> = new Set(['subagent-origin', 'archived', 'clean-idle'])
 
 /** 事件行时间戳（epoch ms）缺失时按 0（排序沉底）。 */
 function lastActivityOf(events: readonly { seq: number; type: string; time?: number }[]): number {
@@ -78,9 +101,15 @@ export async function readSessionTail(
  */
 export async function scanPendingResumes(deps: ResumeScanDeps): Promise<ResumeScanResult> {
   const { registry, persistence, log } = deps
+  const maxIdleMs = deps.maxIdleMs ?? DEFAULT_MAX_IDLE_MS
+  const nowMs = deps.nowMs ?? Date.now()
   const snapshots = await persistence.list()
   const archivedIds = new Set(registry.archivedSessionIds ?? [])
   const candidates: ResumeScanItem[] = []
+  const skips: Record<string, number> = {}
+  const skip = (reason: string): void => {
+    skips[reason] = (skips[reason] ?? 0) + 1
+  }
   let readFailures = 0
   let evaluated = 0
 
@@ -88,9 +117,7 @@ export async function scanPendingResumes(deps: ResumeScanDeps): Promise<ResumeSc
     const header = snapshot.header
     const sessionId = header.id
     if (header.origin === 'subagent') {
-      log.info(
-        `session-resume: 会话 ${sessionId} 判定=skip 原因=subagent-origin 是否发送恢复=否（子代理会话由父会话域管理）`
-      )
+      skip('subagent-origin')
       continue
     }
     const archived = archivedIds.has(sessionId)
@@ -109,20 +136,42 @@ export async function scanPendingResumes(deps: ResumeScanDeps): Promise<ResumeSc
     const lastActivityMs = lastActivityOf(events)
     const cwd = header.cwd
     if (verdict.kind === 'resume') {
+      // 时间窗口：判据命中但最后活跃距今超过 maxIdleMs 的会话不是「这次倒下
+      // 打断的」，而是历史遗留（如一个月前以 429 收尾再无人处理）——续接它
+      // 等于在早已过期的任务上烧 token。无时间戳（lastActivityMs=0）按陈旧
+      // 处理（保守侧跳过，与规则层「新增门控默认跳过」一致）。
+      const idleMs = nowMs - lastActivityMs
+      if (maxIdleMs > 0 && idleMs > maxIdleMs) {
+        skip('stale')
+        log.info(
+          `session-resume: 会话 ${sessionId} 判定=skip 原因=stale 说明=最后活跃距今 ${Math.round(idleMs / 60_000)} 分钟，超过 maxIdleMs=${Math.round(maxIdleMs / 60_000)} 分钟（判据 ${verdict.criteria.join('+')} 命中但不属于本次中断）是否发送恢复=否`
+        )
+        continue
+      }
       log.info(
         `session-resume: 会话 ${sessionId} 判定=resume 判据=${verdict.criteria.join('+')} 活跃=${new Date(lastActivityMs).toISOString()}${cwd === undefined ? '' : ` cwd=${cwd}`}`
       )
       candidates.push({ sessionId, lastActivityMs, ...(cwd === undefined ? {} : { cwd }) })
     } else {
-      log.info(
-        `session-resume: 会话 ${sessionId} 判定=skip 原因=${verdict.reason} 说明=${verdict.detail} 是否发送恢复=否`
-      )
+      skip(verdict.reason)
+      if (!TRIVIAL_SKIP_REASONS.has(verdict.reason)) {
+        log.info(
+          `session-resume: 会话 ${sessionId} 判定=skip 原因=${verdict.reason} 说明=${verdict.detail} 是否发送恢复=否`
+        )
+      }
     }
   }
 
   // 最近活跃新→旧；同刻按会话 id 稳定排序。
   candidates.sort((a, b) => b.lastActivityMs - a.lastActivityMs || (a.sessionId < b.sessionId ? -1 : 1))
-  return { items: candidates, evaluated, readFailures }
+  const breakdown = Object.entries(skips)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([reason, count]) => `${reason}=${count}`)
+    .join(' ')
+  log.info(
+    `session-resume: 启动扫描完成 会话=${(snapshots as readonly unknown[]).length} 评估=${evaluated} 待恢复=${candidates.length} 读取失败=${readFailures}${breakdown === '' ? '' : ` 跳过: ${breakdown}`}`
+  )
+  return { items: candidates, evaluated, readFailures, skips }
 }
 
 /** 合成续接消息模板（固定短文本、非空；MUST NOT 重放/改写用户原文，MUST NOT 依会话内容生成）。 */

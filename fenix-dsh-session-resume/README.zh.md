@@ -18,13 +18,17 @@ dsh web 宿主侧会话自动恢复插件：dsh 进程重启并稳定后，扫�
 | 回合中断 | 末尾无干净 `turn/end`（最后事件为回合中段：模型调用/工具调用/流式片段），且存在已受理用户工作（`source.kind === 'user'` 的 `user/message`） |
 | 可继续失败收尾 | 最后一个 `turn/end` 以 error 结束且错误码 ∈ {RATE_LIMIT, SERVER, TIMEOUT, TRANSPORT, EMPTY_RESPONSE, STREAM_CLOSED}（dsh-llm 重试域可继续集合） |
 | 未消费排队消息 | `agent/inbox/spliced` 投影折叠后 next-turn/next-step 仍有 source.kind === 'user' 的消息 |
+| 停机打断收尾 | 最后一个 `turn/end` 为 `{kind:'aborted', reason:{kind:'disposed'}}`（优雅停机：dsh-agent-loop `cancel({kind:'disposed'}, {keepInbox:true})`，inbox 特意保留）或 `{kind:'interrupted'}`（崩溃恢复：dsh-session 打开日志时合成的收尾） |
+
+> **实证（2026-12-17 首次重启实战）**：真实重启无论优雅还是崩溃，回合都会被收尾成「停机打断收尾」的两种形态之一——「回合中断」的开放回合形态在重启后并不存在。0.1.1 及之前没有该判据，对真实重启**零恢复**。用户自己点停止是 `{kind:'aborted', reason:{kind:'user'}}`，不命中。
 
 以下会话**必须排除**（各带结构化原因，落决策日志）：
 
 - **已归档**（`workspaceRegistry.archivedSessionIds` 命中）；
 - **挂起门**：末尾存在未决 `approval/asked`（无配对 `approval/decided`）——权限审批等等待用户裁决的状态，自动恢复等于代替用户做决定，留人工处理；
 - **无用户工作**：开放回合但无已受理用户工作（如 seeded/系统会话）；
-- **干净空闲**：末尾为非可继续失败的 `turn/end` 且无排队用户消息。
+- **干净空闲**：末尾为非可继续失败的 `turn/end` 且无排队用户消息；
+- **陈旧**（`stale`）：判据命中，但最后活跃距今超过 `maxIdleMs`（缺省 60 分钟）——它不是「这次 dsh 倒下打断的」，而是历史遗留（典型：一个月前以 429 收尾后再无人处理的会话，本机实测 58 个），续接它等于在早已过期的任务上烧 token。只续接「倒下时正在跑」的会话正是本插件的目标场景。
 
 规则白名单化：只恢复明确命中判据的会话，新增门控类型默认落在「跳过」侧。子代理来源会话（`header.origin === 'subagent'`）在扫描层结构性跳过（其生命周期由父会话管理，控制器拒绝外部准入）。
 
@@ -43,22 +47,27 @@ dsh web 宿主侧会话自动恢复插件：dsh 进程重启并稳定后，扫�
 | `enabled` | `boolean` | `true` | 总开关：`false` 时完全不扫描不恢复，仅记一条关闭日志 |
 | `settleDelayMs` | `number` | `15000` | dsh 启动稳定延迟（毫秒），延迟后执行一次启动扫描 |
 | `staggerMs` | `number` | `30000` | 相邻两个待恢复会话的发送间隔（毫秒） |
+| `maxIdleMs` | `number` | `3600000` | 时间窗口（毫秒）：只续接最后活跃距今不超过该时长的会话；超过者记 `stale` 跳过。`0` 关闭窗口（恢复无时间约束的旧行为） |
 
 缺省值已写在插件自带的 `cordis.patch.yml` insert 条目 config 块中，安装时可按需调整。
 
 ## 决策日志
 
-扫描与恢复全程输出结构化日志（`session-resume:` 前缀），每会话一条判定记录：
+扫描与恢复全程输出结构化日志（`session-resume:` 前缀，经 **console** 通道落 `/var/log/dsh-web.log`——`ctx.logger.info` 在 dsh web 下不到日志文件，0.1.1 实战零可见性）。
+
+**只记非平凡决策 + 一行汇总**（0.1.3 起）。实测 1502 个会话里 1189 个落在「子代理来源 / 已归档 / 干净空闲」三类平凡跳过，逐条记是纯噪音（每次启动 1500+ 行）；这三类只计数进汇总行。其余每一项都逐条记——「为什么 X 没被恢复」的答案必须能在日志里直接找到：
 
 ```
-session-resume: 会话 <sessionId> 判定=resume 判据=turn-interrupted 活跃=<ISO 时间> cwd=<会话目录>
+session-resume: 会话 <sessionId> 判定=resume 判据=shutdown-interrupted 活跃=<ISO 时间> cwd=<会话目录>
+session-resume: 会话 <sessionId> 判定=skip 原因=stale 说明=最后活跃距今 95 分钟，超过 maxIdleMs=60 分钟（判据 continuable-failure 命中但不属于本次中断）是否发送恢复=否
 session-resume: 会话 <sessionId> 判定=skip 原因=pending-approval-gate 说明=… 是否发送恢复=否
+session-resume: 会话 <sessionId> 判定=skip 原因=no-user-work 说明=… 是否发送恢复=否
 session-resume: 会话 <sessionId> 恢复发送=sent 消息=<messageId>（合成续接消息经控制器同款准入，来源 user）
 session-resume: 会话 <sessionId> 恢复发送=skip 原因=front-active（回合已在前台活跃）
-session-resume: 启动扫描完成 会话=<n> 待恢复=<m> 读取失败=<k>
+session-resume: 启动扫描完成 会话=1502 评估=832 待恢复=1 读取失败=0 跳过: archived=519 clean-idle=260 no-user-work=18 stale=34 subagent-origin=670
 ```
 
-排障时按会话 id 检索即可还原该会话在本轮启动中的完整判定链。
+汇总行算术：`会话 − 评估 = subagent-origin`（结构性跳过不进规则层）；`评估 = 待恢复 + 其余各跳过原因之和`。排障时按会话 id 检索即可还原该会话在本轮启动中的完整判定链。
 
 ## 与 429 重试策略的分工
 

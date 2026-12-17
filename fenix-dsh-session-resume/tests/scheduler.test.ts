@@ -8,7 +8,12 @@ import { computeResumePlan, startResumeSchedule } from '../src/host/resume.js'
 import type { ScheduleTimer } from '../src/host/resume.js'
 import { RESUME_MESSAGE_TEXT, readSessionTail, scanPendingResumes } from '../src/host/resumeScan.js'
 import type { Context } from '@deepseek-ai/cordis'
-import FenixSessionResume, { DEFAULT_SETTLE_DELAY_MS, DEFAULT_STAGGER_MS, resolveSettings } from '../src/host/index.js'
+import FenixSessionResume, {
+  DEFAULT_MAX_IDLE_MS,
+  DEFAULT_SETTLE_DELAY_MS,
+  DEFAULT_STAGGER_MS,
+  resolveSettings,
+} from '../src/host/index.js'
 import type { DshSessionPersistence, DshWorkspaceRegistry, ResumeAgent, ResumeScanItem, ResumeUserMessage } from '../src/types/seam.js'
 
 /** 手动驱动计时器替身：记录 (delay, callback)，测试按需触发。 */
@@ -38,6 +43,10 @@ function itemOf(sessionId: string, lastActivityMs: number): ResumeScanItem {
 }
 
 const NOOP_LOG = { info: vi.fn(), warn: vi.fn() }
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe('computeResumePlan 错峰时刻表', () => {
   it('相邻间隔 = staggerMs，序保持扫描序（活跃新→旧）', () => {
@@ -231,18 +240,19 @@ describe('扫描层：排序与逐会话决策日志', () => {
         mid: events(2_000),
       }),
       log: NOOP_LOG,
+      nowMs: 3_000,
     })
     expect(result.items.map((entry) => entry.sessionId)).toEqual(['new', 'mid', 'old'])
   })
 
-  it('每个会话各有一条结构化决策日志（判据命中或排除原因）', async () => {
+  it('决策日志只记非平凡项：候选逐条记；archived / clean-idle 不逐条记、只进汇总行', async () => {
     const info: string[] = []
     const log = { info: (message: string) => info.push(message), warn: vi.fn() }
     const userTurn = (time: number) => [
       { seq: 1, type: 'user/message', data: { id: 'm', role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: 'user' } }, time },
       { seq: 2, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } }, time },
     ]
-    await scanPendingResumes({
+    const result = await scanPendingResumes({
       registry: { list: () => [], archivedSessionIds: ['archived-one'] },
       persistence: persistenceOf({
         'interrupted-one': [
@@ -253,15 +263,54 @@ describe('扫描层：排序与逐会话决策日志', () => {
         'archived-one': userTurn(3),
       }),
       log,
+      nowMs: 5,
     })
-    const resumed = info.find((line) => line.includes('interrupted-one') && line.includes('判定=resume'))
-    expect(resumed).toBeTruthy()
-    expect(resumed).toContain('turn-interrupted')
-    expect(info.some((line) => line.includes('clean-one') && line.includes('判定=skip') && line.includes('clean-idle'))).toBe(true)
-    expect(info.some((line) => line.includes('archived-one') && line.includes('判定=skip') && line.includes('archived'))).toBe(true)
+    const perSession = info.filter((line) => line.includes('判定='))
+    expect(perSession).toHaveLength(1)
+    expect(perSession[0]).toContain('interrupted-one')
+    expect(perSession[0]).toContain('判定=resume')
+    expect(perSession[0]).toContain('turn-interrupted')
+    expect(info.some((line) => line.includes('clean-one') || line.includes('archived-one'))).toBe(false)
+    const summary = info.filter((line) => line.includes('启动扫描完成'))
+    expect(summary).toHaveLength(1)
+    // 评估 = 经过规则判定的会话（已归档会话也进规则层，由规则层判 skip archived）；
+    // 会话 − 评估 = 子代理来源的结构性跳过数（本例为 0）。
+    expect(summary[0]).toContain('会话=3')
+    expect(summary[0]).toContain('评估=3')
+    expect(summary[0]).toContain('待恢复=1')
+    expect(summary[0]).toContain('archived=1')
+    expect(summary[0]).toContain('clean-idle=1')
+    expect(result.skips).toEqual({ archived: 1, 'clean-idle': 1 })
   })
 
-  it('子代理来源会话在扫描层结构性跳过', async () => {
+  it('非平凡跳过逐条记日志：no-user-work 与 pending-approval-gate 各一条，并计入汇总', async () => {
+    const info: string[] = []
+    const log = { info: (message: string) => info.push(message), warn: vi.fn() }
+    await scanPendingResumes({
+      registry: { list: () => [] },
+      persistence: persistenceOf({
+        'no-work-one': [
+          { seq: 1, type: 'turn/start', data: { turn: 1 } },
+          { seq: 2, type: 'assistant/message', data: {}, time: 9 },
+        ],
+        'approval-one': [
+          { seq: 1, type: 'user/message', data: { id: 'm', role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: 'user' } }, time: 9 },
+          { seq: 2, type: 'turn/start', data: { turn: 1 } },
+          { seq: 3, type: 'approval/asked', data: { id: 'ap-1' }, time: 9 },
+        ],
+      }),
+      log,
+      nowMs: 10,
+    })
+    expect(info.some((line) => line.includes('no-work-one') && line.includes('原因=no-user-work'))).toBe(true)
+    expect(info.some((line) => line.includes('approval-one') && line.includes('原因=pending-approval-gate'))).toBe(true)
+    const summary = info.find((line) => line.includes('启动扫描完成'))
+    expect(summary).toContain('no-user-work=1')
+    expect(summary).toContain('pending-approval-gate=1')
+  })
+
+  it('子代理来源会话在扫描层结构性跳过（不逐条记，计入汇总 subagent-origin）', async () => {
+    const info: string[] = []
     const persistence = {
       name: 'session-persistence-jsonl',
       list: async () => [{ header: { version: 4, id: 'sub-one', createdAt: 1, isSeeded: false, origin: 'subagent' }, revision: 'r' }],
@@ -269,9 +318,11 @@ describe('扫描层：排序与逐会话决策日志', () => {
         throw new Error('不应打开子代理会话日志')
       },
     } as unknown as DshSessionPersistence
-    const result = await scanPendingResumes({ registry: { list: () => [] }, persistence, log: NOOP_LOG })
+    const result = await scanPendingResumes({ registry: { list: () => [] }, persistence, log: { info: (m) => info.push(m), warn: vi.fn() } })
     expect(result.items).toEqual([])
-    expect(NOOP_LOG.info).toHaveBeenCalledWith(expect.stringContaining('subagent-origin'))
+    expect(info.some((line) => line.includes('sub-one'))).toBe(false)
+    expect(info.some((line) => line.includes('subagent-origin=1'))).toBe(true)
+    expect(result.skips).toEqual({ 'subagent-origin': 1 })
   })
 
   it('readSessionTail 超窗口切片到末尾 TAIL_WINDOW_EVENTS 行', async () => {
@@ -302,6 +353,19 @@ function fakeCtx(overrides: {
   const info: string[] = []
   const warn: string[] = []
   const error: string[] = []
+  /** 插件经 console 通道输出的行（dsh web 下 ctx.logger.info 不到日志文件，
+   * 仓库宿主插件一律走 console；此数组专门断言该通道）。 */
+  const consoleLines: string[] = []
+  const spyConsole = (level: 'info' | 'warn' | 'error', sink: string[]) => {
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      const line = String(args.at(-1))
+      sink.push(line)
+      consoleLines.push(line)
+    })
+  }
+  spyConsole('info', info)
+  spyConsole('warn', warn)
+  spyConsole('error', error)
   const take = (args: unknown[]) => String(args.at(-1))
   const effects: Array<() => void> = []
   const ctx = {
@@ -323,8 +387,145 @@ function fakeCtx(overrides: {
     sessionPersistence: overrides.persistence,
     agents: overrides.agents,
   } as unknown as Context
-  return { ctx, logs: { info, warn, error }, effects }
+  return { ctx, logs: { info, warn, error }, consoleLines, effects }
 }
+
+describe('扫描层：maxIdleMs 时间窗口（只续接「倒下时正在跑」的会话）', () => {
+  const NOW = 1_700_000_000_000
+  const MIN = 60_000
+
+  function persistenceOf(eventsBySession: Record<string, unknown[]>): DshSessionPersistence {
+    return {
+      name: 'session-persistence-jsonl',
+      list: async () =>
+        Object.keys(eventsBySession).map((id) => ({
+          header: { version: 4, id, createdAt: 1, isSeeded: false },
+          revision: 'rev',
+          eventCount: (eventsBySession[id] as unknown[]).length,
+        })),
+      open: async (id: string) => ({
+        id,
+        header: { version: 4, id, createdAt: 1, isSeeded: false },
+        access: 'read' as const,
+        read: async () => ({ events: eventsBySession[id] as never[] }),
+        close: async () => undefined,
+      }),
+    }
+  }
+
+  const interrupted = (lastTime: number) => [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    {
+      seq: 2,
+      type: 'user/message',
+      data: { id: 'm', role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: 'user' } },
+      time: lastTime,
+    },
+  ]
+
+  it('最后活跃超过 maxIdleMs 的待恢复会话跳过（原因 stale），不进清单；窗口内的照常进清单', async () => {
+    const info: string[] = []
+    const log = { info: (message: string) => info.push(message), warn: vi.fn() }
+    const result = await scanPendingResumes({
+      registry: { list: () => [] },
+      persistence: persistenceOf({ 'fresh-one': interrupted(NOW - 30 * MIN), 'old-one': interrupted(NOW - 90 * MIN) }),
+      log,
+      maxIdleMs: 60 * MIN,
+      nowMs: NOW,
+    })
+    expect(result.items.map((entry) => entry.sessionId)).toEqual(['fresh-one'])
+    expect(result.evaluated).toBe(2)
+    expect(result.readFailures).toBe(0)
+    const staleLine = info.find((line) => line.includes('old-one') && line.includes('判定=skip'))
+    expect(staleLine).toBeTruthy()
+    expect(staleLine).toContain('原因=stale')
+    expect(info.some((line) => line.includes('fresh-one') && line.includes('判定=resume'))).toBe(true)
+  })
+
+  it('可继续失败收尾的陈旧会话同样受窗口约束（429 结尾但一个月前 → stale）', async () => {
+    const events = [
+      {
+        seq: 1,
+        type: 'user/message',
+        data: { id: 'm', role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: 'user' } },
+        time: NOW - 30 * 24 * 60 * MIN,
+      },
+      {
+        seq: 2,
+        type: 'turn/end',
+        data: { turn: 1, reason: { kind: 'error', error: { code: 'RATE_LIMIT', message: '429' } } },
+        time: NOW - 30 * 24 * 60 * MIN,
+      },
+    ]
+    const result = await scanPendingResumes({
+      registry: { list: () => [] },
+      persistence: persistenceOf({ 'month-old-429': events }),
+      log: NOOP_LOG,
+      nowMs: NOW,
+    })
+    expect(result.items).toEqual([])
+  })
+
+  it('优雅停机收尾（aborted/disposed）：窗口内 → 进清单；超窗 → stale 跳过', async () => {
+    const disposedByShutdown = (lastTime: number) => [
+      {
+        seq: 1,
+        type: 'user/message',
+        data: { id: 'm', role: 'user', content: [{ type: 'text', text: '跑任务' }], source: { kind: 'user' } },
+        time: lastTime,
+      },
+      {
+        seq: 2,
+        type: 'turn/end',
+        data: { turn: 1, reason: { kind: 'aborted', reason: { kind: 'disposed' } } },
+        time: lastTime,
+      },
+    ]
+    const inside = await scanPendingResumes({
+      registry: { list: () => [] },
+      persistence: persistenceOf({ 'shutdown-fresh': disposedByShutdown(NOW - 2 * MIN) }),
+      log: NOOP_LOG,
+      nowMs: NOW,
+    })
+    expect(inside.items.map((entry) => entry.sessionId)).toEqual(['shutdown-fresh'])
+    const outside = await scanPendingResumes({
+      registry: { list: () => [] },
+      persistence: persistenceOf({ 'shutdown-old': disposedByShutdown(NOW - 3 * 60 * MIN) }),
+      log: NOOP_LOG,
+      nowMs: NOW,
+    })
+    expect(outside.items).toEqual([])
+  })
+
+  it('maxIdleMs=0 关闭时间窗口（旧行为：陈旧会话仍进清单）', async () => {
+    const result = await scanPendingResumes({
+      registry: { list: () => [] },
+      persistence: persistenceOf({ 'old-one': interrupted(NOW - 90 * MIN) }),
+      log: NOOP_LOG,
+      maxIdleMs: 0,
+      nowMs: NOW,
+    })
+    expect(result.items.map((entry) => entry.sessionId)).toEqual(['old-one'])
+  })
+
+  it('缺省 maxIdleMs = 60 分钟（deps 未传时生效，与 settings 缺省同源）', async () => {
+    expect(DEFAULT_MAX_IDLE_MS).toBe(60 * MIN)
+    const justInside = await scanPendingResumes({
+      registry: { list: () => [] },
+      persistence: persistenceOf({ 'inside': interrupted(NOW - 59 * MIN) }),
+      log: NOOP_LOG,
+      nowMs: NOW,
+    })
+    expect(justInside.items.map((entry) => entry.sessionId)).toEqual(['inside'])
+    const justOutside = await scanPendingResumes({
+      registry: { list: () => [] },
+      persistence: persistenceOf({ 'outside': interrupted(NOW - 61 * MIN) }),
+      log: NOOP_LOG,
+      nowMs: NOW,
+    })
+    expect(justOutside.items).toEqual([])
+  })
+})
 
 describe('插件装配：enabled=false 零动作与稳定延迟', () => {
   const registry = { list: () => [] }
@@ -335,6 +536,14 @@ describe('插件装配：enabled=false 零动作与稳定延迟', () => {
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(list).not.toHaveBeenCalled()
     expect(logs.info.some((line) => line.includes('enabled=false'))).toBe(true)
+    plugin.stop()
+  })
+
+  it('实证缺陷：决策日志必须经 console 通道输出（ctx.logger.info 在 dsh web 下不到日志文件，首次实战零可见性）', async () => {
+    const { ctx, consoleLines } = fakeCtx({ registry: { list: () => [] } as unknown as DshWorkspaceRegistry })
+    const plugin = new FenixSessionResume(ctx, { enabled: false })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(consoleLines.some((line) => line.includes('enabled=false'))).toBe(true)
     plugin.stop()
   })
 
@@ -349,15 +558,21 @@ describe('插件装配：enabled=false 零动作与稳定延迟', () => {
     expect(list).not.toHaveBeenCalled() // stop 后稳定延迟不再触发扫描
   })
 
-  it('缺省配置：settle 15000 / stagger 30000 / enabled true', () => {
+  it('缺省配置：settle 15000 / stagger 30000 / maxIdle 3600000 / enabled true', () => {
     expect(DEFAULT_SETTLE_DELAY_MS).toBe(15_000)
     expect(DEFAULT_STAGGER_MS).toBe(30_000)
-    expect(resolveSettings(null)).toEqual({ enabled: true, settleDelayMs: 15_000, staggerMs: 30_000 })
-    expect(resolveSettings({ enabled: false, settleDelayMs: -5, staggerMs: Number.NaN })).toEqual({
+    expect(resolveSettings(null)).toEqual({ enabled: true, settleDelayMs: 15_000, staggerMs: 30_000, maxIdleMs: 3_600_000 })
+    expect(resolveSettings({ enabled: false, settleDelayMs: -5, staggerMs: Number.NaN, maxIdleMs: -1 })).toEqual({
       enabled: false,
       settleDelayMs: 15_000,
       staggerMs: 30_000,
+      maxIdleMs: 3_600_000,
     })
+  })
+
+  it('maxIdleMs=0 合法（关闭时间窗口），正数原样生效', () => {
+    expect(resolveSettings({ maxIdleMs: 0 }).maxIdleMs).toBe(0)
+    expect(resolveSettings({ maxIdleMs: 5 * 60_000 }).maxIdleMs).toBe(300_000)
   })
 
   it('服务缝漂移（缺 sessionPersistence）显式停用，不启动扫描', async () => {
@@ -403,7 +618,7 @@ describe('端到端装配（假服务缝全链路）', () => {
       persistence,
       sessionController: { resolveAgent },
     })
-    const plugin = new FenixSessionResume(ctx, { enabled: true, settleDelayMs: 10, staggerMs: 0 })
+    const plugin = new FenixSessionResume(ctx, { enabled: true, settleDelayMs: 10, staggerMs: 0, maxIdleMs: 0 })
     await vi.advanceTimersByTimeAsync(500)
     expect(resolveAgent).toHaveBeenCalledWith('session-A')
     // 缺省消息工厂经动态 import 装配（模块加载不随假计时器推进），轮询等待。

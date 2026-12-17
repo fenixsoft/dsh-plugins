@@ -11,6 +11,7 @@ import {
   hasPendingApprovalGate,
   hasQueuedUserMessage,
   isContinuableFailure,
+  isShutdownInterruption,
   isTurnOpen,
   lastTurnEnd,
 } from '../src/shared/resumeRules.js'
@@ -190,6 +191,55 @@ describe('判据 3：未消费排队用户消息', () => {
       ev('agent/inbox/spliced', { target: 'next-turn', inserted: 'garbage' }),
     ]
     expect(hasQueuedUserMessage(events)).toBe(false)
+  })
+})
+
+describe('判据 4：停机打断的回合收尾（真实重启/崩溃的唯一形态）', () => {
+  // 实证（2026-12-17 dsh web 重启）：优雅停机经 dsh-agent-loop
+  // `cancel({ kind: 'disposed' }, { keepInbox: true })` 把运行中回合收尾为
+  // turn/end {kind:'aborted', reason:{kind:'disposed'}}；进程被硬杀后 dsh-session
+  // 打开日志时经 interruptedTurnClosers 合成 turn/end {kind:'interrupted'}。
+  // 两条路径都把回合"关闭"成非 error 收尾——原判据 1（开放回合）在真实重启下
+  // 永不命中，会话被判 clean-idle 跳过。这不是用户的本意停止，MUST 识别为待恢复。
+
+  it('spec 实证：优雅停机收尾 aborted/disposed → 待恢复（判据 shutdown-interrupted）', () => {
+    const events = [
+      userMessage(),
+      ev('turn/start', { turn: 7 }),
+      assistantMessage(),
+      turnEnd({ kind: 'aborted', reason: { kind: 'disposed' } }),
+    ]
+    expect(evaluateResumeTail({ events })).toMatchObject({ kind: 'resume', criteria: ['shutdown-interrupted'] })
+  })
+
+  it('崩溃恢复合成收尾 interrupted → 待恢复', () => {
+    const events = [userMessage(), ev('turn/start', { turn: 7 }), assistantMessage(), turnEnd({ kind: 'interrupted' })]
+    expect(evaluateResumeTail({ events })).toMatchObject({ kind: 'resume', criteria: ['shutdown-interrupted'] })
+  })
+
+  it('用户自己点停止 aborted/user 仍排除（clean-idle，不代替用户决定）', () => {
+    const events = [userMessage(), ev('turn/start', { turn: 7 }), turnEnd({ kind: 'aborted', reason: { kind: 'user' } })]
+    expect(evaluateResumeTail({ events })).toMatchObject({ kind: 'skip', reason: 'clean-idle' })
+  })
+
+  it('isShutdownInterruption 只认 aborted/disposed 与 interrupted；其它子因/completed/缺 reason 为假', () => {
+    expect(isShutdownInterruption(turnEnd({ kind: 'aborted', reason: { kind: 'disposed' } }))).toBe(true)
+    expect(isShutdownInterruption(turnEnd({ kind: 'interrupted' }))).toBe(true)
+    expect(isShutdownInterruption(turnEnd({ kind: 'aborted', reason: { kind: 'user' } }))).toBe(false)
+    expect(isShutdownInterruption(turnEnd({ kind: 'aborted', reason: { kind: 'system' } }))).toBe(false)
+    expect(isShutdownInterruption(turnEnd({ kind: 'aborted' }))).toBe(false)
+    expect(isShutdownInterruption(turnEnd({ kind: 'completed' }))).toBe(false)
+    expect(isShutdownInterruption(turnEnd({}))).toBe(false)
+  })
+
+  it('停机打断 + 未消费排队用户消息 → 两判据并存', () => {
+    const events = [
+      userMessage(),
+      ev('turn/start', { turn: 7 }),
+      turnEnd({ kind: 'interrupted' }),
+      inboxSplice('next-turn', [{ source: { kind: 'user' }, content: [] }]),
+    ]
+    expect(evaluateResumeTail({ events })).toMatchObject({ kind: 'resume', criteria: ['queued-user-message', 'shutdown-interrupted'] })
   })
 })
 

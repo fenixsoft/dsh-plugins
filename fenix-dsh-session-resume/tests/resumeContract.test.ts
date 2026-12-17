@@ -5,12 +5,16 @@
  * 合成消息契约（固定模板、非空、来源 user）。
  */
 import { existsSync } from 'node:fs'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import FenixSessionResume, { SERVICE_NAME } from '../src/host/index.js'
 import { RESUME_MESSAGE_TEXT, createDefaultResumeMessage } from '../src/host/resumeScan.js'
 import { startResumeSchedule } from '../src/host/resume.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { DshSessionPersistence, DshWorkspaceRegistry, ResumeUserMessage } from '../src/types/seam.js'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe('装载契约：static inject 声明', () => {
   it('static inject = workspaceRegistry + sessionPersistence（逐名守卫）', () => {
@@ -104,6 +108,11 @@ describe('构建产物契约（lib 不入库，源文件存在性守卫）', () 
  */
 function cordisFaithfulCtx(staticInject: readonly string[], services: Record<string, unknown>) {
   const logs = { info: [] as string[], warn: [] as string[], error: [] as string[] }
+  // 插件日志走 console 通道（dsh web 下 ctx.logger.info 不到日志文件）：桩把
+  // console 输出并入同一记录面，通道无关的既有断言继续成立。
+  vi.spyOn(console, 'info').mockImplementation((...args: unknown[]) => void logs.info.push(String(args.at(-1))))
+  vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => void logs.warn.push(String(args.at(-1))))
+  vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void logs.error.push(String(args.at(-1))))
   const disposers: Array<() => void> = []
   let scope: ReadonlySet<string> = new Set()
   const target: Record<string | symbol, unknown> = {
@@ -186,7 +195,7 @@ describe('定时器回调链 without-inject 契约（BUG-01 回归守卫）', ()
       sessionController: { resolveAgent },
       agents: { get: () => undefined },
     })
-    const plugin = new FenixSessionResume(ctx, { enabled: true, settleDelayMs: 10, staggerMs: 0 })
+    const plugin = new FenixSessionResume(ctx, { enabled: true, settleDelayMs: 10, staggerMs: 0, maxIdleMs: 0 })
     await vi.waitFor(() => expect(followup).toHaveBeenCalledTimes(1), { timeout: 5_000 })
     expect(resolveAgent).toHaveBeenCalledWith('session-A')
     expect(logs.error).toEqual([])
@@ -202,7 +211,7 @@ describe('定时器回调链 without-inject 契约（BUG-01 回归守卫）', ()
       sessionController: { resolveAgent },
       agents: { get: (id: string) => (id === 'session-A' ? { status: 'running' as const } : undefined) },
     })
-    const plugin = new FenixSessionResume(ctx, { enabled: true, settleDelayMs: 10, staggerMs: 0 })
+    const plugin = new FenixSessionResume(ctx, { enabled: true, settleDelayMs: 10, staggerMs: 0, maxIdleMs: 0 })
     await vi.waitFor(
       () => expect(logs.info.some((line) => line.includes('front-active'))).toBe(true),
       { timeout: 5_000 }
@@ -221,7 +230,7 @@ describe('定时器回调链 without-inject 契约（BUG-01 回归守卫）', ()
       sessionPersistence: interruptedPersistence('session-A'),
       sessionController: { resolveAgent },
     })
-    const plugin = new FenixSessionResume(ctx, { enabled: true, settleDelayMs: 10, staggerMs: 0 })
+    const plugin = new FenixSessionResume(ctx, { enabled: true, settleDelayMs: 10, staggerMs: 0, maxIdleMs: 0 })
     await vi.waitFor(() => expect(followup).toHaveBeenCalledTimes(1), { timeout: 5_000 })
     expect(logs.error).toEqual([])
     plugin.stop()

@@ -3,7 +3,7 @@
  *
  * - 插件形态：默认导出 cordis 插件服务类（对齐 fenix-dsh-session-grouper
  *   先例），loader 条目按包名装载，config 键 `enabled` / `settleDelayMs` /
- *   `staggerMs` 可省略（缺省见 resolveSettings）。
+ *   `staggerMs` / `maxIdleMs` 可省略（缺省见 resolveSettings）。
  * - `static inject = ['workspaceRegistry', 'sessionPersistence']`：真机装载
  *   缝（缺声明时插件 fiber 的 store 链上服务未在位，cordis 代理构造期即抛
  *   cannot get property … without inject → loader「1 entry did not activate」，
@@ -35,25 +35,28 @@ import type {
   ResumeScanItem,
   SessionId,
 } from '../types/seam.js'
-import { createDefaultResumeMessage, scanPendingResumes } from './resumeScan.js'
+import { createDefaultResumeMessage, DEFAULT_MAX_IDLE_MS, scanPendingResumes } from './resumeScan.js'
 import type { ScanLogger } from './resumeScan.js'
 import { startResumeSchedule } from './resume.js'
 import type { ResumeScheduleHandle } from './resume.js'
 
 /** 本插件注册为 cordis 服务的名字（诊断/日志定位用）。 */
 export const SERVICE_NAME = 'fenix-dsh-session-resume'
+export { DEFAULT_MAX_IDLE_MS }
 
 /** 配置输入（loader config 原始形态）。 */
 export interface ResumeConfigInput {
   readonly enabled?: boolean
   readonly settleDelayMs?: number
   readonly staggerMs?: number
+  readonly maxIdleMs?: number
 }
 
 export interface ResumeSettings {
   readonly enabled: boolean
   readonly settleDelayMs: number
   readonly staggerMs: number
+  readonly maxIdleMs: number
 }
 
 export const DEFAULT_SETTLE_DELAY_MS = 15_000
@@ -70,7 +73,12 @@ export function resolveSettings(config: ResumeConfigInput | null | undefined): R
     typeof config?.staggerMs === 'number' && Number.isFinite(config.staggerMs) && config.staggerMs >= 0
       ? config.staggerMs
       : DEFAULT_STAGGER_MS
-  return { enabled, settleDelayMs, staggerMs }
+  // `0` 是合法值（关闭时间窗口），故条件是 >= 0 而非 > 0。
+  const maxIdleMs =
+    typeof config?.maxIdleMs === 'number' && Number.isFinite(config.maxIdleMs) && config.maxIdleMs >= 0
+      ? config.maxIdleMs
+      : DEFAULT_MAX_IDLE_MS
+  return { enabled, settleDelayMs, staggerMs, maxIdleMs }
 }
 
 /**
@@ -213,10 +221,13 @@ export default class FenixSessionResume extends Service {
     try {
       const registry = this.ctx.workspaceRegistry as DshWorkspaceRegistry
       const persistence = this.ctx.sessionPersistence as DshSessionPersistence
-      const result = await scanPendingResumes({ registry, persistence, log: this.logFacade() })
-      this.logInfo(
-        `session-resume: 启动扫描完成 会话=${result.evaluated} 待恢复=${result.items.length} 读取失败=${result.readFailures}`
-      )
+      const result = await scanPendingResumes({
+        registry,
+        persistence,
+        log: this.logFacade(),
+        maxIdleMs: this.settings.maxIdleMs,
+      })
+      // 汇总行由扫描层输出（含跳过明细）；此处只负责有无候选的分流。
       if (result.items.length === 0) return
       // await 扫描期间 stop() 可能已执行并清空 scheduleHandle：此处复查
       // stopped，避免把卸载后的错峰恢复调度重新挂回（此后无人 stop）。
@@ -260,27 +271,20 @@ export default class FenixSessionResume extends Service {
     return { info: (m) => this.logInfo(m), warn: (m) => this.logWarn(m) }
   }
 
+  // 日志通道：console.*。实证（2026-12-17 dsh web 0.2.2-rc.5 首次实战）：插件的
+  // 决策日志原走 ctx.logger.info，dsh web 下该级别不到进程日志（/var/log/
+  // dsh-web.log 全程零条 ctx.logger.info 输出，官方 dsh-schedule 也只用 warn），
+  // 扫描跑了却零可见性。仓库宿主插件（fenix-dsh-auth / fenix-skill-provider）
+  // 一律 console 输出且确实落盘，本插件与之同通道。
   private logWarn(message: string): void {
-    try {
-      this.ctx.logger.warn('%s', message)
-    } catch {
-      console.warn(message)
-    }
+    console.warn(message)
   }
 
   private logError(message: string): void {
-    try {
-      this.ctx.logger.error('%s', message)
-    } catch {
-      console.error(message)
-    }
+    console.error(message)
   }
 
   private logInfo(message: string): void {
-    try {
-      this.ctx.logger.info('%s', message)
-    } catch {
-      console.info(message)
-    }
+    console.info(message)
   }
 }

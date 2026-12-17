@@ -11,7 +11,12 @@
  *   2. continuable-failure 可继续失败收尾：最后一个 turn/end 以 error 结束
  *      且错误码 ∈ 可继续集合（与 dsh-llm 重试域的可继续失败集一致）；
  *   3. queued-user-message 存在未消费的排队用户消息（agent/inbox/spliced
- *      投影折叠后 next-turn/next-step 仍有 source.kind === 'user' 的消息）。
+ *      投影折叠后 next-turn/next-step 仍有 source.kind === 'user' 的消息）；
+ *   4. shutdown-interrupted 停机打断的回合收尾：最后一个 turn/end 为
+ *      {kind:'aborted', reason:{kind:'disposed'}}（优雅停机）或 {kind:'interrupted'}
+ *      （崩溃恢复合成）——harness 自己关闭了运行中的回合，不是用户停止。
+ *      实证：真实重启/崩溃只会产生这两种收尾，判据 1 的「开放回合」形态在
+ *      重启后并不存在，没有本判据插件对真实重启零恢复。
  *
  * 排除（MUST NOT 恢复，各带原因）：
  *   - archived             已归档会话；
@@ -45,7 +50,11 @@ export const CONTINUABLE_ERROR_CODES: ReadonlySet<string> = new Set([
 ])
 
 /** 命中的判据类别。 */
-export type ResumeCriterion = 'turn-interrupted' | 'continuable-failure' | 'queued-user-message'
+export type ResumeCriterion =
+  | 'turn-interrupted'
+  | 'continuable-failure'
+  | 'queued-user-message'
+  | 'shutdown-interrupted'
 
 /** 排除原因（结构化，进决策日志）。 */
 export type SkipReason = 'archived' | 'pending-approval-gate' | 'no-user-work' | 'clean-idle'
@@ -113,6 +122,29 @@ export function isContinuableFailure(turnEnd: ResumeSessionEvent): boolean {
 }
 
 /**
+ * turn/end 是否为「停机打断」的收尾——harness 自己把运行中的回合关掉了，
+ * 不是用户的本意停止，工作没做完：
+ *   - `{kind:'aborted', reason:{kind:'disposed'}}`：优雅停机。dsh-agent-loop 在
+ *     发起方 scope 释放时 `cancel({ kind: 'disposed' }, { keepInbox: true })`
+ *     ——inbox 特意保留，语义就是「可续」；
+ *   - `{kind:'interrupted'}`：崩溃恢复。进程被硬杀后日志停在开放回合，
+ *     dsh-session 打开时经 interruptedTurnClosers 合成此收尾。
+ * 用户自己点停止走 `{kind:'aborted', reason:{kind:'user'}}`，MUST NOT 命中。
+ *
+ * 实证（2026-12-17 dsh web 重启）：两条路径都把回合"关闭"成非 error 收尾，
+ * 判据 1（开放回合）在真实重启下永不命中——没有本判据，插件对真实重启零恢复。
+ */
+export function isShutdownInterruption(turnEnd: ResumeSessionEvent): boolean {
+  const reason = dataOf(turnEnd).reason
+  if (reason === null || typeof reason !== 'object') return false
+  const record = reason as Record<string, unknown>
+  if (record.kind === 'interrupted') return true
+  if (record.kind !== 'aborted') return false
+  const sub = record.reason
+  return sub !== null && typeof sub === 'object' && (sub as Record<string, unknown>).kind === 'disposed'
+}
+
+/**
  * 存在未消费的排队用户消息：折叠 agent/inbox/spliced 事件得到重启时刻的
  * inbox 投影，next-turn/next-step 仍有 source.kind === 'user' 的消息。
  */
@@ -177,7 +209,10 @@ export function evaluateResumeTail(input: ResumeTailInput): ResumeVerdict {
     if (hasAcceptedUserWork(events)) criteria.push('turn-interrupted')
   } else {
     const turnEnd = lastTurnEnd(events)
-    if (turnEnd !== undefined && isContinuableFailure(turnEnd)) criteria.push('continuable-failure')
+    if (turnEnd !== undefined) {
+      if (isContinuableFailure(turnEnd)) criteria.push('continuable-failure')
+      if (isShutdownInterruption(turnEnd)) criteria.push('shutdown-interrupted')
+    }
   }
   if (criteria.length > 0) {
     return { kind: 'resume', criteria, detail: `命中判据：${criteria.join(' + ')}` }

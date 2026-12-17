@@ -12,3 +12,4 @@
         enabled: true
         settleDelayMs: 15000
         staggerMs: 30000
+        maxIdleMs: 3600000
