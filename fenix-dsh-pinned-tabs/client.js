@@ -628,15 +628,21 @@
 			 * 不改变顶层实例「上次会话」语义。对比还原（2026-12-17）：仅当现值仍是我们写入的值才还原——
 			 * 顶层 restoreSelection / 用户切换会话会 write-back 该键，此时以顶层为准、不再用旧值覆写。 */
 			var SEED_KEY = 'dsh.sessions.current'
-			var seedRestore = { prev: undefined, written: undefined, timer: null }
+			/* 还原记忆按「每次预置」独立取原值（2026-12-18 修正）：此前 prev 只取一次（hasPrev 缺席）且 null 视为无原值——第二次预置会
+			 * 还原成更早的原值，预置前无键时永不还原；实测固定 / 补建备用后共享键长期停在备用实例的空白会话（seedNeutral），
+			 * 刷新时顶层恢复成「新会话」而不是用户最后看的会话。现在：原值只随一次预置记忆、还原后即作废；null 原值 → 移除键。 */
+			var seedRestore = { hasPrev: false, prev: undefined, written: undefined, timer: null }
+			function rememberSeedPrev() { seedRestore.prev = localStorage.getItem(SEED_KEY); seedRestore.hasPrev = true }
 			function scheduleSeedRestore() {
 				if (seedRestore.timer) clearTimeout(seedRestore.timer)
 				seedRestore.timer = setTimeout(function () {
 					seedRestore.timer = null
 					try {
-						if (seedRestore.prev === undefined || seedRestore.prev === null) return
-						if (localStorage.getItem(SEED_KEY) !== seedRestore.written) return
-						localStorage.setItem(SEED_KEY, seedRestore.prev)
+						if (!seedRestore.hasPrev) return
+						seedRestore.hasPrev = false /* 原值只用一次：无论现值是否仍是我们写入的值，记忆都不再复用 */
+						if (localStorage.getItem(SEED_KEY) !== seedRestore.written) return /* 期间有他人写入（顶层 write-back / 用户切换）：以现值为准 */
+						if (seedRestore.prev === null) localStorage.removeItem(SEED_KEY) /* 预置前无键 → 还原为无键 */
+						else localStorage.setItem(SEED_KEY, seedRestore.prev)
 					} catch (e) { /* 零异常 */ }
 				}, 8000)
 				registry.pollTimers.push(seedRestore.timer)
@@ -678,7 +684,7 @@
 					var tgt = targetOf(id)
 					if (tgt.indexOf('session:') !== 0) return
 					var sid = tgt.slice(8)
-					if (seedRestore.prev === undefined) seedRestore.prev = localStorage.getItem(SEED_KEY) // 首次预置前记住原值，嵌入实例启动完成后还原
+					if (!seedRestore.hasPrev) rememberSeedPrev() // 本次预置前记住原值（已记忆则沿用：连续预置还原到首个原值），嵌入实例启动完成后还原
 					seedSessionId(sid, frame)
 				} catch (e) { /* 存储不可用：走既有守卫 */ }
 			}
@@ -705,7 +711,7 @@
 					try { curId = curRaw ? JSON.parse(curRaw).sessionId : null } catch (e) { curId = null }
 					var row = curId ? sessionMeta.byId[curId] : null
 					if (row && row.blank) { startSeedHold(curRaw, frame); return } // 已指向空白会话：只需保持
-					if (seedRestore.prev === undefined) seedRestore.prev = curRaw
+					if (!seedRestore.hasPrev) rememberSeedPrev()
 					var blank = findBlankSessionId(row && row.cwd)
 					var want = blank ? JSON.stringify({ sessionId: blank }) : null
 					writeSeedRaw(want)
