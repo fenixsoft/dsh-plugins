@@ -35,7 +35,7 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 
 - 38px 栏 = 34px 固定图标引导区 + 页签序列 + 尾部「页签数 + ▾」；空态缩为 30px 提示行（三种固定方式 + 「关闭才销毁」语义），尾部隐藏。页签 76–240px 弹性收缩 + 省略号标题 + 状态点 + 关闭 ×（hover / 活动 / 有状态点时可见）；活动页签底色与主区融合、顶部 2px 品牌色短线；横向滚动隐藏滚动条。▾ 打开「全部页签」列表（标题 + 状态点 + 当前标记，点击激活）。页签右键菜单（自绘，页签栏是插件自有 React 元素）：关闭页签 / 关闭其他 / 关闭右侧全部。页签内 HTML5 拖动排序（中点判定 + 指示线），顺序变更即时持久化。
 - **状态点**（8px，与会话目录同源）：待处理（`pendingInteraction`：approval / plan-review / question）= 琥珀静态；运行中（`running`）= 绿色脉冲；刚完成（`completionUnread`）= 品牌色静态；其余不渲染。优先级照抄官方 `sessionStatuses`（待处理 > 运行中 > 刚完成）；功能页签无状态点；随官方推送实时更新，零轮询。
-- **与官方导航共存分流**（不拦截官方点击）：订阅当前会话（`sessions.list` 的 `retainedBy.mainView > 0`）与 `activePanelId`（`layout.panelInfo`）——变为已固定目标 → 激活该页签（主面板保持隐藏）；变为非固定目标 → 全部失活（主区回官方视图，页签栏常驻）。**目录首推就绪前的首个快照只作基线不触发**（防刷新恢复被启动导航冲掉）；页签激活不反向改写官方选中。
+- **与官方导航共存分流**（不拦截官方点击）：订阅当前会话（`sessions.list` 的 `retainedBy.mainView > 0`）与 `activePanelId`（`layout.panelInfo`）——变为已固定目标 → 激活该页签（主面板保持隐藏）；变为非固定目标 → 全部失活（主区回官方视图，页签栏常驻）。**目录首推就绪前的首个快照只作基线不触发**（防刷新恢复被启动导航冲掉）；页签激活不反向改写官方选中。**服务级导航让位**（2026-12-18）：`layout.selectPanel` / `uiWorkspace.openSession / startSession / openWorkspace` 被包装——有页签活动时任何主区导航请求先「目标已固定 → 激活对应页签，否则回主视图」再走原方法，补齐共存分流的两类盲区（目标已是官方当前：新会话复用空白会话、官方面板已是目标面板时 bridge `navigatePanel` 同面板空转；不经侧栏行的入口：工作区行「+」、深链 / 后退前进、其它插件的服务调用）。让位逻辑挂在页面级持有者 `window.__fdxPinnedTabsHolder.yieldTo` 上：bridge 装配时捕获本插件的 `selectPanel` 包装作为 `original` 直调，条目热重载后旧包装仍在调用链里，经持有者转发落到当前存活实例。**启动期不让位窗口**（恢复完成后 8s）：官方启动恢复与 bridge boot 落点（`startSession`、按自身写回的地址栏回放 `openSession`）不是用户意图，窗口内服务级导航与共存分流只更新基线，不冲掉刷新恢复的活动页签。
 
 ### 持久化与恢复
 
@@ -236,9 +236,11 @@ live 实测：固定后会话页签 → `[主视图「新会话」| 会话页签
 
 **机制**：官方会话行的绿点（完成未读）是 `dsh-client-ui-session` 的**客户端本地集合** `completionUnread`，不是 Host 状态；消除条件 `isMain(id)` = `retainedBy.mainView > 0`（会话被**顶层**主视图持有）。官方点会话行 = `openSession` → 顶层主视图持有 → 绿点消失。页签会话在 iframe 内打开，顶层的 `isMain` 不成立，绿点不会消。
 
-**修复**：store 订阅里，活动页签为会话时，顶层 `ctx.sessions.retain(id, { source: 'mainView' })` 持有一个引用（官方状态机即视为「已查看」，与点会话行同义），离开活动态 / 关闭页签 / 插件卸载时 `release()`。不渲染、不改变官方主面板选中，仅影响本地提醒标记。
+**修复（2026-12-16）**：store 订阅里，活动页签为会话时，顶层 `ctx.sessions.retain(id, { source: 'mainView' })` 持有一个引用（官方状态机即视为「已查看」，与点会话行同义），离开活动态 / 关闭页签 / 插件卸载时 `release()`。不渲染、不改变官方主面板选中，仅影响本地提醒标记。
 
 **实测（live）**：会话在后台完成 → 行出现 `done` 绿点 → 固定为页签（固定即激活）→ 1.6s 内行与页签的绿点均消除；非活动页签不持有引用，绿点保留到点开它。同批修正：加载占位图标误用 React `createElement` 返回值 `appendChild`（TypeError 中断 `applyActiveState` 致 iframe 未挂载），改为纯 DOM `createElementNS`。
+
+**2026-12-18 修正为「瞬时持有」**：上面的常驻持有是「工作区跳转失灵」的根因（见下节）——官方把「目录中首个 `mainView>0` 的行」当当前会话的唯一事实源，常驻持有让页签会话成为第二个持有者。现改为 `retain` 后**立即 `release`**：`completionUnread` 的清除只在 `retain` 触发的同步目录通知链里落地（`dsh-client-ui-session` `reconcileStatus`：`isMain → completionUnread.delete`，其订阅早于本插件），引用不留。安全判据 `ackSafe`：持有期间「首个持有者」仍须是官方当前会话 M（M 存在且目录序在页签会话之前）才做，否则跳过（提醒保留）——bridge URL 路由器在同一通知链里按首个持有者 push 地址栏，不安全时瞬时持有会多出一条历史条目。页签活动期间该会话再次完成（`running→stop` 又标记未读）时经 `uiSession.sessionStatus` 订阅重做一次；目录订阅内按安全判据重试（官方当前会话尚未落地时先跳过）。
 
 ### 内存缺陷修复：主线程冻死 + 隐藏重复渲染（2026-12-17）
 
@@ -258,6 +260,26 @@ live 实测：固定后会话页签 → `[主视图「新会话」| 会话页签
 4. 嵌入导航守卫的「选中对但标题不符」宽限 3s → 8s：大会话视图渲染 2–3s+，3s 会误判重开，触发官方 sidebar-right 引用释放竞争（`Sidebar Session opening failed: Session reference … is released`）。
 
 **实测（隔离 profile `DSH_HOME=/root/.fenix-verify/dsh-web-home-ptbmem`、端口 3446、headless Chrome 151、playwright 驱动，断言取运行时实测值 + 条件轮询；脚本与结果 `.fenix/verify-evidence/fix-pinned-tabs-memory/`）**：A 顶层恢复 1.3MB 会话 → 隐藏 spare 停在空白页（标题 `DeepSeek Harness`、1318 节点）、顶层照常恢复、共享键 8s 后还原原值；B 真实 14.6MB 会话刷新恢复 → 页签 iframe 直接挂载渲染（4330 节点、标题正确）、主线程 12s 探针最大 ping 119ms 零超时、spare 仍空白；C 普通会话页签照常；E 14.6MB + 1.3MB 两页签混合恢复均就绪、spare 空白；全部零插件错误。14.6MB 会话三场景（无页签 / 仅页签 / 主视图 + 页签）均 2s 打开、RSS ≈1.16GB。修复前对照：A 中 spare 标题为上次会话标题；B 中页面 `evaluate` 120s 不返回（主线程冻死）。
+
+### 工作区跳转失灵修复（2026-12-18，用户报障：页签活动时点新会话 / 未固定会话 / 工作区标题「没反应」）
+
+**现象（live）**：① 点「新会话」或某个未固定会话，无法跳转，只在下方页签栏切换；② 点工作区标题本该回项目 SPEC 列表，没有任何反应；③ 功能区点击正常（在主视图页签打开）；刷新后恢复正常，过一会又复现。
+
+**根因（live 真机实证，`.fenix/verify-evidence/fix-pinned-tabs-nav-aging/`）**：2026-12-16 的「完成提醒消除」在活动会话页签期间**常驻** `retain(id, { source: 'mainView' })`，让页签会话 T 成为第二个 `mainView` 持有者。官方把「目录中首个 `retainedBy.mainView > 0` 的行」当**当前会话的唯一事实源**——`DocumentTitle`、`ui-session` 的 `publishMain`、bridge URL 路由器 `readMainViewSession`、本插件共存分流 `currentSessionIdOf` 同款判定。会话目录按最近更新排序，T 比 M（官方当前会话，如复用的空白新会话）靠前时，所有消费方都把 T 当成当前会话：
+
+- 共存分流 `cur` 恒为 T：点新会话（复用空白 → 官方选中不变）或 `openSession(目录序在 T 之后的会话)` 时 `cur` 不变化 → 不 `deactivateAll()` → 舞台继续盖住官方主面板（现象 ①；只有侧栏行点击有 document 捕获兜底，所以「已有的未固定会话」行点击多数能回主视图，而工作区行「+」/深链/程序化导航不能）；
+- 官方面板已是项目面板时点工作区标题：bridge `navigatePanel` 同面板路径零选中变化 → 本插件收不到任何信号 → 页签不回主视图（现象 ②）；
+- 地址栏被 bridge 改写成 `#session=<T>`、`document.title` 与主视图页签标题显示 T（现象 ①「只在页签栏切换」的观感来源）；刷新时 bridge 按自身写回的地址栏回放 `openSession(T)`，深链被冲掉；
+- 现象 ③ 正常是因为面板分支只看 `activePanelId`、不读当前会话；「过一会复现」是因为目录序随会话更新变化——T 运行中/刚完成时被顶到 M 之前即触发，刷新后官方恢复的会话通常最新（排在 T 前）所以暂时正常。
+
+**修复（两层）**：
+
+1. **根因**：完成提醒消除改为瞬时持有（见上节），活动页签期间不再有第二个 `mainView` 持有者；`currentSessionIdOf` / DocumentTitle / bridge / `publishMain` 重新一致。
+2. **服务级导航让位**：包装 `layout.selectPanel` / `uiWorkspace.openSession / startSession / openWorkspace`——有页签活动时任何主区导航请求先让位（目标已固定 → 激活对应页签；否则回主视图）再走原方法；让位逻辑挂页面级持有者（条目热重载后 bridge 捕获的旧包装仍能转发）；启动期（恢复完成后 8s）不让位，官方恢复与 bridge boot 落点不冲掉刷新恢复的活动页签；卸载按身份还原包装器。
+
+**实测（live 127.0.0.1:3080，headless Chrome 经 playwright 驱动，独立浏览器 profile，`regress.mjs` 17/17）**：T（目录序靠前）页签活动时——`startSession()` / `openSession(U)`（U 排在 T 后）/ 工作区行「+」/ 功能区「插件」均回主视图且主面板可见、标题显示目标；官方面板 = 项目面板时激活页签再点工作区标题 → 回主视图显示项目面板；活动页签期间 `mainView` 持有者有且仅有一个且不是 T，`document.title` / 地址栏不被改写成 T；刷新恢复的活动页签穿过 boot 落点与地址栏回放保持活动；安全情形（官方当前会话排在页签会话之前）瞬时 ack 发生 1 次且已释放。热重载探针（`hmr-probe.mjs` 7/7）：条目 `rebuilt` 后页签栏与活动页签恢复、包装器重装、`startSession` 与工作区标题点击仍让位。修复前同一脚本 3/12（R4/R1/R2/R3 全部失败）。
+
+**残留与边界**：bridge 的 `navigatePanel` / `onHashChange` 直调其装配时捕获的 `original`，本插件靠持有者转发兜住热重载；若 bridge 未来改为经 `layout.selectPanel` 实例调用，可去掉该兜底。瞬时 ack 在不安全情形（页签会话排在官方当前会话之前）跳过，绿点保留到点开该会话行。
 
 ## 已知限制
 

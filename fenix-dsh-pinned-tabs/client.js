@@ -490,18 +490,56 @@
 			if (!holder.ready) holder.ready = new Set()
 			if (!('spare' in holder)) holder.spare = null // 预热备用实例（iframe 元素）
 			/* 完成提醒消除（2026-12-16 用户反馈：点会话页签应与点工作区会话行一样消除绿点）：官方 completionUnread 是客户端
-			 * 本地集合，消除条件 isMain = retainedBy.mainView > 0（会话被顶层主视图持有）。页签会话在 iframe 内打开，
-			 * 顶层的 isMain 不成立 → 绿点不消。活动页签为会话时，顶层以 source:'mainView' retain 一下该会话（官方状态机
-			 * 即视为已查看），离开活动态/关闭页签/卸载时 release；不渲染、不改变官方主面板选中，仅影响本地提醒标记。 */
-			var ackRef = null
-			var ackId = null
+			 * 本地集合，消除条件 isMain = retainedBy.mainView > 0（dsh-client-ui-session reconcileStatus：目录通知里同步 delete）。
+			 * 2026-12-18 修正为「瞬时持有」——此前活动页签期间常驻 retain(source:'mainView')，让页签会话成为第二个 mainView
+			 * 持有者；而官方把「目录中首个 mainView>0 的行」当当前会话的唯一事实源（DocumentTitle、ui-session publishMain、
+			 * bridge URL 路由、本插件共存分流同款判定）：页签会话排序靠前时所有消费方都把它当成当前会话——点新会话 / 未固定
+			 * 会话时共存分流看不到真正的切换（舞台不撤、页签不回主视图，用户感知「跳转失灵」）、地址栏与标题被改写成页签会话、
+			 * 刷新后深链被冲掉（live 实证：.fenix/verify-evidence/fix-pinned-tabs-nav-aging/）。消除只在 retain 触发的同步目录
+			 * 通知链里落地（ui-session 订阅早于本插件），retain 返回后立即释放即可：提醒已清、不留持有者。
+			 * 安全判据 ackSafe：持有期间「首个 mainView>0 的行」仍须是官方当前会话 M（M 存在且目录序在页签会话之前），否则
+			 * 跳过（提醒保留）——bridge 路由器在该同步通知链里会按首个持有者 push 地址栏，不安全时持有会多出一条历史条目。
+			 * 页签活动期间该会话再次完成（running→stop 又标记未读）时经 sessionStatus 订阅重做一次。 */
+			var ackDoneFor = null /* 已清除提醒的活动会话（同会话不重复 retain/release） */
+			var ackBusy = false /* retain/release 的同步目录通知会重入本函数：忙位防递归 */
+			function ackSafe(ctx, id) {
+				try {
+					var snap = ctx.sessions.list.getSnapshot()
+					for (var i = 0; i < snap.ids.length; i++) {
+						var row = snap.byId[snap.ids[i]]
+						if (row && row.retainedBy && row.retainedBy.mainView > 0) return snap.ids[i] !== id && i < snap.ids.indexOf(id)
+					}
+				} catch (e) { /* 形状漂移：按不安全处理 */ }
+				return false
+			}
 			function syncCompletionAck(ctx) {
 				var s = store.get()
 				var id = s.active && s.active.indexOf('session:') === 0 ? targetOf(s.active).slice(8) : null
-				if (id === ackId) return
-				if (ackRef) { try { ackRef.release() } catch (e) { /* 幂等 */ } ackRef = null; ackId = null }
-				if (!id || !ctx || !ctx.sessions || typeof ctx.sessions.retain !== 'function') return
-				try { ackRef = ctx.sessions.retain(id, { source: 'mainView' }); ackId = id } catch (e) { ackRef = null; ackId = null }
+				if (!id) { ackDoneFor = null; return }
+				if (id === ackDoneFor || ackBusy) return
+				if (!ctx || !ctx.sessions || typeof ctx.sessions.retain !== 'function') return
+				if (!ackSafe(ctx, id)) return // 暂不安全（官方当前会话尚未落地 / 排在页签会话之后）：目录订阅每次通知重试
+				ackBusy = true
+				var ref = null
+				try { ref = ctx.sessions.retain(id, { source: 'mainView' }) } catch (e) { ackBusy = false; return }
+				ackDoneFor = id
+				try { ref.release() } catch (e) { /* 幂等 */ }
+				ackBusy = false
+			}
+			/* 页签活动的会话再次完成 → 官方重新标记 completionUnread（observeRunning）→ 重做一次瞬时持有 */
+			function attachCompletionReack(ctx) {
+				try {
+					var uiSession = ctx.get('uiSession')
+					if (!uiSession || !uiSession.sessionStatus || typeof uiSession.sessionStatus.subscribe !== 'function') return
+					var unsub = uiSession.sessionStatus.subscribe(function () {
+						var act = store.get().active
+						var id = act && act.indexOf('session:') === 0 ? targetOf(act).slice(8) : null
+						if (!id) return
+						var st = uiSession.sessionStatus.getSnapshot().get(id)
+						if (st && st.completionUnread === true) { ackDoneFor = null; syncCompletionAck(ctx) }
+					})
+					registry.disposables.push(function () { try { unsub() } catch (e) { /* 幂等 */ } })
+				} catch (e) { /* 形状漂移：仅激活时清一次 */ }
 			}
 			if (holder.spareReady === undefined) holder.spareReady = false
 			var pendingActivate = null
@@ -1235,6 +1273,47 @@
 				}, true)
 			}
 
+			/* ══ 主区导航让位（2026-12-18 用户报障：页签活动时点新会话 / 未固定会话 / 工作区标题「没反应」）══
+			 * 共存分流只订阅「官方选中变化」，有两类盲区：① 目标已是官方当前（新会话复用空白会话；官方面板已是目标面板时
+			 * 工作区名称点击经 bridge navigatePanel 同面板空转）——零选中变化、零通知；② 不经侧栏行的导航入口（工作区行
+			 * 「+」、深链 / 后退前进、其它插件的服务调用）——行点击意图兜底覆盖不到。有页签活动时官方主面板被舞台盖住，
+			 * 这些导航照常发生却看不见。改为在服务边界让位：任何主区导航请求先「目标已固定 → 激活对应页签，否则回主视图」，
+			 * 再走原方法。只做 display 级让位、不改写官方选中；无页签活动时零动作；卸载按身份还原（不覆盖后装包装器）。 */
+			var bootNavGraceUntil = 0 /* 启动期不让位窗口：官方启动恢复与 bridge boot 落点（startSession → replaceMain → selectPanel(null)、
+			 * 以及 bridge 按自身写回的地址栏 #session= 回放 openSession）都不是用户意图——刷新恢复的活动页签不能被顶回主视图
+			 * （restore 完成后起算 8s；窗口内一切服务级导航都不让位） */
+			function armBootNavGrace() { bootNavGraceUntil = Date.now() + 8000 }
+			function attachNavigationGuard(ctx) {
+				var restores = []
+				/* 让位逻辑挂在页面级持有者上（与舞台 / iframe 同一 window 级对象，跨条目热重载存活）：bridge 的 selectPanel 包装在
+				 * 装配时捕获本插件包装函数作为 original 并直调——条目热重载后那份旧函数仍在调用链里，其闭包 store 已清零；
+				 * 经持有者转发，旧包装同样落到当前存活实例的判定。 */
+				var yieldTo = function (targetId) { /* targetId = 'session:<id>' | 'panel:<id>' | null（主视图） */
+					if (Date.now() < bootNavGraceUntil) return
+					if (store.get().active === null) return
+					var inst = targetId === null ? null : firstTabOf(targetId)
+					if (inst) store.activate(inst)
+					else store.deactivateAll()
+				}
+				holder.yieldTo = yieldTo
+				function wrap(svc, method, toTarget) {
+					if (!svc || typeof svc[method] !== 'function') return
+					var own = Object.prototype.hasOwnProperty.call(svc, method)
+					var orig = svc[method]
+					var wrapped = function () { try { var h = window[HOLDER_KEY]; if (h && typeof h.yieldTo === 'function') h.yieldTo(toTarget(arguments[0])) } catch (e) { /* 让位失败不阻断导航 */ } return orig.apply(this, arguments) }
+					svc[method] = wrapped
+					restores.push(function () { if (svc[method] === wrapped) { if (own) svc[method] = orig; else delete svc[method] } })
+				}
+				wrap(ctx.layout, 'selectPanel', function (id) { return id === null || id === undefined ? null : 'panel:' + id })
+				wrap(ctx.uiWorkspace, 'openSession', function (target) { return typeof target === 'string' ? 'session:' + target : null })
+				wrap(ctx.uiWorkspace, 'startSession', function () { return null })
+				wrap(ctx.uiWorkspace, 'openWorkspace', function () { return null })
+				registry.disposables.push(function () {
+					restores.forEach(function (fn) { try { fn() } catch (e) { /* 幂等 */ } })
+					if (holder.yieldTo === yieldTo) holder.yieldTo = null
+				})
+			}
+
 			/* ══ 官方导航共存分流（不拦截；订阅选中变化；目录首推就绪前只建基线）══ */
 			function attachCoexistence(ctx) {
 				var baselineReady = false
@@ -1262,6 +1341,7 @@
 						}
 						return
 					}
+					if (Date.now() < bootNavGraceUntil) { lastSession = cur; lastPanel = panel; return } // 启动期不让位窗口：官方恢复 / boot 落点的选中变化只更新基线，不冲掉恢复的活动页签
 					if (cur !== lastSession) {
 						lastSession = cur
 						if (cur) {
@@ -1320,6 +1400,8 @@
 						})
 					}
 					refreshPanelTitles(ctx)
+					var act0 = store.get().active
+					if (act0 && act0.indexOf('session:') === 0) syncCompletionAck(ctx) // 官方当前会话落地后补做瞬时 ack（安全判据每次重估）
 					/* 目录就绪 / 顶层恢复落地（shellRestoreSettled 翻转）时补做挂载：此前因等待落地而未创建的
 					 * iframe 与 spare 在此创建；目录未就绪的 15s 超时恢复分支亦由此路径挂载 */
 					var settledNow = shellRestoreSettled()
@@ -1550,6 +1632,7 @@
 
 			/* ══ 启动恢复（条件轮询：目录 ready 才判失配丢弃；15s 未就绪保留全部 + warn 一次）══ */
 			function restore(ctx) {
+				armBootNavGrace() // 启动期（含无需恢复的空集路径）：官方恢复 / boot 落点的导航不是用户意图
 				var persisted = readPersisted()
 				if (persisted === null || (persisted.tabs.length === 0 && !persisted.corrupt)) return
 				if (persisted.corrupt) {
@@ -1563,6 +1646,7 @@
 					return !!(snap && snap.phase === 'ready')
 				}, function () {
 					if (registry.disposed) return
+					armBootNavGrace()
 					var snap = ctx.sessions.list.getSnapshot()
 					var kept = persisted.tabs.filter(function (id) {
 						if (id.indexOf('session:') !== 0) return true /* panel 页签不依赖目录 */
@@ -1576,6 +1660,7 @@
 					}
 				}, function () {
 					if (registry.disposed) return
+					armBootNavGrace()
 					console.warn(LOG + '官方会话目录 ' + GRACE_MS / 1000 + 's 未就绪，保留全部会话页签恢复')
 					store.replace(persisted.tabs, persisted.active, false)
 				}, GRACE_MS)
@@ -1597,7 +1682,7 @@
 				registry.docListeners.length = 0
 				registry.disposables.forEach(function (fn) { try { fn() } catch (e) { /* 幂等 */ } })
 				registry.disposables.length = 0
-				if (ackRef) { try { ackRef.release() } catch (e) { /* 幂等 */ } ackRef = null; ackId = null }
+				ackDoneFor = null /* 瞬时 ack 无常驻引用：仅清记忆 */
 				/* 舞台与全部 iframe 交给页面级持有者（HMR 重载复用）：只隐藏舞台；10s 内无新实例
 				 * 接管（真卸载/停用）才移除舞台与 iframe */
 				if (stageEl) stageEl.style.display = 'none'
@@ -2063,6 +2148,8 @@
 						})
 					attachCoexistence(ctx)
 					attachClickIntent()
+				attachNavigationGuard(ctx) // 服务边界让位：新会话 / 未固定会话 / 同面板 navigatePanel 等零选中变化与不经侧栏行的导航
+				attachCompletionReack(ctx)
 					attachRowMenuDismiss()
 					listen(document, 'click', onOfficialPinClick, true)
 					listen(document, 'contextmenu', onNavRowContextMenu, true)
@@ -2099,7 +2186,7 @@
 					/* 5. store 订阅 → 舞台显隐 + 行标记（组件卸载后仍生效） */
 					var unsubStore = store.subscribe(function () {
 						applyActiveState()
-						syncCompletionAck(ctx) // 活动会话页签 → 顶层 mainView 持有 → 官方完成提醒（绿点）按已查看消除
+						syncCompletionAck(ctx) // 活动会话页签 → 瞬时 mainView 持有（安全时）→ 官方完成提醒（绿点）按已查看消除后立即释放
 						refreshAllRowMarks()
 					})
 					registry.disposables.push(unsubStore)
