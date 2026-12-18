@@ -826,7 +826,9 @@
 						if (!f) return
 						var show = id === s.active && activeReady
 						f.style.display = show ? 'block' : 'none'
-						postFrameVisibility(f, show) // 未就绪/非活动 → 隐藏（嵌入侧启动期不挂起，导航完成后才按可见性挂起）
+						/* 可见性按「是否活动页签」而非「是否已就绪」：活动页签未就绪时实例正在加载用户等待的内容，若按隐藏通知，
+						 * 嵌入侧会在 finishNavigate 3s 后挂起其网络 → 正文后续拉取卡住 → navigated 迟迟不发（2026-12-18 live 观察一次） */
+						postFrameVisibility(f, id === s.active)
 					})
 					if (activeReady) ensureLoadingPlaceholder(el, null)
 					else ensureLoadingPlaceholder(el, { id: s.active, title: tabTitle(s.active) })
@@ -2424,7 +2426,7 @@
 						if (guardTimer || registry.disposed) return
 						var started = Date.now()
 						guardTimer = setInterval(function () {
-							if (registry.disposed || Date.now() - started > 20000) { clearInterval(guardTimer); guardTimer = null; return }
+							if (registry.disposed || Date.now() - started > 20000) { clearInterval(guardTimer); guardTimer = null; startLateWatch(); return }
 							var snap = null
 							try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
 							var cur = currentSessionIdOf(snap)
@@ -2435,18 +2437,26 @@
 								tr('guard view mismatch: title="' + (document.title || '').slice(0, 40) + '"')
 							}
 							viewMismatchSince = 0
-							if (reapplies >= 3) { clearInterval(guardTimer); guardTimer = null; return }
+							if (reapplies >= 3) { clearInterval(guardTimer); guardTimer = null; startLateWatch(); return }
 							reapplies++
 							tr('guard reapply #' + reapplies + ' current=' + currentSessionIdOf((function () { try { return ctx.sessions.list.getSnapshot() } catch (e) { return null } })()))
 							try { ctx.uiWorkspace.openSession(key) } catch (e2) { /* 零异常 */ }
 						}, 500)
 						registry.pollTimers.push(guardTimer)
 					}
-						pollUntil(ctx, function () {
+					/* 慢轮询兜底（2026-12-18）：守卫窗口（20s / 3 次重开）用尽仍未发出 navigated 时——大会话 / 慢网络 / 服务端
+					 * 瞬时负载下视图就绪可能晚于窗口——继续每 2s 复查，视图到位即补发 navigated；否则父侧永久停在「正在打开」占位。 */
+					function startLateWatch() {
+						if (navigatedSent || registry.disposed) return
+						var w = setInterval(function () {
+							if (registry.disposed || navigatedSent) { clearInterval(w); registry.pollTimers = registry.pollTimers.filter(function (t) { return t !== w }); return }
 							var snap = null
 							try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
-							return !!(snap && snap.phase === 'ready' && snap.byId && snap.byId[key] !== undefined)
-						}, function () {
+							if (currentSessionIdOf(snap) === key && viewShowsTarget(snap)) { tr('late navigated → parent'); notifyNavigated(); clearInterval(w); registry.pollTimers = registry.pollTimers.filter(function (t) { return t !== w }) }
+						}, 2000)
+						registry.pollTimers.push(w)
+					}
+						function catalogReady() {
 							if (registry.disposed) return
 							if (currentSessionIdOf((function () { try { return ctx.sessions.list.getSnapshot() } catch (e) { return null } })()) === key) {
 								finishNavigate(); startGuard(); return // 提前打开已生效：不重复 openSession（避免重渲染）
@@ -2517,10 +2527,32 @@
 								registry.pollTimers.push(timer)
 								ready.then(function () { settle(null) }, function () { settle('启动恢复会话 body 打开失败，直接打开目标') })
 							}
-						}, function () {
-							console.warn(LOG + '嵌入会话目标未就绪或不存在: ' + key + '（停在会话视图）')
+						}
+						/* 目录等待不放弃（2026-12-18 live 实证：多实例并发刷新恢复时同源 HTTP/1.1 连接池排队，第三个嵌入实例的目录
+						 * 15s 内未就绪——官方 restoreSelection 其实已按预置键恢复了目标（标题正确），本插件却因超时「停在会话视图」
+						 * 永不发 navigated，父侧活动页签永久「正在打开」）：超时只降级为每 2s 慢轮询，目录就绪即续走原导航链。 */
+						function catalogWaitTimedOut() {
+							if (registry.disposed) return
+							console.warn(LOG + '嵌入会话目录 ' + GRACE_MS / 1000 + 's 未就绪（多实例并发启动时连接池排队），改为每 2s 慢轮询继续等待: ' + key)
 							markNetBootDone()
-						}, GRACE_MS)
+							var slow = setInterval(function () {
+								if (registry.disposed) { clearInterval(slow); registry.pollTimers = registry.pollTimers.filter(function (t) { return t !== slow }); return }
+								var snap = null
+								try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+								if (snap && snap.phase === 'ready' && snap.byId && snap.byId[key] !== undefined) {
+									tr('catalog late ready')
+									clearInterval(slow)
+									registry.pollTimers = registry.pollTimers.filter(function (t) { return t !== slow })
+									catalogReady()
+								}
+							}, 2000)
+							registry.pollTimers.push(slow)
+						}
+						pollUntil(ctx, function () {
+							var snap = null
+							try { snap = ctx.sessions.list.getSnapshot() } catch (e) { snap = null }
+							return !!(snap && snap.phase === 'ready' && snap.byId && snap.byId[key] !== undefined)
+						}, catalogReady, catalogWaitTimedOut, GRACE_MS)
 					} else {
 						/* panel：selectPanel 对未知键抛错且不改选中 → 条件轮询等注册表 */
 						pollUntil(ctx, function () {

@@ -289,6 +289,22 @@ live 实测：固定后会话页签 → `[主视图「新会话」| 会话页签
 
 **修复**：还原记忆按「每次预置」独立——`hasPrev` 标记随预置记忆、还原尝试后即作废（无论现值是否仍是我们写入的值）；`prev === null` 时 `removeItem` 还原为无键；连续预置（8s 内）沿用首个原值。`regress-seed.mjs` live 10/10：预置前无键 → 还原为无键；顶层切到 V 再固定 → 还原为 V；切到 W 再固定 → 还原为 W（修复前 7/10，三种情形全部停在空白会话）。
 
+### 超大会话页签刷新恢复偶发永久「正在打开」（2026-12-18，顺带发现并修复）
+
+**现象**：多页签刷新恢复时，活动的超大会话页签（14.6MB）偶发 90s 仍 `loading`（heavy-repro 8 次复现 1 次），非活动页签照常就绪。
+
+**根因（live 实证，`heavy-repro.mjs` 失败现场 trace + `suspend-race.mjs` 20s 延迟目录 A/B 定量复现）**：嵌入实例导航链的第一步是「等目录就绪且目标在位」的 15s `pollUntil`——多实例并发启动时同源 HTTP/1.1 连接池排队，第三个嵌入实例的目录 15s 内未就绪，超时分支只 `console.warn`「嵌入会话目标未就绪或不存在（停在会话视图）」+ `markNetBootDone()` 就**放弃导航、永不重试**；而该实例的官方 `restoreSelection` 其实已按预置键恢复了目标（`document.title` 正确、4348 节点）。就绪信号 `navigated` 只在导航链里发出 → 父侧活动页签永久占位。叠加因素：父侧对「活动但未就绪」的页签按**隐藏**通知（`show = 活动且就绪`），嵌入侧在 `finishNavigate` 3s 后挂起其网络，进一步拖慢正文拉取。
+
+**修复（嵌入侧两处 + 父侧一处）**：
+
+1. 目录等待不放弃：15s 超时只降级为每 2s 慢轮询（`catalogWaitTimedOut` → `catalog late ready` → 续走原导航链），不再「停在会话视图」。
+2. 导航守卫窗口（20s / 3 次重开）用尽仍未发出 `navigated` 时，`startLateWatch` 每 2s 继续复查，视图到位即补发 `navigated`（父侧不再永久占位）。
+3. 父侧可见性通知按「是否活动页签」而非「是否已就绪」：活动页签未就绪时实例正在加载用户等待的内容，不得被挂起网络（iframe 的 `display` 仍按就绪门控，占位不露嵌入实例落点）。
+
+**实测（live）**：`suspend-race.mjs 20000`（路由把 `/api/session/*` 延迟 20s，目录必晚于 15s）——修复前 NOT READY（trace 仅 `apply target → network suspended`，两条「停在会话视图」warn），修复后 READY（`27638ms catalog late ready → finishNavigate → navigated`，父侧 `match` 命中）；`heavy-repro.mjs` ×6 全 READY 且活动页签可见性日志全程 `true`（修复前 1/8 失败、日志含 `false`）；`regress.mjs` 17/17、`regress-seed.mjs` 10/10、`hmr-probe.mjs` 7/7。
+
+**残留**：触发条件（多实例并发启动时连接池排队）本身未消除——两个会话 iframe 在恢复循环里同拍创建，且各自会按共享键整份打开对方目标（`T` 的实例 trace `catalog ready restored=HV`）；后续可做会话 iframe 启动串行化（前一个 `catalog ready` 再建下一个）。
+
 ## 已知限制
 
 - 每页签一个完整 dsh web 实例（内存 / 独立连接），固定集合大时刷新启动变重；不做休眠 / 回收。超大会话（隔离实测 14.6MB）单页签 ≈2s 打开、RSS ≈1.2GB，与无页签栏时一致；官方会话视图本身无虚拟化，体积再大数倍时的上限未测。
