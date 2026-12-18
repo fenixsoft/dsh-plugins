@@ -1455,7 +1455,7 @@
 
 ### 可改进
 - **audit 待人工输出精度缺口：锚点误报与矛盾误判堆人工四天**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：知识库 audit 体检当前 3 条待人工中 2 条经裁决为审计器误报/误判（锚点悬空把 npm 包名当仓库锚点、contradiction 无视知识页明文的「独立于上条」排除标注），人工面对无法成立的指控无从处置，仲裁入口闲置 4 天——复发敞口：每新增一个引用 npm scoped 包名（@scope/name 形态）或显式排除标注的知识页，就新增一条永久无法消费的待人工欠账（现存锚点误报实测已滞留 5 天，12-08 起计数恒 3 可确证）。
   - 证据：锚点条：sidebar-menu-order.md（侧栏功能菜单拖动排序能力页）第 72 行行内代码里的 @deepseek-ai/dsh-client-ui-sidebar（npm scoped 包名，非仓库路径）被判「锚点悬空」（报告见 .fenix/knowledge_audit_report.md 病灶⑥节）；fenixd core/knowledge.py:996 判定链已读——包名按仓库相对路径探测 is_file() 恒假、一级子目录回退仅命中 node_modules 内真实包但被 _ANCHOR_SKIP_PREFIXES（锚点探测豁免目录清单）排除 → hits=0 报悬空，单点复现证伪成立。矛盾条：knowledge_audit_findings.json 指纹 3b30f08e（知识页内部矛盾检测条目，12-08 first_seen、review_rounds 2）指认 stray-wip-disposal.md 的 auth client.js 特征集与 auth/index.js 特征集两条「矛盾」，但该页台账明文标注后者「独立于上条 client.js 集」两集各自计度，语义审计未消费显式排除标注。
   - 调查评估：问题源是 audit 车道的输出精度，非任何 SPEC 处置暴露。已核实事实如上两条复现链；第三条待人工（marker 不可解析）归因见 mistakes 条，三者在「人工消费侧」汇成同一缺口：待人工明细无龄期展示（报告仅 escalated 节有龄期）、无「疑似误报」降级通道、仲裁入口（arbitration.json，人工按指纹登记 decision 的裁决文件）存在但无使用指引，零响应是结构性结果。根因归属：系统性缺口。与存量关系：spec/changes 活跃区与 archive 无 audit 输出精度相关工作， fenixd 侧 add-knowledge-anchor-lint-and-prune 1.5（病灶⑥锚点检查的立项 SPEC）建立的是检查本体，精度收口（code span 豁免、scoped 包名识别）是其未覆盖的残余缺口，互补不重复。结论：够格立项，三子项可合并为一个 SPEC。
