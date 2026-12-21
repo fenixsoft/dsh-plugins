@@ -10,7 +10,7 @@
     "./package.json": "./package.json"
   },
   "engines": {
-    "dsh": ">=0.2.0-rc.0 <0.3"
+    "dsh": ">=0.2.0-rc.0"
   },
   "keywords": [
     "deepseek",
