@@ -71,6 +71,14 @@ RESUME_PLUGIN_DIR="$ROOT/fenix-dsh-session-resume"
 PTB_PLUGIN_DIR="$ROOT/fenix-dsh-pinned-tabs"
 STABS_PLUGIN_DIR="$ROOT/fenix-dsh-sidebar-tabs"
 SMO_PLUGIN_DIR="$ROOT/fenix-dsh-sidebar-menu-order"
+# 2026-12-21 扩展（fast-track，spec=add-plugin-presence-gated-toggles）：装配链
+# 再扩「+ chat-polish（被测消费侧）」。本 SPEC 的消费面 = chat-polish 设置分区
+# 按 globalThis.__fenixPluginPresence 在场登记表显隐联动行（第 7/8 行），公告侧
+# pinned-tabs / sidebar-tabs 已在链（2026-12-14）——无消费侧则 web 场景的
+# data-fdx-polish-* 断言面全部落空。chat-polish 同 pinned-tabs 形态：bundle.patch
+# 声明自动并入、源文件即交付、engines >=0.2.0-rc.0 兼容（无上限，fe14b0c 起），
+# 仅需链接。
+CHAT_POLISH_PLUGIN_DIR="$ROOT/fenix-dsh-chat-polish"
 VHOME="/root/.fenix-verify/dsh-web-home"
 
 cmd="${1:-}"
@@ -142,7 +150,7 @@ PY
     fi
     # 2026-12-14 扩展：pinned-tabs（被测）+ sidebar-tabs / sidebar-menu-order
     # （共存场景前提）均源文件即交付（根级 index.js/client.js，无构建步）
-    for dir in "$PTB_PLUGIN_DIR" "$STABS_PLUGIN_DIR" "$SMO_PLUGIN_DIR"; do
+    for dir in "$PTB_PLUGIN_DIR" "$STABS_PLUGIN_DIR" "$SMO_PLUGIN_DIR" "$CHAT_POLISH_PLUGIN_DIR"; do
       if [ ! -f "$dir/index.js" ] || [ ! -f "$dir/client.js" ]; then
         echo "[verify-web-bridge] $(basename "$dir") index.js/client.js 缺失（源文件即交付物，不应缺失）" >&2
         exit 1
@@ -183,6 +191,9 @@ PY
     DSH_HOME="$VHOME" dsh plugin --profile web add "$PTB_PLUGIN_DIR" >/dev/null
     DSH_HOME="$VHOME" dsh plugin --profile web add "$STABS_PLUGIN_DIR" >/dev/null
     DSH_HOME="$VHOME" dsh plugin --profile web add "$SMO_PLUGIN_DIR" >/dev/null
+    # 2e) 链接 chat-polish（2026-12-21 扩展，见头部 CHAT_POLISH_PLUGIN_DIR 注释；
+    #     bundle.patch 自动并入，无需显式 insert）
+    DSH_HOME="$VHOME" dsh plugin --profile web add "$CHAT_POLISH_PLUGIN_DIR" >/dev/null
     # 3) loader insert 条目（确定性覆写：隔离 profile 是验证生成物，无人工层；
     #    插件未声明 dsh.bundle，须显式 insert 才会被装载——cordis-plugin-include
     #    语义：顶层非 insert 形态是「改已有条目」，会 warn entry not found）
@@ -279,7 +290,7 @@ PNG
     fi
     # 4d) 2026-12-14 扩展：三新插件 bundle.patch 自动条目必须并入组合树
     #     （auto 条目不落 profile 文件，此为唯一装配核实点，fail-fast 不带病启动）
-    for pid in fenix-dsh-pinned-tabs fenix-dsh-sidebar-tabs fenix-dsh-sidebar-menu-order; do
+    for pid in fenix-dsh-pinned-tabs fenix-dsh-sidebar-tabs fenix-dsh-sidebar-menu-order fenix-dsh-chat-polish; do
       if ! grep -q "id: $pid" <<<"$TREE"; then
         echo "[verify-web-bridge] 装配自检失败：组合树无 $pid 条目（dsh.bundle.patch 未并入？）" >&2
         exit 1
@@ -300,7 +311,7 @@ PNG
       echo "[verify-web-bridge] 装配自检失败：open-in-app vscode 图标夹具缺失/损坏（$XDG）" >&2
       exit 1
     fi
-    echo "[verify-web-bridge] prepare ok: 隔离 profile 七插件装配就绪（$VHOME）"
+    echo "[verify-web-bridge] prepare ok: 隔离 profile 八插件装配就绪（$VHOME）"
     ;;
   serve)
     port="${1:-${FENIX_VERIFY_PORT:-}}"
@@ -321,7 +332,8 @@ PNG
        || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-session-resume" ] \
        || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-pinned-tabs" ] \
        || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-sidebar-tabs" ] \
-       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-sidebar-menu-order" ]; then
+       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-sidebar-menu-order" ] \
+       || [ ! -e "$VHOME/profiles/web/node_modules/fenix-dsh-chat-polish" ]; then
       echo "[verify-web-bridge] 隔离 profile 未装配（先执行 $0 prepare）" >&2
       exit 1
     fi
