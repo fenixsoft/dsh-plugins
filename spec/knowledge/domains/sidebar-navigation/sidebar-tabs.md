@@ -1,6 +1,6 @@
 # 侧栏顶部功能/工作区双 Tab 切换
-<!-- knowledge: capability=sidebar-tabs rev=2
-     sources=spec/changes/add-sidebar-tabs-plugin,spec/changes/add-sidebar-tabs-toggle -->
+<!-- knowledge: capability=sidebar-tabs rev=3
+     sources=spec/changes/add-sidebar-tabs-plugin,spec/changes/add-sidebar-tabs-toggle,spec/changes/add-plugin-presence-gated-toggles -->
 
 dsh web 侧栏顶部「功能 / 工作区」双 tab 分段控件（插件 fenix-dsh-sidebar-tabs）：把全局功能导航与 Workspaces 区两类异质内容按使用心智分区直达，纯浏览器侧展示层注入、零破坏官方行为；带跨插件设置总开关控制注入整体启停。
 
@@ -12,8 +12,9 @@ dsh web 侧栏顶部「功能 / 工作区」双 tab 分段控件（插件 fenix-
 
 ### 设置总开关（跨插件联动，契约见 [ADR-010](../../adr/ADR-010-cross-plugin-toggle-linkage-contract.md)）
 
-- 总开关行由 fenix-dsh-chat-polish 承载：「Fenix 插件」设置分区「Deepseek Harness UI调整」分组卡片内、既有 6 个打磨功能行之后的第 7 行，featureId 固定 `sidebar-tabs`，名称与说明为中英双语词条、跟随宿主语言；开关行恒渲染，sidebar-tabs 未安装或清单停用时切换无可见效果、不报错（预期降级，不做存在性探测）。
+- 总开关行由 fenix-dsh-chat-polish 承载：「Fenix 插件」设置分区「Deepseek Harness UI调整」分组卡片内、既有 6 个打磨功能行之后的第 7 行，featureId 固定 `sidebar-tabs`，名称与说明为中英双语词条、跟随宿主语言。该行按本插件 client 半在场显隐（协议见 [plugin-interop/plugin-presence-protocol.md](../plugin-interop/plugin-presence-protocol.md)）：client 半不在场（未安装、宿主清单停用、加载失败或旧版无在场公告）时该行隐藏且不报错；client 半存活即渲染——功能开关为关（门控禁用）不构成不在场，该行是重新启用的唯一入口，MUST NOT 因功能开关为关而隐藏。
 - 开关状态真相源 = localStorage 键 `fenix-chat-polish.toggles`（chat-polish 所有）的 `sidebar-tabs` 项，只记录非默认（关闭）项，缺省即开启，向前兼容免迁移；持久化与损坏/存储不可用降级口径与该分组既有开关一致。
+- 本插件 client 半接入跨插件在场公告：`apply` 装配入口即公告在场（判据 = client 半存活，与启用门控解耦），门控禁用态零注入轻常驻仍公告——否则开关行随功能关闭消失且无法再开启；运行期 deactivate（门控事件关）不撤销；dispose（含 HMR 换代）时撤销。
 - sidebar-tabs 装配期只读门控（不写该键）：严格 `sidebar-tabs === false` 判禁用；键缺失/空串/值非 JSON 对象/无该键/值非布尔/localStorage 读取抛错——任一情形一律视为启用，与未装 chat-polish 时行为一致，不构成反向硬依赖。
 - 门控为禁用时装配期早退零加载：不注 tab 栏与 style 标签、不启动任何 MutationObserver、不写任何 localStorage 键（含 `fenix-dsh-sidebar-tabs.tab`）、零 warn/error 日志，侧栏与未安装本插件一致（官方默认布局：全局导航在上、Workspaces 区在其下方同列滚动）。
 - 运行中切换即时生效（无需刷新）：chat-polish toggleStore 在 `sidebar-tabs` 项落盘后向 `window` 同步派发 CustomEvent `fenix-sidebar-tabs:enabled`（detail `{ enabled: boolean }`；宿主缺 CustomEvent 构造器时降级普通事件对象派发），事件名常量在两插件各自定义、注释互指。
@@ -67,10 +68,10 @@ dsh web 侧栏顶部「功能 / 工作区」双 tab 分段控件（插件 fenix-
 
 ## 代码锚点
 
-- 主实现：`fenix-dsh-sidebar-tabs/client.js`（锚点发现、注入、display 切换、记忆、自愈、失配回退全部逻辑；顶部 `SEL` 为升级重钉第一修缝点；`readGate()` 门控读取、`activate()`/`deactivate()` 可逆挂载/卸载状态机、`SIDEBAR_TABS_EVENT` 联动监听）。
-- 联动契约发布端与开关行：`fenix-dsh-chat-polish/client.js`（FEATURES 第 7 行、`FEATURE_IDS` 白名单接入、toggleStore 对 `sidebar-tabs` 项的联动事件派发）。
+- 主实现：`fenix-dsh-sidebar-tabs/client.js`（锚点发现、注入、display 切换、记忆、自愈、失配回退全部逻辑；顶部 `SEL` 为升级重钉第一修缝点；`readGate()` 门控读取、`activate()`/`deactivate()` 可逆挂载/卸载状态机、`SIDEBAR_TABS_EVENT` 联动监听、`PRESENCE_KEY`/`PRESENCE_EVENT` 在场公告与撤销）。
+- 联动契约发布端与开关行：`fenix-dsh-chat-polish/client.js`（FEATURES 第 7 行与 `requires`、`FEATURE_IDS` 白名单接入、toggleStore 对 `sidebar-tabs` 项的联动事件派发、按登记表过滤显隐）。
 - 注册与形态：`fenix-dsh-sidebar-tabs/package.json`（exports 三入口、engines 钉 0.2.x、platform=web）、`fenix-dsh-sidebar-tabs/cordis.patch.yml`（insert 注册）、`fenix-dsh-sidebar-tabs/index.js`（Host 半空 `apply()`）。
-- 守卫测试：`fenix-dsh-chat-polish/tests/client.test.mjs`（第 7 行渲染与双语词条、开关只记关闭项、派发事件名与 detail 形态断言）。
+- 守卫测试：`fenix-dsh-chat-polish/tests/client.test.mjs`（第 7 行渲染与双语词条、开关只记关闭项、派发事件名与 detail 形态断言）、`fenix-dsh-sidebar-tabs/tests/presence.test.mjs`（node:test 零依赖源码契约：apply 装配入口公告、dispose 撤销、常量串）。
 - 签名字证与重钉指引：`fenix-dsh-sidebar-tabs/README.zh.md`（实锚命中记录、失配演练结果、重钉步骤、设置总开关段）；跨插件契约文档：`fenix-dsh-chat-polish/README.zh.md`（「跨插件联动契约」小节）。
 - 真机验收证据：`.fenix/verify-evidence/add-sidebar-tabs-plugin/`（13 场景隔离 profile 走查快照/JSON/截图）、`.fenix/verify-evidence/add-sidebar-tabs-toggle/`（总开关联动全 Scenario 走查与共装回归证据）。
 
@@ -78,3 +79,4 @@ dsh web 侧栏顶部「功能 / 工作区」双 tab 分段控件（插件 fenix-
 
 - 2026-11-24 add-sidebar-tabs-plugin（spec/changes/add-sidebar-tabs-plugin/）— 新建本页：tab 栏注入位置与锚点签名、display 级分区切换与自愈、选择记忆、收起态/常显、失配回退（按锚点名限流 + 侧栏列 15s 挂载宽限）与 enabled=false 停用语义。
 - 2026-11-30 add-sidebar-tabs-toggle（spec/changes/add-sidebar-tabs-toggle/）— 修订本页：新增「设置总开关（跨插件联动）」规则组——开关行位置与语义、门控读取容错缺省启用、禁用态零加载、window CustomEvent 即时挂载/卸载与卸载零残留；废除「无业务配置项；唯一开关 = 插件清单 enabled」规则（清单级停用保留为独立停用路径）。
+- 2026-12-21 add-plugin-presence-gated-toggles（spec/changes/add-plugin-presence-gated-toggles/）— 修订本页：开关行显隐口径改为按 client 半在场（不在场即隐藏且不报错；门控禁用不构成不在场，重开入口不死锁），废除「行恒渲染、不做存在性探测」口径；新增 client 半在场公告接入（apply 装配即公告、门控禁用仍公告、运行期 deactivate 不撤销、dispose 撤销）。

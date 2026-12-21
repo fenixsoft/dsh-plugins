@@ -1,8 +1,8 @@
 # 对话区打磨功能开关
-<!-- knowledge: capability=chat-polish-feature-toggles rev=2
-     sources=spec/changes/add-chat-polish-settings-toggles,spec/changes/add-sidebar-tabs-toggle -->
+<!-- knowledge: capability=chat-polish-feature-toggles rev=3
+     sources=spec/changes/add-chat-polish-settings-toggles,spec/changes/add-sidebar-tabs-toggle,spec/changes/add-plugin-presence-gated-toggles -->
 
-插件 fenix-dsh-chat-polish 在 dsh web 官方设置页注册「对话区打磨」分区，6 个打磨功能各带独立开关：默认全开即插件完整形态，关闭任一项即时回退官方原生形态；开关状态 localStorage 自持，嵌入形态豁免不受开关影响。分区另承载一个跨插件语义开关行 `sidebar-tabs`（控制 fenix-dsh-sidebar-tabs 注入总开关，见「跨插件语义开关」节）。
+插件 fenix-dsh-chat-polish 在 dsh web 官方设置页注册「对话区打磨」分区，打磨功能各带独立开关：默认全开即插件完整形态，关闭任一项即时回退官方原生形态；开关状态 localStorage 自持，嵌入形态豁免不受开关影响。分区另承载两个跨插件语义开关行（`sidebar-tabs`、`pinned-tabs-empty-bar`），按目标插件 client 半在场显隐（见「跨插件语义开关行」与「联动开关按在场显隐」节）。
 
 ## 规则
 
@@ -27,12 +27,22 @@
 
 任一开关切换即时生效（无需刷新页面）；关闭 = 该功能回退官方原生形态，开启 = 恢复插件形态；6 个全部关闭 = 对话区官方原生形态，无插件残留样式与行为。所有功能缺省即开启，默认组合下行为即插件完整打磨形态。
 
-### 跨插件语义开关 sidebar-tabs
+### 跨插件语义开关行
 
-- 第 7 个开关行 featureId 固定 `sidebar-tabs`，渲染于既有 6 行之后，双语词条（zh「侧栏功能/工作区切换」）：开（缺省）= fenix-dsh-sidebar-tabs 的侧栏「功能 / 工作区」双 tab 分段控件按其既有行为运行；关 = 该插件注入整体停用，侧栏恢复官方默认布局。
-- 该行寄居本插件 FEATURES 清单与 `FEATURE_IDS` 白名单（store 读写以白名单为界：`set` 对未知 featureId 直接早退，`readOverrides`/`snapshot` 以白名单为循环基准）；无 CSS 分块、不入 `CSS_BLOCK_IDS`，开关不改变本插件对话区任何样式与行为。
-- `sidebar-tabs` 项变更时 toggleStore 在状态落盘后向 `window` 同步派发 CustomEvent `fenix-sidebar-tabs:enabled`（detail `{ enabled: boolean }`；宿主缺 CustomEvent 构造器时降级普通事件对象派发），事件名常量与 fenix-dsh-sidebar-tabs 侧注释互指，作为跨插件即时联动的发布端。
-- 门控读取、禁用态零加载与运行期挂载/卸载行为归 sidebar-tabs 能力页（[sidebar-navigation/sidebar-tabs.md](../sidebar-navigation/sidebar-tabs.md)）；sidebar-tabs 停用/未装时本行切换无可见效果、不报错（预期降级，不做存在性探测）。
+- 面板跨插件行固定两行，寄居本插件 FEATURES 清单与 `FEATURE_IDS` 白名单（store 读写以白名单为界：`set` 对未知 featureId 直接早退，`readOverrides`/`snapshot` 以白名单为循环基准）；两行均无 CSS 分块、不入 `CSS_BLOCK_IDS`，开关不改变本插件对话区任何样式与行为。
+- 第 7 行 featureId 固定 `sidebar-tabs`，渲染于既有 6 行之后，双语词条（zh「侧栏功能/工作区切换」）：开（缺省）= fenix-dsh-sidebar-tabs 的侧栏「功能 / 工作区」双 tab 分段控件按其既有行为运行；关 = 该插件注入整体停用，侧栏恢复官方默认布局。
+- 第 8 行 featureId 固定 `pinned-tabs-empty-bar`，双语词条（zh「固定页签栏空态提示行」）：开（缺省）= fenix-dsh-pinned-tabs 页签栏无页签时显示空态提示行；关 = 无页签时不渲染页签栏，界面与未安装该插件一致（已有页签照常显示）。
+- 跨插件行状态变更时 toggleStore 在状态落盘后向 `window` 同步派发各自联动 CustomEvent（detail `{ enabled: boolean }`；宿主缺 CustomEvent 构造器时降级普通事件对象派发）：`sidebar-tabs` → `fenix-sidebar-tabs:enabled`、`pinned-tabs-empty-bar` → `fenix-pinned-tabs-empty-bar:enabled`，事件名常量与目标插件侧注释互指，作为跨插件即时联动的发布端。
+- 门控读取、禁用态零加载与运行期挂载/卸载行为归目标插件能力页（[sidebar-navigation/sidebar-tabs.md](../sidebar-navigation/sidebar-tabs.md)、[pinned-views/pinned-tabs.md](../pinned-views/pinned-tabs.md)）。
+
+### 联动开关按目标插件在场显隐
+
+- FEATURES 行可选字段 `requires: '<插件包名>'` 标记跨插件行（`sidebar-tabs` → `fenix-dsh-sidebar-tabs`，`pinned-tabs-empty-bar` → `fenix-dsh-pinned-tabs`）；带 `requires` 的行仅在登记表含该包名时渲染，无 `requires` 的本插件自有功能行恒按既有规则渲染。
+- 分区订阅 `fenix-plugin-presence` 事件实时重渲染：目标插件运行中公告在场，行不刷新页面即时出现；撤销后消失。
+- 隐藏行不清除或改写 localStorage 中既有开关值——目标插件回到在场时该行以原值复现。
+- 末行样式（去除底部分隔线）按**过滤后**的可见行列表判定，无悬空分隔线。
+- `FEATURES` 常量与 `FEATURE_IDS` 保持完整（toggleStore 初始化与 id 校验口径不变），过滤只发生在渲染期。
+- 登记表不可用（`undefined` / 非 Set）→ 两联动行隐藏、分区其余行正常渲染、无异常；目标插件为旧版（无在场公告）→ 行同样隐藏（fail-closed）。协议细节见 [plugin-interop/plugin-presence-protocol.md](../plugin-interop/plugin-presence-protocol.md)。
 
 ### 开关状态持久化与降级
 
@@ -53,13 +63,14 @@
 
 ## 代码锚点
 
-- 主实现：`fenix-dsh-chat-polish/client.js`（CSS 分块映射表、toggle store、`settings.section`/`settings.section.icon` 注册、插槽与监听器条件化、设置分区 UI）。
-- 插件形态：`fenix-dsh-chat-polish/package.json`（版本 0.5.0）、`fenix-dsh-chat-polish/cordis.patch.yml`（insert 注册）、`fenix-dsh-chat-polish/index.js`（Host 半空 `apply()`）。
+- 主实现：`fenix-dsh-chat-polish/client.js`（CSS 分块映射表、toggle store、`settings.section`/`settings.section.icon` 注册、插槽与监听器条件化、设置分区 UI、`LINKED_FEATURE_EVENTS` 联动事件派发、`requires` 字段与 `isPluginLoaded`/`usePluginPresenceVersion` 在场过滤与订阅重渲染）。
+- 插件形态：`fenix-dsh-chat-polish/package.json`、`fenix-dsh-chat-polish/cordis.patch.yml`（insert 注册）、`fenix-dsh-chat-polish/index.js`（Host 半空 `apply()`）。
 - 功能开关文档：`fenix-dsh-chat-polish/README.zh.md`（功能开关表、持久化与降级口径、「跨插件联动契约」小节）。
-- 守卫测试：`fenix-dsh-chat-polish/tests/client.test.mjs`（含 v0.2.2 基线 CSS 对照 `tests/v0.2.2-baseline.css`、sidebar-tabs 行渲染与联动事件用例）。
-- 真机验收证据：`.fenix/verify-evidence/add-chat-polish-settings-toggles/`（分区可见/即时切换/持久化/全关回退/插槽失配/嵌入豁免等场景快照）、`.fenix/verify-evidence/add-sidebar-tabs-toggle/`（第 7 行渲染与跨插件联动走查）。
+- 守卫测试：`fenix-dsh-chat-polish/tests/client.test.mjs`（含 v0.2.2 基线 CSS 对照 `tests/v0.2.2-baseline.css`、联动行渲染与联动事件、requires 行 / 过滤 / 订阅源码钉）。
+- 真机验收证据：`.fenix/verify-evidence/add-chat-polish-settings-toggles/`（分区可见/即时切换/持久化/全关回退/插槽失配/嵌入豁免等场景快照）、`.fenix/verify-evidence/add-sidebar-tabs-toggle/`（第 7 行渲染与跨插件联动走查）、`.fenix/verify-evidence/add-plugin-presence-gated-toggles/`（在场显隐 4 场景走查）。
 
 ## 溯源
 
 - 2026-11-24 add-chat-polish-settings-toggles（spec/changes/add-chat-polish-settings-toggles/）— 新建本页：设置分区注册与插槽失配降级、六功能独立开关清单与官方回退形态、localStorage 单键持久化与损坏/不可用降级、即时生效机制（store 同步重建 CSS + 插槽常驻内部分流）、嵌入形态恒豁免。
 - 2026-11-30 add-sidebar-tabs-toggle（spec/changes/add-sidebar-tabs-toggle/）— 修订本页：新增「跨插件语义开关 sidebar-tabs」规则组——第 7 行跨插件开关、FEATURE_IDS 白名单接入（set 早退/白名单循环基准）、联动事件 `fenix-sidebar-tabs:enabled` 派发口径；功能行数描述由钉死 6 行改为功能行/跨插件行两类口径，版本与测试锚点刷新。
+- 2026-12-21 add-plugin-presence-gated-toggles（spec/changes/add-plugin-presence-gated-toggles/）— 修订本页：新增「联动开关按目标插件在场显隐」规则组（行级 `requires`、渲染期过滤、订阅 `fenix-plugin-presence` 实时重渲染、隐藏行保值、末行样式按可见行判定、登记表不可用 fail-closed）；跨插件语义开关行扩为两行（补第 8 行 `pinned-tabs-empty-bar` 与其联动事件口径）；废除「目标插件停用/未装时行恒渲染、不做存在性探测」旧口径。

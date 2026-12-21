@@ -14,3 +14,4 @@
 | chat-surface | dsh web 对话主区（消息列、输入框、hero 工作区）形态定制与用户级开关治理的能力聚类 |
 | dashboard-embed | fenix dashboard 以 iframe 嵌入 dsh web 的桥接能力聚类（面板挂载与宿主↔iframe 通道契约） |
 | pinned-views | dsh web 主区多视图驻留能力聚类（固定页签常驻切换、嵌入模式契约） |
+| plugin-interop | 本仓 dsh 插件之间跨包协作契约的能力聚类（client 半在场感知、联动行按在场显隐） |
