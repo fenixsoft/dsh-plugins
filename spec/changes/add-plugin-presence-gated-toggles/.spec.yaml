@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-21
+locale: zh
+mode: fast-track
+title: 联动设置项按目标插件在场自动隐藏
+title_en: Hide linked toggles when the target plugin is not loaded
