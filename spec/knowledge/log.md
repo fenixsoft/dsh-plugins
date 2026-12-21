@@ -53,3 +53,4 @@
 ## [2026-12-20 00:05 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 2 / 过 9）
 ## [2026-12-21 00:01 UTC+8] lint | audit 体检（修 0 / 转写 0 / 待人工 2 / 过 9）
 ## [2026-12-21 17:40 UTC+8] distill | add-plugin-presence-gated-toggles（第 1 轮，自动提交落库）
+## [2026-12-21 19:58 UTC+8] distill | add-float-maximize-and-session-resume（第 1 轮，自动提交落库）

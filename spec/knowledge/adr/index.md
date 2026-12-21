@@ -16,3 +16,5 @@
 | [ADR-012](ADR-012-official-subtree-presentation-level-reorder.md) | accepted | dsh web 官方子树视觉重排走呈现属性级干预：内联 CSS order 重排零 reparent、React 未管理属性补挂自愈重贴、容器级事件委托 |
 | [ADR-013](ADR-013-same-origin-iframe-resident-views.md) | accepted | 多视图常驻走同源自嵌 iframe（dsh web 嵌自身）+ 嵌入模式契约（top 判定、hash 指定目标、官方 API 导航、首轨归零降级），自嵌实例主题原生不适用 ADR-011 |
 | [ADR-014](ADR-014-plugin-presence-registry-protocol.md) | accepted | 跨插件在场感知走 globalThis 登记表协议：判据取 client 半已加载、自公告 Set + window 事件、公告时机按插件形态取点、消费侧 fail-closed |
+| [ADR-015](ADR-015-host-layout-mutation-via-store-actions.md) | accepted | 客户端插件变更宿主布局状态必须经 React fiber 取宿主既有 store 动作（BoundActions）下发，禁直写宿主 localStorage 布局键 |
+| [ADR-016](ADR-016-host-plugin-message-via-controller-admission.md) | accepted | 宿主插件编程注入会话用户消息必须走控制器 prompt 同款准入通道（agents 服务 + createUserMessage + agent.followup），禁自建 RPC 旁路、禁改控制器 |
