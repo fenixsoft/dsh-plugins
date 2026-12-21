@@ -269,6 +269,33 @@
 				}
 			})()
 
+			/* ══ 在场公告（plugin-presence-protocol，spec=add-plugin-presence-gated-toggles）══
+			 * 跨插件「client 半已加载」登记表 + 变更事件：公告判据 = 注入生效（必需锚点
+			 * centerCol/mainPanel 命中、舞台与 style 注入完成）。协议常量（登记表键名
+			 * __fenixPluginPresence / 事件名 fenix-plugin-presence）与消费侧
+			 * fenix-dsh-chat-polish、fenix-dsh-sidebar-tabs 三处逐字一致（各插件 tests
+			 * 源码钉兜底）；零共享模块内联实现（零构建插件无共享 npm 包），任一侧缺席/
+			 * 旧版互不影响。公告链路全 try/catch 零异常外溢——本插件 MUST NOT 依赖
+			 * 消费侧存在。撤销 = 从登记表删除（design Risks 记录的简化口径：同 window
+			 * 单实例、HMR 换代旧半撤销→新半公告的瞬窗内消费侧行隐藏一帧后恢复，可接受）。
+			 * 公告点在 maintain 的 stageOk 分支注入调用完成之后（anchorStore.set(true)
+			 * 先于注入，MUST NOT 在订阅回调内抢注入前公告）；失配零注入退出路径
+			 * 从未公告（幂等旗标守卫），撤销只发生在「已公告后转失配」与 dispose。 */
+			var PRESENCE_KEY = '__fenixPluginPresence'
+			var PRESENCE_EVENT = 'fenix-plugin-presence'
+			var presenceAnnounced = false
+			function announcePresence(loaded) {
+				var next = loaded === true
+				if (next === presenceAnnounced) return /* 幂等：状态无变化不重复写表/派发 */
+				try {
+					var set = (globalThis[PRESENCE_KEY] = globalThis[PRESENCE_KEY] || new Set())
+					if (next) set.add(PLUGIN_ID)
+					else set.delete(PLUGIN_ID)
+					presenceAnnounced = next
+					window.dispatchEvent(new CustomEvent(PRESENCE_EVENT, { detail: { name: PLUGIN_ID, loaded: next } }))
+				} catch (e) { /* 登记表被第三方改写 / 事件面异常：公告是增强面，零异常外溢 */ }
+			}
+
 			/* ══ 空态栏显示开关（2026-12-15 用户需求：无页签时可选择不显示空页签栏 = 与未安装一致）
 				 * 真相源 = fenix-dsh-chat-polish 设置行 featureId 'pinned-tabs-empty-bar'（缺省开启=显示），
 				 * 本插件只读门控 + 监听 fenix-pinned-tabs-empty-bar:enabled 即时生效（ADR-010 契约同 sidebar-tabs）══ */
@@ -1597,8 +1624,10 @@
 					ensureShellStyle()
 					ensureStage(a.center)
 					applyActiveState()
+					announcePresence(true) /* 公告点：注入调用（ensureShellStyle/ensureStage/applyActiveState）完成之后；幂等旗标守卫，维护循环重复命中不重复派发 */
 				} else {
 					anchorStore.set(false)
+					announcePresence(false) /* 已公告后转失配 → 撤销（失配零注入退出路径从未公告，无事件） */
 					if (graceStart > 0 && Date.now() - graceStart > GRACE_MS) {
 						if (!a.center) warnOnce('centerCol', '锚点失配: [class*="centerCol"] 未命中，零注入（升级重钉见 README）')
 						if (!a.mainPanel) warnOnce('mainPanel', '锚点失配: [class*="mainPanel"] 未命中，零注入（升级重钉见 README）')
@@ -1718,6 +1747,7 @@
 				/* 状态清零（不持久化） */
 				store.replace([], null, true)
 				anchorStore.set(false)
+				announcePresence(false) /* ctx dispose / HMR 换代撤销：teardown 即 shell activation effect 的 dispose 清理体（runShell ctx.effect 收敛） */
 				dropState.set({ index: null, hint: false })
 				informedClosed.clear()
 				warnedAnchors = {}
