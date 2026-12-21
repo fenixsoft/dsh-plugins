@@ -1,488 +1,205 @@
 {
- "status": "success",
- "spec": "fix-pinned-tabs-popup-and-session-race",
- "mode": "fast-track",
- "summary": "三项目标缺陷根因全部实证并对症修复：①页签右键菜单/②▾列表不可点=弹层fixed定位无视口钳制（D1采样排除动画/误关/遮挡三候选），修复=菜单ref测量钳制翻转+列表bottom:46px锚定（真机全项视口内真点成功）；③拖拽Session reference released=嵌入iframe内启动恢复会话R的sidebar-right视图引用在openSession切换时ready未决被释放（design假设的官方行drop打开语义源码证伪→按任务决策走路径B：自有引用等R body就绪+有界等恢复落地，A/B旧码复现逐字签名/新码零错误，覆盖📌/右键/拖拽/刷新全嵌入路径）；主题跟随验收路径落地并真机双态逐位断言通过。15场景（4新增+11回归）15过0败0产品缺陷，verdict=verified；共装场景 menu-order 半边（导航内拖拽重排）上轮误判未注入，本轮同 profile 真机补验通过后场景改判 pass（draggable/order.css 标记在位、order 记忆持久化、落点分离不变）。隔离profile真机走查，进程/浏览器按ss取pid清理。",
- "completed_tasks": [
-  "1.1",
-  "2.1",
-  "2.2",
-  "2.3",
-  "3.1",
-  "4.1",
-  "4.2"
- ],
- "implementation": {
-  "deliverables": [
-   "fenix-dsh-pinned-tabs/client.js",
-   "fenix-dsh-pinned-tabs/README.zh.md"
-  ]
- },
- "verification": {
-  "scenarios": [
-   {
-    "scenario_id": "ptb-tab-contextmenu-close-others-right",
-    "kind": "web",
-    "description": "右键菜单项渲染后立即可点：3页签态右键首签，菜单1s内几何稳定且真实指针点击「Close tabs to the right」→ 右侧全部关闭、A仍活动、菜单不无故自关、控制台零错误",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "菜单钳制后 menuRect=[154,624,170,88]，三项条目 [159,629]/[159,655]/[159,681] 全在720px视口内（修复前 top=706 整体视口外）"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "真实指针 click '.fdx-ptb-menu-item:has-text(Close tabs to the right)' 0 错误"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "页签 3→1（仅 A='res probe extra' 保留且 active=true），iframe 4→1（右侧全部销毁），菜单关闭"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "控制台 Errors: 0"
-     }
-    ],
-    "screenshots": [
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s10-ctxmenu.png"
-    ],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-overflow-shrink-and-dropdown",
-    "kind": "web",
-    "description": "▾列表项渲染后立即可点：2页签态点击尾部▾，条目全部在视口内且真实指针点击末项 → 激活、列表关闭、零错误",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "列表 bottom:46px 锚定后 listRect y≈588，条目全在视口内（修复前静态位 top=682 向下溢出）"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "真实指针 click '.fdx-ptb-list-item >> nth=-1' 0 错误"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "末项「Automation tasks」激活（data-active=true）、列表关闭"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "控制台 Errors: 0"
-     }
-    ],
-    "screenshots": [
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s9-list.png"
-    ],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-drag-session-row-to-bar",
-    "kind": "web",
-    "description": "拖拽未固定会话行到页签栏：零 Session reference released/opening failed；页签激活、嵌入实例显示目标会话、官方树顺序不变、无额外会话被置为当前",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "基线：官方树顺序 recorded 'New Session|res probe extr|res probe 119h|Reply with the'"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "dragTo 会话行→.fdx-ptb-tabs 0 错误；条件轮询第1个1.5s tick 即 active='Reply with the'、iframe 2 帧"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "iframe contentDocument 内含目标会话文本（has-target）"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "官方树顺序逐字不变（orderUnchanged=true）"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "控制台 Errors: 0（含 iframe 帧；修复路径B+加固后，A/B 旧码复现 session-1a2d69ac/session-849cf0a1 released 逐字签名）"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "注：blank 新会话行官方 draggable=false（Rows.tsx !row.blank），拖拽入口自然缺席零报错=SPEC 预期"
-     }
-    ],
-    "screenshots": [
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s11-drag.png"
-    ],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-dark-theme-follow",
-    "kind": "web",
-    "description": "主题跟随可执行验收：页签栏可见态经 body[data-ds-dark-theme] 属性探针切深再切浅，计算样式逐位等于官方token深/浅取值，集合与活动页签不变",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "亮态 token #fff/#61666b/#0000001a ↔ bar rgb(255,255,255)/title rgb(97,102,107)/border rgba(0,0,0,0.1) 数值全等"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "暗态 token #232324/#cfd3d6/#ffffff1f ↔ rgb(35,35,36)/rgb(207,211,214)/rgba(255,255,255,0.12) 数值全等"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "回切亮态复验全等；固定集合 tabs=[849cf0a1,1a2d69ac] 与 active=1a2d69ac 两态翻转全程不变"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "未依赖主面板内设置页（活动页签时主面板按SPEC隐藏）"
-     }
-    ],
-    "screenshots": [
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s14-theme.png"
-    ],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-hover-pin-session-row",
-    "kind": "web",
-    "description": "悬停📌固定会话行（真实指针 hover 行→点击📌→新页签激活、行标记已固定）",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "hover 会话行后真点击 [data-fdx-pinned-tabs=pin] 0 错误"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "行 data-fdx-pinned-tabs-pinned=true，新页签 active、tabs=2"
-     }
-    ],
-    "screenshots": [
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s2-sesspin.png"
-    ],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-hover-pin-nav-row",
-    "kind": "web",
-    "description": "悬停📌固定导航行（功能态：分段控件切功能→hover导航行→点击避让位📌→panel页签激活、主面板隐藏）",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "功能态（fdx-sbt-tab nth=0）nav display:flex"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "hover+真点击 nth=1 导航行📌 0 错误"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "tab='Automation tasks' active=true、iframe 1、mainPanel display:none、stage block"
-     }
-    ],
-    "screenshots": [
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s1-navpin.png"
-    ],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-contextmenu-pin-and-unpin",
-    "kind": "web",
-    "description": "官方右键菜单贡献完好（2.2零拦截回归）：未固定行右键见 Pin to tab bar 点击成页签；已固定行见 Jump/Unpin 且官方条目共存",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "未固定行右键菜单 7 条目含插件「Pin to tab bar」与官方 Pin session/Rename/Fork/Copy ID/Open in/Archive 共存"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "真点击 Pin to tab bar 0 错误 → 新页签出现"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "已固定行右键 8 条目含「Jump to pinned tab」「Unpin (close tab)」"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "控制台 Errors: 0"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "观察：固定完成后立刻右键该行官方菜单一次未弹（行重渲染竞态，稳定后正常且插件条目在位）——零控制台错误，非本 SPEC 改动面"
-     }
-    ],
-    "screenshots": [
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s3-ctxmenu.png",
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s3b-ctxmenu-pinned.png"
-    ],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-tab-switch-iframe-discipline",
-    "kind": "web",
-    "description": "切换常驻：A→B→A 切换 iframe 同一DOM对象、contentWindow 不变、src 不变、display级显隐、mainPanel display:none、失活反向恢复",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "A→B：iframe0 display:none、仍在DOM、src 不变"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "B→A：同一DOM对象（===）、contentWindow 同引用、src 逐字相同、display:block"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "活动期 mainPanel display:none、舞台 block"
-     }
-    ],
-    "screenshots": [],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-close-inactive-tab-destroys-iframe",
-    "kind": "web",
-    "description": "关闭非活动页签：其iframe从DOM移除、活动页签不重载、计数减一",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "victim='res probe extra'（session-849cf0a1）× 关闭"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "victimFrame document.contains=false（已销毁）、页签 4→3、帧 4→3、活动页签 'Automation tasks' 未重载"
-     }
-    ],
-    "screenshots": [],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-close-active-tab-right-neighbor",
-    "kind": "web",
-    "description": "关闭活动页签邻位规则：右邻激活、被关iframe销毁",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "激活首签 'Automation tasks' 后 × 关闭"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "右邻 'activation-showcase' 自动激活、iframe document.contains=false、页签 3→2"
-     }
-    ],
-    "screenshots": [],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-click-pinned-row-activates-tab",
-    "kind": "web",
-    "description": "共存分流：点击已固定会话行激活对应页签（主面板保持隐藏）；点击未固定导航项全部失活回官方视图",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "真点击已固定 'Reply with the s' 行 → 对应页签 active=true、mainPanel display:none"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "真点击未固定 'Plugins' 导航行 → anyActive=false、舞台 display:none、主面板可见（回官方视图）"
-     }
-    ],
-    "screenshots": [],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-empty-state-hint-line",
-    "kind": "web",
-    "description": "空态提示行：全部页签关闭后栏缩为30px提示行、无iframe、localStorage键清除",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": ".fdx-ptb-empty 在场、文案含三种固定方式与关闭销毁语义（'Hover a sidebar row and click 📌…'）"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "iframe=0、localStorage fenix-pinned-tabs.v1=null"
-     }
-    ],
-    "screenshots": [
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s8-empty.png"
-    ],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-refresh-restore-collection",
-    "kind": "web",
-    "description": "刷新恢复：按序恢复集合与活动页签、iframe 重载、恢复全程零 released/opening failed（Path B 随路回归）",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "刷新前 tabs=[session-849cf0a1, session-1a2d69ac] active=1a2d69ac"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "刷新后顺序/活动逐字一致、帧 2 全部加载"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "控制台 Errors: 0"
-     }
-    ],
-    "screenshots": [
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s13-restore.png"
-    ],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-tree-reorder-unaffected",
-    "kind": "web",
-    "description": "官方会话树内拖拽重排不受2.2影响（路径B零拦截回归）",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "会话行 nth=2 拖到 nth=3 → 顺序由 'New Session|res probe extr|res probe 119h|Reply' 变为 'New Session|res probe extr|Reply|res probe 119h'（官方重排生效）"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "页签数不变（2）、控制台 Errors: 0"
-     }
-    ],
-    "screenshots": [],
-    "evidence": {
-     "failed_assertions": []
-    }
-   },
-   {
-    "scenario_id": "ptb-coexist-sidebar-tabs-pin-both-modes",
-    "kind": "web",
-    "description": "与 sidebar-tabs/menu-order 共装：分段控件两态切换正常、两态📌在位、菜单顺序拖拽落导航内仅排序（页签栏不受影响）、导航行→页签栏落点分离",
-    "status": "pass",
-    "assertion_results": [
-     {
-      "type": "step",
-      "pass": true,
-      "message": "功能态 navPins=2、工作区态会话行📌在位、分段控件两态切换 0 错误（本轮复验：工作区态 sessPins=6/pinnedRow=1、功能态 navPins=2、页签两态常驻）"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "导航行 nth=1 拖入页签栏 → 页签 +1、导航顺序逐字不变、零错误（落点分离成立）"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "menu-order 注入标记真机在位（上轮『fdx-smo 标记 0』观察证伪）：2 导航行 draggable=true + style[data-plugin-css=\"fenix-dsh-sidebar-menu-order/order.css\"] 在场"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "菜单顺序拖拽落导航内仅排序（2026-12-15 补验，上轮未复现半边）：导航行0真拖拽到行1 → 视觉序变 [Automation tasks, Plugins]、style.order=[-1,-2]、localStorage fenix-dsh-sidebar-menu-order.order=[\"schedules\",\"plugins\"] 持久化、页签数不变、零错误"
-     },
-     {
-      "type": "step",
-      "pass": true,
-      "message": "终态复核：导航序记忆 [\"schedules\",\"plugins\"] 在落点分离后不变、页签 [activation-showcase, Plugins] 常驻、控制台 Errors=0 且零 released/opening failed"
-     }
-    ],
-    "screenshots": [
-     "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s15-coexist.png"
-    ],
-    "evidence": {
-     "failed_assertions": []
-    },
-    "notes": "全断言真机通过（原始记录 .fenix/verify-evidence/fix-pinned-tabs-popup-and-session-race/evid-s15-coexist.json）；上轮 warning 系 menu-order 半边未复现+证据字段为空，本轮同 profile 真机补验后改判 pass"
-   }
+  "status": "success",
+  "spec": "add-plugin-presence-gated-toggles",
+  "mode": "fast-track",
+  "summary": "10/10 任务全部完成并逐任务提交。实现：①公告侧——pinned-tabs 在 maintain stageOk 分支注入调用完成后公告在场（anchorStore.set(true) 先于注入，未在订阅回调抢公告），已公告后转失配与 ctx.effect dispose（teardown）撤销，失配零注入退出路径不公告；sidebar-tabs 在 apply 装配入口即公告（先于 if (enabled) activate() 门控分支，禁用态零注入轻常驻仍公告），撤销在 apply 返回 dispose，运行期 deactivate 与锚点失配不撤销；两处协议片段内联、键名 __fenixPluginPresence 与事件名 fenix-plugin-presence 三处逐字一致、全 try/catch 零异常外溢。②消费侧——chat-polish FEATURES 第 7/8 行加 requires，isPluginLoaded/visibleFeatures 模块级纯函数（经 factory def __fdxPresenceHooks 供测试直测），usePluginPresenceVersion 镜像 useAuthSlotVersion 订阅 fenix-plugin-presence 实时重渲染，PolishSection 渲染期过滤、末行样式按可见列表判定，FEATURES/FEATURE_IDS 保持完整、隐藏行不清值不写 store。③README 三份同步；v0.2.2 基线既有漂移（calc(100cqw-48px)→38px，a3b8b79 遗留）同步收口。验证：设计集 4 场景全部通过（web×3 真机 playwright 实测 + cli 套件 60/60 全绿）；真机核验登记表公告（两插件均写入）、事件到达即时重渲染（撤销→行即时消失且末行样式移交 sidebar-tabs、再公告→即时复现）、锚点失配撤销→恢复再公告全环路、门控禁用态仍公告（死锁解除）、不在场隐藏（独立 chat-polish-only 实例 + 登记表缺失/非 Set fail-closed）、隐藏行保值（撤销隐藏期间 localStorage 原值不动、复现时开关保持关态）；no_console_error 全程 0。额外：.fenix/verify-web-bridge.sh 装配链扩入 chat-polish（被测消费侧须进隔离实例 profile，同 2026-12-14 pinned-tabs 增补先例），供后续 full 模式验证链复用本场景集。",
+  "completed_tasks": [
+    "1.1",
+    "1.2",
+    "1.3",
+    "1.4",
+    "2.1",
+    "2.2",
+    "3.1",
+    "3.2",
+    "4.1",
+    "4.2"
   ],
-  "verdict": "verified",
-  "bugs": []
- },
- "findings": [
-  {
-   "type": "pending-interaction",
-   "element": "候选 link（tasks.md:16 检出）",
-   "current": "产品（client.js）不存在链接样式可交互元素——页签栏/弹层/固定入口均为 button/div",
-   "suggestion": "以 declared_display=[\"link\"] 声明纯展示（场景 ptb-coexist-sidebar-tabs-pin-both-modes 已登记），契约 diff 满足；如后续 SPEC 引入链接样式元素须补交互场景"
+  "implementation": {
+    "deliverables": [
+      "fenix-dsh-pinned-tabs/client.js",
+      "fenix-dsh-pinned-tabs/tests/presence.test.mjs",
+      "fenix-dsh-pinned-tabs/README.zh.md",
+      "fenix-dsh-sidebar-tabs/client.js",
+      "fenix-dsh-sidebar-tabs/tests/presence.test.mjs",
+      "fenix-dsh-sidebar-tabs/README.zh.md",
+      "fenix-dsh-chat-polish/client.js",
+      "fenix-dsh-chat-polish/tests/client.test.mjs",
+      "fenix-dsh-chat-polish/tests/v0.2.2-baseline.css",
+      "fenix-dsh-chat-polish/README.zh.md",
+      ".fenix/verify-web-bridge.sh"
+    ]
   },
-  {
-   "type": "pending-interaction",
-   "element": "候选 button（design.md:6 检出）",
-   "current": "弹层条目/页签/关闭×/▾/📌均为 button 且已定义交互语义（specs delta 四条 Requirement）",
-   "suggestion": "已由 ptb-tab-contextmenu-close-others-right、ptb-overflow-shrink-and-dropdown、ptb-hover-pin-*、ptb-contextmenu-pin-and-unpin 等 7 场景 covers=[\"button\"] 覆盖，无需额外动作"
+  "verification": {
+    "scenarios": [
+      {
+        "scenario_id": "web-presence-rows-visible",
+        "kind": "web",
+        "description": "两公告插件均在场（健康路径）：第 7/8 联动行均渲染、8 行齐全、分段控件与空态栏在位",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "导航与设置分区点击链完成：navigate→等壳层→Account menu→Settings→Fenix Plugins 分区（真实点击导航全链）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "[data-fdx-polish-section] 可见 = true"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "[data-fdx-polish-feature] 计数 = 8（第 7/8 联动行在内）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "sidebar-tabs 行可见 = true；pinned-tabs-empty-bar 行可见 = true"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": ".fdx-sbt-bar（分段控件）可见 = true；.fdx-ptb-empty（空态栏）可见 = true"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "globalThis.__fenixPluginPresence = [fenix-dsh-pinned-tabs, fenix-dsh-sidebar-tabs]（两公告侧均写入登记表）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "console：0 errors / 0 warnings"
+          }
+        ],
+        "screenshots": [
+          "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/add-plugin-presence-gated-toggles/s1-web-presence-rows-visible.png"
+        ],
+        "evidence": {
+          "failed_assertions": [],
+          "probe": "登记表探针见 summary；公告事件与登记表写入均在真机实证"
+        }
+      },
+      {
+        "scenario_id": "web-gate-off-still-announces",
+        "kind": "web",
+        "description": "门控禁用态仍公告（重开入口不死锁）：seed sidebar-tabs=false 冷启动，零注入轻常驻但第 7 行仍渲染且开关呈关态",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "seed fenix-chat-polish.toggles={\"sidebar-tabs\": false} 后重载"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": ".fdx-sbt-bar 不存在 = true（门控禁用零注入，官方默认布局）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "sidebar-tabs 行仍渲染 = true（禁用态不构成不在场——重开入口不死锁）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "sidebar-tabs 开关 aria-checked = false（与持久化门控一致）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "pinned-tabs-empty-bar 行照常渲染 = true；登记表仍含 fenix-dsh-sidebar-tabs"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "console：0 errors / 0 warnings"
+          }
+        ],
+        "screenshots": [
+          "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/add-plugin-presence-gated-toggles/s2-gate-off-still-announces.png"
+        ],
+        "evidence": {
+          "failed_assertions": []
+        }
+      },
+      {
+        "scenario_id": "web-empty-bar-off-live",
+        "kind": "web",
+        "description": "第 8 行开关联动即时生效：seed pinned-tabs-empty-bar=false，空态栏零渲染而行仍渲染（关态）",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "seed fenix-chat-polish.toggles={\"pinned-tabs-empty-bar\": false} 后重载"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "pinned-tabs-empty-bar 行渲染 = true 且开关 aria-checked = false（目标插件在场，行不因开关关闭隐藏）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": ".fdx-ptb-empty 不存在 = true（空态栏零渲染，联动即时生效）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "sidebar-tabs 行照常渲染 = true"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "console：0 errors / 0 warnings"
+          }
+        ],
+        "screenshots": [
+          "/mnt/docker-nvme/root/dsh-plugins/.fenix/verify-evidence/add-plugin-presence-gated-toggles/s3-empty-bar-off-live.png"
+        ],
+        "evidence": {
+          "failed_assertions": []
+        }
+      },
+      {
+        "scenario_id": "cli-plugin-suites-green",
+        "kind": "cli",
+        "description": "三插件测试套件直跑全绿 + 三份 client.js node --check（含登记表缺失/非 Set 安全隐藏、隐藏行保值、末行样式按可见列表等 fail-closed 路径的直测与源码钉）",
+        "status": "pass",
+        "assertion_results": [
+          {
+            "type": "step",
+            "pass": true,
+            "message": "node --test fenix-dsh-chat-polish/tests/client.test.mjs → exit 0（51/51 pass，含不在场/登记表损坏隐藏与保值用例）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "node --test fenix-dsh-pinned-tabs/tests/presence.test.mjs → exit 0（5/5 pass，公告在注入后/撤销在失配与 ctx.effect 清理/失配退出不公告）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "node --test fenix-dsh-sidebar-tabs/tests/presence.test.mjs → exit 0（4/4 pass，装配入口先于门控分支公告/dispose 撤销/deactivate 不撤销）"
+          },
+          {
+            "type": "step",
+            "pass": true,
+            "message": "node --check ×3 → exit 0"
+          }
+        ],
+        "screenshots": [],
+        "evidence": {
+          "failed_assertions": [],
+          "output_file": ".fenix/verify-evidence/add-plugin-presence-gated-toggles/s4-cli-suites-output.txt"
+        }
+      }
+    ],
+    "verdict": "verified",
+    "bugs": []
   }
- ]
 }
