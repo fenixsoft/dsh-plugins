@@ -21,7 +21,7 @@
 
 ### Requirement: 目标插件公告时机
 
-fenix-dsh-pinned-tabs 与 fenix-dsh-sidebar-tabs 的 client 半 SHALL 在「注入生效」时公告在场：必需锚点全部命中、组件与 style 已注入完成后。锚点失配零注入退出路径（pinned-tabs 页签栏组件渲染空 / sidebar-tabs tab 栏不注入）MUST NOT 公告；已公告后锚点转失配或插件 dispose（含 HMR 换代）时 MUST 撤销。公告与撤销 MUST 放在 `ctx.effect` 内以随插件生命周期收敛。两插件 MUST NOT 依赖 chat-polish 或任何消费侧存在。
+fenix-dsh-pinned-tabs 与 fenix-dsh-sidebar-tabs 的 client 半 SHALL 公告在场，公告时机按插件形态取点。fenix-dsh-pinned-tabs SHALL 在「注入生效」时公告：必需锚点全部命中、舞台与 style 注入完成后（公告点 MUST 在注入调用之后，不得在锚点转 OK 与注入之间）；锚点失配零注入退出路径 MUST NOT 公告；已公告后锚点转失配或插件 dispose（含 HMR 换代）时 MUST 撤销。fenix-dsh-sidebar-tabs SHALL 在 `apply` 装配入口即公告（判据 = client 半存活，与启用门控解耦）：门控禁用态（零注入轻常驻）MUST 仍公告——联动行是重新启用的唯一入口，禁用态不公告将形成「关闭后无法再开启」死锁；运行期 deactivate（门控事件关）MUST NOT 撤销；dispose（含 HMR 换代）时 MUST 撤销。公告与撤销 MUST 随各插件既有生命周期收敛钩子（`ctx.effect` 或 apply 返回的 dispose）收敛。两插件 MUST NOT 依赖 chat-polish 或任何消费侧存在。
 
 #### Scenario: pinned-tabs 锚点命中后公告
 
@@ -33,15 +33,15 @@ fenix-dsh-pinned-tabs 与 fenix-dsh-sidebar-tabs 的 client 半 SHALL 在「注�
 - **WHEN** 页签栏必需锚点（centerCol/mainPanel）任一未命中而零注入退出
 - **THEN** 不派发 `loaded: true`；若此前已公告，则派发 `loaded: false` 并从登记表移除
 
-#### Scenario: sidebar-tabs 注入后公告、dispose 撤销
+#### Scenario: sidebar-tabs 装配即公告、dispose 撤销
 
-- **WHEN** sidebar-tabs `apply` 内必需锚点全部命中并注入 tab 栏与 style
+- **WHEN** sidebar-tabs `apply` 装配完成（含门控禁用态零注入轻常驻）
 - **THEN** 登记表含 `fenix-dsh-sidebar-tabs`；随后 dispose（含 HMR 换代）时移除并派发 `loaded: false`
 
-#### Scenario: 锚点失配零注入退出不公告
+#### Scenario: sidebar-tabs 门控禁用态仍公告（重开入口不死锁）
 
-- **WHEN** sidebar-tabs 任一必需锚点未命中
-- **THEN** 不公告在场、不注入任何元素、零异常
+- **WHEN** sidebar-tabs 以启用门控 = 关（`fenix-chat-polish.toggles` 的 `sidebar-tabs` 项为 `false`）冷启动，零注入轻常驻
+- **THEN** 仍公告在场（登记表含该包名、事件 `loaded: true`），chat-polish 联动行可见、可再次开启
 
 ### Requirement: 消费侧订阅重渲染
 

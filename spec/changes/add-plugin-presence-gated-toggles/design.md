@@ -24,15 +24,15 @@ DSH 侧没有面向 client 插件的公开「已安装插件」查询：官方 p
 
 备选 ① 经 plugin-manager 远端查「已安装」——否决：非公开 API、耦合官方 UI 内部实现、且「已装未加载」时开关同样无效。
 备选 ② chat-polish 直接 import 目标插件 client 模块探测——否决：引入硬依赖与加载序问题。
-登记表方案：目标插件自己最清楚自己是否真的在工作（锚点命中、组件已注入），由它公告；判据天然是「真在工作」。
+登记表方案：目标插件自己最清楚自己是否真的在工作，由它公告。公告判据按插件形态取点：pinned-tabs 锚定「注入生效」（锚点命中、组件已注入）；sidebar-tabs 锚定「装配存活」——其启用门控关闭态若不公告，联动行会随功能关闭而消失，而该行是重新启用的唯一入口，形成「关闭后无法再开启」死锁，故门控禁用态仍公告，判据退为「client 半存活」并与门控语义解耦。
 
 ### D2 协议形状：globalThis `__fenixPluginPresence`（`Set<string>`，元素为插件包名）+ window `CustomEvent('fenix-plugin-presence')`，`detail: { name, loaded: boolean }`
 
 登记表挂 globalThis 的理由同 fiberLive（HMR 换代可见）；事件用于消费侧实时重渲染（登记表本身不可订阅）。两侧各内联约 6 行（零构建插件无共享模块，重复是设计内的代价），读取接口：`globalThis.__fenixPluginPresence?.has(name) === true`。
 
-### D3 公告时机绑定「注入生效」，撤销绑定「失配退出 / dispose」
+### D3 公告时机按插件形态取点：pinned-tabs 绑「注入生效」，sidebar-tabs 绑「装配存活」；撤销绑 dispose
 
-pinned-tabs：订阅既有 `anchorStore`，`ok === true` 且舞台/style 注入完成时公告，转 `false` 或 dispose 时撤销。sidebar-tabs：`apply` 内必需锚点全部命中并完成注入后公告一次，dispose 时撤销。失配零注入退出路径 MUST NOT 公告——此时开关对用户无意义。公告/撤销放在 `ctx.effect` 内，保证 HMR 换代与插件停用自动收敛。
+pinned-tabs：公告点在 `maintain` 的 stageOk 分支**注入调用完成之后**（`ensureShellStyle` / `ensureStage` / `applyActiveState` 之后）——`anchorStore.set(true)` 先于注入发生，MUST NOT 在订阅回调内抢在注入前公告；转 `false` 或 dispose 时撤销。sidebar-tabs：`apply` 装配入口即公告一次（先于 `if (enabled) activate()` 门控分支）——门控禁用态为零注入轻常驻（仅留联动监听器），此时 MUST 仍公告：联动行是重新启用的唯一入口，禁用态不公告将死锁；`apply` 返回的 dispose（或 `ctx.effect` 清理）中撤销；运行期 `deactivate()`（门控事件关）不撤销——行须保持可见以支持再次启用。失配零注入退出路径（仅 pinned-tabs，此时开关对用户无意义）MUST NOT 公告。公告/撤销随各自既有生命周期收敛钩子（`ctx.effect` / apply 返回 dispose），保证 HMR 换代与插件停用自动收敛。
 
 ### D4 chat-polish 过滤点在 `FEATURES` 渲染处，订阅用 `usePluginPresenceVersion()` 镜像 `useAuthSlotVersion`
 
