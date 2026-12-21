@@ -74,8 +74,13 @@ dsh 0.2.0-rc.2 双面插件（对齐 `cc-import` 先例）：
     项目根路径表沉淀进共享 store（`setProjectRows`——右键定位与工作区行名称
     导航的判据数据源）。
   - **工作区行名称导航**（`installWorkspaceNav`，panels.tsx）：命中项目的工作区
-    行名称文本上挂透明拦截层（`data-fenix-wsnav`），点击 → `ctx.layout.selectPanel
-    ('fenix-project-<name>')` 切到该项目的 iframe 面板。拦截层事件**不在闭包里
+    行名称文本上挂透明拦截层（`data-fenix-wsnav`），点击 → **回该项目首页（SPEC
+    列表）**——`projectHomeOpener(router)` 经 URL 路由器 `navigatePanel
+    ('fenix-project-<name>', '#/projects/<name>')` 显式带首页路由（2026-12-18 起；
+    此前裸调 `ctx.layout.selectPanel`，地址栏已带 SPEC 详情 `&route=` 时会被按
+    「深链保留」处理而停在详情回不到列表）。当前就在该面板时驱动 iframe 回首页
+    并 replace 对账 URL（不增历史条目）；不在该面板时 push `#panel=<id>` 后按
+    首页挂载。拦截层事件**不在闭包里
     直调本实例**，而是事件期经 `fiberLive.ts` 的 globalThis 委托注册表解析「最新
     存活实例」执行（2026-12-14，HMR 换代僵尸自愈，见下文「URL 同步」节末尾）。
 
@@ -159,6 +164,14 @@ src 固定为挂载时路由（宿主重渲染不改 src，否则 iframe 整页�
 （URL 不带 `&route`）；URL 已点名同一面板且带 route（深链 / 项目面板晚注册补切）
 或经 `navigatePanel`（文件右键「在 Fenix 项目中定位」）→ 保留。
 
+**工作区行名称点击 = 回项目首页**（2026-12-18）：点名称走 `navigatePanel` 显式
+携带首页路由，pending 路由优先于地址栏——无论当前停在哪个 SPEC 详情、页面是否
+以 `#panel=fenix-project-<name>&route=<详情>` 打开/刷新，点工作区名都回到
+`#/projects/<name>`（SPEC 列表），URL 规范化为 `#panel=<id>`。深链、前进后退、
+boot 落点与晚注册补切的保留口径不变（它们不经名称点击入口）。同面板内回首页是
+replace 对账：宿主 store 对同值 `selectPanel` 不通知订阅者，路由器不依赖订阅写
+URL，也不产生「后退键退半步回详情」的顶层历史条目。
+
 **已知边界**：
 
 - 子代理（subagent）视图只记父会话 id，深链打开落到父会话主视图；
@@ -204,7 +217,7 @@ cd fenix-dsh-dashboard-bridge
 pnpm install        # 生成 pnpm-lock.yaml
 pnpm build          # tsdown 双入口 → lib/index.js + lib/client.js
 pnpm typecheck      # tsc --noEmit
-pnpm test           # vitest（305 用例：透传 / SSE 时间差 / 降级 / reconcile / src 契约 / 右键定位 / 右侧边栏页签 / 行沉淀回归 / noVNC WebSocket 升级隧道 / URL 路由器：hash 编解码、视图→URL、URL→视图、selectPanel 包装、iframe 路由观察与历史收编、boot 深链优先、失效实例自守 / fiber 存活探测与名称导航委托注册表 / 评审修复回归）
+pnpm test           # vitest（311 用例：透传 / SSE 时间差 / 降级 / reconcile / src 契约 / 右键定位 / 右侧边栏页签 / 行沉淀回归 / noVNC WebSocket 升级隧道 / URL 路由器：hash 编解码、视图→URL、URL→视图、selectPanel 包装、名称点击回首页（同面板 replace 对账，宿主同值重选通知/不通知两形态）、iframe 路由观察与历史收编、boot 深链优先、失效实例自守 / fiber 存活探测与名称导航委托注册表 / 评审修复回归）
 ```
 
 环境要求：Node ≥ 24、pnpm ≥ 10。

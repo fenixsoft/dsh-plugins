@@ -9,7 +9,9 @@
  * 在 layout `main` keyed 插槽挂对应 iframe
  * 面板（hash 深链直达）；启动时拉取 `<prefix>/api/projects` 驱动每项目 main
  * keyed 面板（深链 `#/projects/<name>` 契约不变）与官方工作区行「名称导航」
- * （installWorkspaceNav：fenix 项目工作区行名称点击 = 打开该项目详情，
+ * （installWorkspaceNav：fenix 项目工作区行名称点击 = 回该项目首页即 SPEC 列表，
+ * 经 projectHomeOpener → 路由器 navigatePanel；2026-12-18 起不再裸调
+ * selectPanel——地址栏带内页路由时会被按深链保留而停在 SPEC 详情，
  * 行首图标维持原生展开/收缩），60s 周期 + window focus 重拉并幂等同步
  * （含工作区自动对齐：新项目经 workspaces.create 自动注册，见 projectSync.ts）。
  * 另注册 dsh 文件右键菜单「在 <项目名> 项目定位」（registerFileContextMenu，
@@ -579,10 +581,15 @@ export function defaultFetchProjects(prefix: string): ProjectListFetcher {
 }
 
 /**
- * 项目名称点击 → 激活该项目 main keyed 面板（工作区行名称导航的落点，
- * move-project-nav-to-workspace-rows）：`ctx.layout.selectPanel(projectId)`
+ * 激活项目 main keyed 面板（裸调，不带路由意图）：`ctx.layout.selectPanel(projectId)`
  * （未注册面板会抛错——吞掉并 warn，不产生未处理异常）；layout 服务缺失
  * （异常环境）时保持静默降级。
+ *
+ * 现仅剩文件右键「在 Fenix 项目中定位」的 main 面板回退链路消费
+ * （locate.ts → deps.selectProject）：openProjectAt 先经 router.navigatePanel 把
+ * 文件深链路由写进 URL，这里裸调 selectPanel 让路由器包装按「URL 已点名同面板
+ * 带 route → 保留」兑现深链——MUST NOT 改为回首页。工作区行名称点击自
+ * 2026-12-18 起走 projectHomeOpener（见下）。
  */
 export function projectPanelSelector(ctx: Context): (name: string) => void {
   return (name: string) => {
@@ -591,6 +598,36 @@ export function projectPanelSelector(ctx: Context): (name: string) => void {
     } catch (error) {
       console.warn(
         `[fenix-dsh-dashboard-bridge] 切换项目面板失败：${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
+  }
+}
+
+/**
+ * 工作区行名称点击 → 项目首页（SPEC 列表；2026-12-18 用户报障修复）：经 URL
+ * 路由器 `navigatePanel(fenix-project-<name>, #/projects/<name>)` 显式携带
+ * 首页路由，不再裸调 layout.selectPanel。裸调时路由器包装只能看地址栏推断
+ * 意图——地址栏已点名同面板带内页路由（正停在 SPEC 详情，或以该 URL 打开/
+ * 刷新）时被按「深链保留」处理，点工作区名停在详情回不到列表。
+ *
+ * navigatePanel 语义（urlRouter.ts）：当前就在该面板（iframe 在册）→ 驱动
+ * iframe 回首页并 replace 对账 URL 为 `#panel=<id>`（默认首页省略 &route=，
+ * 不增历史条目）；未在该面板 → 与原先一致 push `#panel=<id>` 后按首页挂载。
+ * 深链/前进后退/项目面板晚注册补切的「URL 点名同面板带 route → 保留」口径
+ * 不受影响（那些入口不经本函数）。
+ *
+ * 降级：navigatePanel 抛错（面板未注册——项目同步尚未注册到位，或 HMR 换代
+ * 瞬窗）→ console.warn，不产生未处理异常（与 projectPanelSelector 同口径）。
+ */
+export function projectHomeOpener(router: Pick<UrlRouter, 'navigatePanel'>): (name: string) => void {
+  return (name: string) => {
+    try {
+      router.navigatePanel(projectIdFor(name), projectRouteFor(name))
+    } catch (error) {
+      console.warn(
+        `[fenix-dsh-dashboard-bridge] 工作区名称点击回项目首页失败（${name}）：${
           error instanceof Error ? error.message : String(error)
         }`,
       )
@@ -1172,7 +1209,9 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
   // （2026-11-05 / 2026-11-09 用户指令，见各函数注释）。
   const stopReorder = reorderOfficialPanels(ctx)
   const stopBootSwitch = bootToNewSession(ctx, router)
-  const stopWorkspaceNav = installWorkspaceNav(ctx, { selectProject: projectPanelSelector(ctx) })
+  // 工作区行名称点击 = 回项目首页（projectHomeOpener 经路由器带首页路由；裸调
+  // selectPanel 会被包装按地址栏推断成「深链保留」而停在 SPEC 详情）。
+  const stopWorkspaceNav = installWorkspaceNav(ctx, { selectProject: projectHomeOpener(router) })
   // dashboard 内嵌页「新会话」按钮宿主半（2026-11-11 用户需求）：SPEC 列表/
   // 详情页 filters 槽位按钮（仅 embed 态渲染）postMessage → 本监听新建会话
   // （prompt 前缀预填），见 installDashboardSessionRequests 注释。

@@ -46,7 +46,9 @@
  * - 用户经侧栏切到别的面板 → 该面板 route 重置为默认首页（URL 不带 &route）；
  * - URL 已点名同一面板且带 route（深链/补切）→ 保留；
  * - `navigatePanel(id, route)`（文件右键「在 Fenix 项目中定位」等外挂深链）→
- *   经 pending route 保留进 URL 与挂载 src。
+ *   经 pending route 保留进 URL 与挂载 src。工作区行名称点击回项目首页亦走此
+ *   入口（2026-12-18）：pending 优先于地址栏，不被「URL 点名同面板带 route →
+ *   保留」分支吞掉——停在 SPEC 详情 / 以详情 URL 打开时点名称都能回到列表。
  *
  * 形状漂移/测试自守：无 window（node 单测）整体 no-op；panelInfo/sessions 订阅
  * 面缺席时退化为仅 selectPanel 包装驱动；全部宿主调用 try/catch，无未处理异常。
@@ -128,7 +130,11 @@ export interface IframeLike {
 export interface UrlRouter {
   /** 面板 src 应用的路由：挂载期固定为挂载时路由，否则取已知路由，再退默认首页。 */
   srcRouteFor(panelId: string): string | undefined
-  /** 带路由切面板（外挂深链）：保留路由而非重置为默认首页；未注册面板照原生抛错。 */
+  /**
+   * 带路由切面板（外挂深链 / 工作区行名称点击回首页）：保留路由而非重置为
+   * 默认首页；目标面板已是当前面板时按面板内导航处理（驱动在册 iframe 到该
+   * 路由 + replace 对账 URL，不增历史条目）；未注册面板照原生抛错。
+   */
   navigatePanel(panelId: string, route: string): void
   /**
    * 会话深链（boot 落点 / hashchange 共用）：会话在列表中且未归档 →
@@ -699,11 +705,25 @@ export function installUrlRouter(ctx: UrlRouterContext, options: UrlRouterOption
     navigatePanel(panelId: string, route: string): void {
       if (disposed) return
       const normalized = normalizeRoute(route) ?? route
+      // 目标面板已是当前面板 = 面板内导航（工作区行名称点击回项目首页等）。宿主
+      // store 对同值 selectPanel 不通知订阅者（dsh-client-store action 经 immer
+      // produce，同值赋值无改动 → zustand Object.is 判等跳过监听），不能指望订阅
+      // 把 URL 对账；且轮询观察以 routeByPanel 已是新路由而零写入。故此处显式
+      // replace 对账（不产顶层历史条目，与 iframe 路由观察写 &route= 同口径——
+      // push 会让后退键「退半步」回到内页）；期间置 navigating，订阅若通知
+      // （测试桩/宿主形态变化）同样不 push。
+      const inPanel = readActivePanel() === panelId
       pendingRoute.set(panelId, normalized)
       routeByPanel.set(panelId, normalized)
-      wrapped(panelId)
+      if (inPanel) navigating = true
+      try {
+        wrapped(panelId)
+      } finally {
+        if (inPanel) navigating = false
+      }
       // 面板已在册（如重注册被 React 合并无重挂）：直接驱动 iframe 到新路由
       driveMountedIframe(panelId, normalized)
+      if (inPanel) writeView('replace')
     },
     openSessionDeepLink(sessionId: string, options?: { readonly warn?: boolean }): boolean {
       if (disposed) return false

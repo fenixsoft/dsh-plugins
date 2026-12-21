@@ -20,6 +20,7 @@ import {
   apply,
   inject,
   projectIdFor,
+  projectHomeOpener,
   projectPanelSelector,
   projectRouteFor,
   projectSessionStarter,
@@ -419,7 +420,11 @@ describe('条目注册（桩 slots）', () => {
   })
 })
 
-describe('projectPanelSelector（名称点击 → layout.selectPanel 契约）', () => {
+describe('projectPanelSelector（文件定位回退路径：裸调 layout.selectPanel，路由保留口径）', () => {
+  // 2026-12-18 起工作区行名称点击改走 projectHomeOpener（回项目首页）；本函数
+  // 仅剩 locate.ts main 面板回退链路的 selectProject（openProjectAt 先经
+  // navigatePanel 把文件深链路由写进 URL，这里裸调 selectPanel 让包装按
+  // 「URL 已点名同面板带 route → 保留」兑现深链——MUST NOT 改为回首页）。
   it('调用 layout.selectPanel(projectId)（每项目 keyed 面板，契约不变）', () => {
     const selectedPanels: (string | null)[] = []
     const ctx = {
@@ -446,6 +451,43 @@ describe('projectPanelSelector（名称点击 → layout.selectPanel 契约）',
 
   it('layout 服务缺失（异常环境）：静默降级，仅 warn 不抛', () => {
     expect(() => projectPanelSelector({} as never)('fenixd')).not.toThrow()
+  })
+})
+
+describe('projectHomeOpener（工作区行名称点击 → 项目首页，经 URL 路由器）', () => {
+  // 2026-12-18 用户报障：地址栏已点名 #panel=fenix-project-<name>&route=<SPEC 详情>
+  // （停在详情页，或以该 URL 打开/刷新）时点工作区名，裸调 selectPanel 会被路由器
+  // 包装按「深链保留」处理而停在详情。名称点击语义 = 回项目首页（SPEC 列表）：
+  // 经 router.navigatePanel 显式带首页路由，不再由地址栏推断。
+  it('点击名称 → router.navigatePanel(fenix-project-<name>, #/projects/<name>)', () => {
+    const calls: [string, string][] = []
+    const router = {
+      navigatePanel(panelId: string, route: string): void {
+        calls.push([panelId, route])
+      },
+    }
+    projectHomeOpener(router as never)('fenixd')
+    expect(calls).toEqual([[projectIdFor('fenixd'), projectRouteFor('fenixd')]])
+    expect(calls[0]).toEqual(['fenix-project-fenixd', '#/projects/fenixd'])
+  })
+
+  it('navigatePanel 抛错（面板未注册）：吞掉 warn，不抛未处理异常', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const router = {
+      navigatePanel(): void {
+        throw new Error('layout.selectPanel: main panel "fenix-project-x" is not registered')
+      },
+    }
+    expect(() => projectHomeOpener(router as never)('x')).not.toThrow()
+    expect(warn).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+  })
+
+  it('apply 装配源码钉：名称导航走 projectHomeOpener(router)，文件定位回退仍用 projectPanelSelector(ctx)', () => {
+    const src = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8')
+    expect(src).toContain('installWorkspaceNav(ctx, { selectProject: projectHomeOpener(router) })')
+    expect(src).not.toContain('installWorkspaceNav(ctx, { selectProject: projectPanelSelector(ctx) })')
+    expect(src).toContain('selectProject: projectPanelSelector(ctx)')
   })
 })
 

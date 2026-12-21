@@ -697,7 +697,11 @@ export function findNameTextElement(row: RowQueryLike, name: string): NameTextLi
 
 /** 名称导航装配依赖（index.ts 注入，避免 panels → index 循环依赖）。 */
 export interface WorkspaceNavDeps {
-  /** 名称点击回调：切换主面板为该项目 iframe（index.ts 注入 projectPanelSelector(ctx)）。 */
+  /**
+   * 名称点击回调：回该项目首页（SPEC 列表）——index.ts 注入
+   * projectHomeOpener(router)（经 URL 路由器带首页路由；地址栏带内页路由时也
+   * 回得到列表，2026-12-18）。
+   */
   readonly selectProject: (name: string) => void
 }
 

@@ -156,7 +156,18 @@ interface SessionRow {
 
 /** 最小 ctx 桩：layout（selectPanel + panelInfo）、uiWorkspace、sessions.list，全部可观测。 */
 function stubContext(
-  options: { sessions?: Record<string, SessionRow>; activePanel?: string | null; phase?: string } = {},
+  options: {
+    sessions?: Record<string, SessionRow>
+    activePanel?: string | null
+    phase?: string
+    /**
+     * 镜像真实宿主 store 的同值重选语义（dsh-client-store：action 经 immer
+     * produce，同值赋值无改动 → zustand Object.is 判等不通知订阅者）：置 true
+     * 时 selectPanel 仅在 activePanelId 实际变化时通知。缺省保持「恒通知」
+     * （既有用例口径）。
+     */
+    quietReselect?: boolean
+  } = {},
 ) {
   const state = {
     activePanelId: (options.activePanel ?? null) as string | null,
@@ -184,8 +195,9 @@ function stubContext(
       // 先登记尝试再校验：未注册 id 的深链尝试可被断言（错误随后抛出由路由器吞掉）
       calls.selectPanel.push(id)
       if (id !== null && !registered.has(id)) throw new Error(`layout.selectPanel: main panel "${id}" is not registered`)
+      const changed = state.activePanelId !== id
       state.activePanelId = id
-      for (const fn of panelListeners) fn()
+      if (changed || options.quietReselect !== true) for (const fn of panelListeners) fn()
     },
     panelInfo: {
       getSnapshot: () => ({ activePanelId: state.activePanelId }),
@@ -642,6 +654,41 @@ describe('selectPanel 包装语义（面板内 route 的重置与保留）', () 
     expect(stub.calls.selectPanel).toEqual(['fenix-project-demo'])
     expect(win.location.hash).toBe('#panel=fenix-project-demo&route=/projects/demo/specs/abc')
     expect(router.srcRouteFor('fenix-project-demo')).toBe('/projects/demo/specs/abc')
+    router.dispose()
+  })
+
+  // 工作区行名称点击（index.ts projectHomeOpener → navigatePanel 到项目首页）：
+  // 2026-12-18 用户报障——地址栏已点名同面板带内页路由（停在 SPEC 详情，或以该
+  // URL 打开/刷新）时再点工作区名，被 selectPanel 包装按「深链保留」处理而停在
+  // 详情，回不到 SPEC 列表。名称点击语义 = 回项目首页：URL 规范化为 #panel=<id>
+  // （默认首页省略 &route=），在册 iframe 驱动回首页。
+  // 宿主 store 两种同值重选形态（真实宿主 immer 无改动不通知 / 桩恒通知）都必须
+  // 成立，且写入是 replace——面板内导航不产顶层历史条目（与 iframe 路由轮询写
+  // &route= 同口径；push 会让后退键「退半步」回到详情）。
+  it.each([
+    ['不通知', true],
+    ['通知', false],
+  ])('navigatePanel 到当前面板首页：URL 规范化、iframe 驱动回首页、replace 对账（宿主同值重选%s订阅者）', (_label, quietReselect) => {
+    vi.useFakeTimers()
+    const win = installFakeWindow('#panel=fenix-project-demo')
+    const stub = stubContext({ activePanel: 'fenix-project-demo', quietReselect })
+    stub.registered.add('fenix-project-demo')
+    const router = installUrlRouter(stub.ctx, { defaultRouteOf: () => '/projects/demo' })
+    router.settleBoot()
+    const iframe = fakeIframe('#/projects/demo')
+    router.attachIframe('fenix-project-demo', iframe)
+    iframe.navigate('#/projects/demo/specs/abc')
+    vi.advanceTimersByTime(300)
+    // 前置：内页路由确实进了 URL（否则「规范化」断言无从成立）。
+    expect(win.location.hash).toBe('#panel=fenix-project-demo&route=/projects/demo/specs/abc')
+    win.calls.length = 0
+
+    router.navigatePanel('fenix-project-demo', '#/projects/demo')
+
+    expect(iframe.contentWindow.replaced).toEqual(['/fenix-dashboard/?embed=1#/projects/demo'])
+    expect(win.location.hash).toBe('#panel=fenix-project-demo')
+    expect(win.calls.map((call) => call.method)).toEqual(['replaceState'])
+    expect(router.srcRouteFor('fenix-project-demo')).toBe('/projects/demo')
     router.dispose()
   })
 
