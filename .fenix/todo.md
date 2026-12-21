@@ -1736,3 +1736,22 @@
   - 证据：升级告警 75e3a5a4d012（AdminMonitor 孤儿处置收敛核查产物，12-20 12:48+0800 登记，handled=false）description 明言「处置组已终态但底层信号 maintree_stray_wip_stale 仍未收口，生效核查未找到动作已实际生效的真实状态证据」；其 evidence 字段列出核查依据为「对账窗口内无解冻族 Transition 留痕、无提交类旁证、无 STATE 旁证」——而知识页规则 4/6 规定的零触碰维持动作面（不提交、不解冻、不动 STATE）天然三类旁证皆无，错配为结构性而非偶发。
   - 调查评估：在第 50 度处置轮（提交 3e38320，git show 已核：仅知识页 3 文件回写 7+/6-，无产品代码改动）后暴露。已核实事实：处置轮动作与知识页规则 6 一致——6 文件 WIP 零触碰（git diff HEAD --stat 回源为 README.zh.md、src/client/index.ts、panels.tsx、urlRouter.ts、tests/srcContract.test.ts、tests/urlRouter.test.ts 共 6 文件 +179/-14，与知识页第 50 度台账「6 文件 +179/-14、内容零演进」逐项一致），处置记录与口径页回写两件套闭环；随后 AdminMonitor 生效核查以「信号收口或三类旁证」为通过条件，判不通过即升级。根因：框架生效核查语义只认「信号消失」一种合法稳态，缺「维持型处置」终态语义——按口径本就不该收口的处置被当作动作未生效。这不是多假说并存的场景：告警 evidence 字段直接写明核查依据，与知识页规则 6 动作面逐条对照即可裁决，属确定性结构性错配。与存量工作关系：知识页 stray-wip-disposal 规则 4/6 已蒸馏处置动作口径，本条针对的是框架信号生命周期对维持态的识别缺口，知识页未覆盖、非重复立项。结论：值得 SPEC 立项——为处置终态引入维持型标志，生效核查对该标志放行；并连带解决同指纹逐日升级告警的去重。
   - 建议：SPEC 立项：处置记录终态增加维持型标志字段（如 zero_touch_hold），处置轮零触碰维持时回填；AdminMonitor 孤儿处置收敛核查识别该标志即判「按口径合法稳态」，不再产生未收口升级；同指纹信号的升级告警合并为单条目加计度递增，替代逐日新建条目；保留解冻族 Transition、提交类、STATE 三类旁证的既有核查路径不动。
+
+## 2026-12-22
+
+### 浪费
+- （当日无）
+
+### 失误
+- **SPEC 合并收尾遗漏 tasks.md 锁文件入库，主树新增唯一未跟踪散件**
+  - 影响：本轮 SPEC 已全链交付（4 场景 4 过、merge 与知识蒸馏均完成），但 .tasks.md.lock（框架编辑 tasks.md 时创建的并发锁占位文件，0 字节空文件）未随任何提交入库，成为主树当前唯一未跟踪文件；按每 30 分钟一次的主树盘点周期，它会持续喂给散件信号面，属可避免的告警噪音，且与本仓 11 个先例 SPEC 的锁文件入库口径不一致。
+  - 证据：git status 唯一未跟踪项即 spec/changes/add-plugin-presence-gated-toggles/.tasks.md.lock（mtime 12-21 17:32，与 tasks.md 最后更新同刻）；合并提交 a5ffad7（implementer 车道产物收编回主树的 merge，12-21 17:32:29）13 个改动文件不含该锁；对比仓内 11 个先例的 .tasks.md.lock 均已跟踪入库（如 add-float-maximize-and-session-resume 的锁经 spec 阶段提交 d38fd5a 入库）。
+  - 调查评估：在处置 add-plugin-presence-gated-toggles（pinned-tabs / sidebar-tabs / chat-polish 三插件「在场公告」联动 SPEC——插件装配时向其他插件广播自身在场以驱动联动行显隐）收尾时暴露。已核实：锁文件由 implementer 车道 17:32 编辑 tasks.md 时创建，晚于 spec 阶段提交（544ff6c，16:52），又不在 merge 提交（a5ffad7）收编清单内，两个收编窗口均错过，故残留主树；11 个先例入库证明「锁文件入库」是本仓既有惯例而非有意不入。根因写到形态层：锁文件生命周期时序使其错过全部收编窗口，属一次性的 merge-back（车道产物合并回主树）清单遗漏，框架创建锁的具体时机逻辑未核实、不作代码级断言。与存量关系：知识页 stray-wip-disposal.md 管的是主树源码散件的收编口径（源码禁 untrack），锁文件属生成物类（该页规则 1 明言 untrack 只为生成物类散件断根设计），知识页未覆盖框架锁文件自身的生命周期管理，非重复立项。结论：轻微、确凿的执行层遗漏，随归档或下轮处置轮收编即可消除。
+  - 建议：下轮 admin 处置轮或该 SPEC 归档提交时把该锁按生成物类收编入库，对齐 11 个先例口径；框架侧可把 .tasks.md.lock 列入 merge-back 固定收编清单，避免同型遗漏复发。
+
+### 可改进
+- **chat-polish 基线快照漂移静默 19 天，跨车道改动无守卫巡检**
+  - 影响：fenix-dsh-chat-polish 的 v0.2.2-baseline.css（该插件守卫测试所用的官方样式基线对照快照）与 client.js 实际值自 2026-12-02 起漂移，静默存活 19 天至 12-21 才顺带收口；期间该插件守卫测试套件零执行，基线对照门禁形同虚设。复发敞口=每次跨车道改动插件源码后的漂移静默期，实测 19 天。
+  - 证据：提交 a3b8b79（12-02 01:18，add-pinned-tabs-bar 车道的 code-review 台账修复批）把 chat-polish client.js 的 --dsh-chat-content-width 侧距合计 48px 改为 38px，未同步基线快照（git show --stat 核对该提交 4 个改动文件不含 tests/v0.2.2-baseline.css）；收口提交 295fa7d（12-21 17:08）diff 注释自述「a3b8b79 有意修改 client.js 而未同步本基线……与本变更无关的既有失败，随 add-plugin-presence-gated-toggles 4.2 同步收口」；漂移期间 chat-polish 唯一再提交 7ab9171（12-15 人工 live 反馈轮）亦未暴露。
+  - 调查评估：在处置 add-plugin-presence-gated-toggles 4.2（本轮跑 chat-polish 测试套件时基线对照撞红）暴露。已核实：漂移源头、静默时长、收口注释三方一致；19 天内 chat-polish 守卫套件无任何车道执行——基线对照只在本 SPEC 以 chat-polish 为被测消费侧、把其扩入验证装配链（SPEC 验证阶段的隔离实例装配检查链，44e2232 提交）后才被跑到。根因：插件守卫测试只在被测 SPEC 的验证装配链内执行，跨车道改动（code-fix 修复批、其他 SPEC 顺带改动、人工 live 反馈轮）一律不触发，属系统性缺巡检面而非一次性失误。与存量关系：知识页 chat-polish-feature-toggles.md 已登记基线文件与守卫测试在册但无「改源码必同步/必跑」规则；44e2232 扩链只覆盖被测消费侧，与本条互补不重复。结论：够格立项轻量巡检，成本分钟级（三插件 node --test 共 60 用例），可支撑后续 SPEC 起草。
+  - 建议：立项插件守卫套件定期巡检：每日体检轮或 admin 处置轮跑 node --test 全插件套件（约 60 用例），漂移当日即暴露；或 code-fix / implementer 收尾按改动面强制跑受影响插件的守卫套件并在结果留痕。
