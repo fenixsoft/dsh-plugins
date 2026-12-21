@@ -146,8 +146,8 @@ override（视同开启，console 提示一次，残留键在下次开关写入�
 | 用户消息 Markdown 渲染 | `markdown` | 官方等效纯文本投影气泡（附件/图片卡不变） |
 | 输入框 ↑/↓ 历史导航 | `history-nav` | ↑/↓ 光标原生行为 |
 | 嵌入设置页面 | `settings-embed` | 官方弹出模态对话框 |
-| 侧栏功能/工作区切换（0.5.0，跨插件） | `sidebar-tabs` | 侧栏恢复官方默认布局（无「功能/工作区」tab 控件、Workspaces 区在全局导航下方）——开关的是 fenix-dsh-sidebar-tabs 的注入，见下节 |
-| 固定页签栏空态提示行（0.6.0，跨插件） | `pinned-tabs-empty-bar` | 关 = fenix-dsh-pinned-tabs 在无页签时不渲染空态提示行（界面与未安装该插件一致；已有页签照常显示），见下节 |
+| 侧栏功能/工作区切换（0.5.0，跨插件） | `sidebar-tabs` | 侧栏恢复官方默认布局（无「功能/工作区」tab 控件、Workspaces 区在全局导航下方）——开关的是 fenix-dsh-sidebar-tabs 的注入，见下节；**目标插件不在场时整行隐藏**（0.7.0，见下节） |
+| 固定页签栏空态提示行（0.6.0，跨插件） | `pinned-tabs-empty-bar` | 关 = fenix-dsh-pinned-tabs 在无页签时不渲染空态提示行（界面与未安装该插件一致；已有页签照常显示），见下节；**目标插件不在场时整行隐藏**（0.7.0，见下节） |
 
 任一开关切换**即时生效**（无需刷新页面）：关闭 = 该功能即时回退官方原生形态，
 开启 = 恢复插件形态；其余功能互不影响。全部开关关闭 = 对话区呈现官方原生形态
@@ -176,10 +176,11 @@ override（视同开启，console 提示一次，残留键在下次开关写入�
   同步派发 `CustomEvent('fenix-sidebar-tabs:enabled', { detail: { enabled: <bool> } })`
   （事件名常量 `SIDEBAR_TABS_EVENT` 与 fenix-dsh-sidebar-tabs/client.js 顶部
   同名常量互指，改任一侧必须同步另一侧）；**其余 featureId 变更不派发**；
-- 缺省口径：无记录 / 损坏 / 存储不可用一律按开启——`fenix-dsh-sidebar-tabs`
-  未安装或停用时本行仍渲染且不报错（切换无可见效果，属预期降级，不做存在性
-  探测）；只装 sidebar-tabs、未装本插件时其门控读不到关闭记录，行为与未加
-  开关时一致（不存在反向硬依赖）；
+- 缺省口径：无记录 / 损坏 / 存储不可用一律按开启；只装 sidebar-tabs、未装本
+  插件时其门控读不到关闭记录，行为与未加开关时一致（不存在反向硬依赖）；
+- **行显隐按目标插件在场判定（0.7.0，`plugin-presence-protocol`）**：见下文
+  「联动行按目标插件在场显隐」小节——`fenix-dsh-sidebar-tabs` client 半不在场
+  时本行整体隐藏（取代旧「未安装时本行仍渲染」口径）；
 - 不做跨标签页同步：其他标签页改开关不经 storage 事件联动本标签页，刷新后
   自然一致。
 
@@ -194,8 +195,38 @@ fenix-dsh-sidebar-tabs 0.2.0 联动）、sidebar-tabs 缺席死开关降级、�
 寄居本插件命名空间（无 CSS 分块），真相源 `fenix-chat-polish.toggles` 的该项（缺省开启 =
 无页签时显示空态提示行），变更落盘后派发 `CustomEvent('fenix-pinned-tabs-empty-bar:enabled',
 { detail: { enabled: <bool> } })`（`LINKED_FEATURE_EVENTS` 表派发，`SIDEBAR_TABS_EVENT` 常量不变），
-fenix-dsh-pinned-tabs 只读门控 + 事件即时挂载/卸载空态栏；该插件未安装时本行照常渲染、
-切换无可见效果（预期降级）。
+fenix-dsh-pinned-tabs 只读门控 + 事件即时挂载/卸载空态栏；该插件 client 半不在场时
+本行整体隐藏（0.7.0 起按在场显隐，见下节）。
+
+#### 联动行按目标插件在场显隐（0.7.0，`plugin-presence-protocol`）
+
+第 7 / 8 两行是「寄居」本插件命名空间的跨插件开关，开关对着一个不在场的插件会让
+用户误判「插件没生效 / 没打包」。0.7.0 起两行按目标插件 **client 半已加载**（在场）
+显隐：
+
+- **判据 = client 半已加载，而非「已安装」**：目标插件 client 半在注入生效后向
+  globalThis 登记表 `__fenixPluginPresence`（`Set<插件包名>`）写入自身包名并派发
+  `CustomEvent('fenix-plugin-presence', { detail: { name, loaded } })`。已装但没加载
+  成功（版本门拒载 / 宿主清单停用 / 锚点失配零注入退出）时开关同样无效，隐藏更
+  准确；DSH 没有面向 client 插件的公开「已安装插件」查询服务，故由目标插件自己
+  公告（登记表键名 `__fenixPluginPresence` 与事件名 `fenix-plugin-presence` 三处
+  逐字一致：本插件消费侧、pinned-tabs / sidebar-tabs 公告侧，各插件 tests 源码钉
+  兜底）；
+- **`sidebar-tabs` 门控禁用态仍算在场**：fenix-dsh-sidebar-tabs 的功能开关（本
+  分区第 7 行）为关时其 client 半仍存活、仍公告在场——该行正是重新启用的唯一
+  入口，若按「未注入 = 不在场」隐藏将形成「关闭后无法再开启」死锁；
+- **实现口径**：FEATURES 第 7 / 8 行带可选 `requires`（`sidebar-tabs` →
+  `fenix-dsh-sidebar-tabs`，`pinned-tabs-empty-bar` → `fenix-dsh-pinned-tabs`）；
+  分区渲染前按登记表过滤（无 `requires` 的本插件自有功能行不受影响），并订阅
+  `fenix-plugin-presence` 事件实时重渲染——目标插件公告/撤销后对应行即时出现/
+  消失，无需刷新页面；末行样式（去除底部分隔线）按**过滤后**的可见行列表判定，
+  不留悬空分隔线；
+- **隐藏行保值**：行隐藏只是不渲染，不清除也不改写 localStorage
+  `fenix-chat-polish.toggles` 中的既有开关值；目标插件回到在场时该行以原值复现；
+- **兼容口径（两侧同版发布）**：旧版目标插件（无在场公告）配新版本插件时，判据
+  取不到在场即隐藏（fail-closed）——比「显示一个无效开关」更贴近语义；新版本
+  目标插件 + 旧版本本插件 → 行恒显示（旧行为），无异常。若设置页少了两行而
+  功能疑似未生效，先确认目标插件版本已更新。
 ### 插槽失配降级行为
 
 设置分区经官方 keyed 插槽 `settings.section` / `settings.section.icon` 注册；
