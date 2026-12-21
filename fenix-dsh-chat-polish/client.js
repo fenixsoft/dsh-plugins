@@ -358,6 +358,15 @@
 			 * 变更落盘后向 window 派发 fenix-pinned-tabs-empty-bar:enabled（detail.enabled）。 */
 			var PINNED_TABS_EMPTY_BAR_EVENT = 'fenix-pinned-tabs-empty-bar:enabled'
 			var LINKED_FEATURE_EVENTS = { 'sidebar-tabs': SIDEBAR_TABS_EVENT, 'pinned-tabs-empty-bar': PINNED_TABS_EMPTY_BAR_EVENT }
+			/* 在场公告消费侧（plugin-presence-protocol，spec=add-plugin-presence-gated-toggles）：
+			 * 目标插件 client 半向 globalThis.__fenixPluginPresence（Set<插件包名>）登记
+			 * 「已加载」并派发变更事件，本分区按登记表判定联动行显隐。键名/事件名与
+			 * fenix-dsh-pinned-tabs、fenix-dsh-sidebar-tabs 两处公告侧逐字一致（各插件
+			 * tests 源码钉兜底）。判据 = client 半已加载而非已安装（版本门拒载 / 宿主清单
+			 * 停用 / 锚点失配零注入退出时开关同样无效，隐藏更准确）；sidebar-tabs 门控
+			 * 禁用态（零注入轻常驻）仍公告在场——该行是重新启用的唯一入口。 */
+			var PLUGIN_PRESENCE_KEY = '__fenixPluginPresence'
+			var PLUGIN_PRESENCE_EVENT = 'fenix-plugin-presence'
 			var FEATURE_IDS = ['whitespace', 'scrollbar', 'composer-width', 'markdown', 'hero-row', 'history-nav', 'settings-embed', 'page-fill', 'sidebar-tabs', 'pinned-tabs-empty-bar']
 			/* 0.3.x 起从面板移除独立开关的已下线功能 id：CSS 功能与 store 机制保留、
 			 * 默认仍开启，但面板已无开关可把历史 override 改回——残留 override 视同
@@ -1414,6 +1423,30 @@
 
 			/* ═══ 设置分区 UI（0.3.0，design D4）═════════════════════════════════ */
 
+			/* ══ 在场判定（plugin-presence-protocol 消费侧，design D1/D4）══════════
+			 * isPluginLoaded：读取接口 = globalThis.__fenixPluginPresence?.has(name) === true
+			 * 的防御等价形——登记表缺失 / 非 Set / has 不可调用 / 读取抛错一律得 false
+			 * 且不抛异常（fail-closed：判据取不到在场即隐藏，旧版目标插件无公告时联动行
+			 * 隐藏，design D5）。visibleFeatures：渲染期过滤（过滤只在 render 期发生，
+			 * 不改 FEATURES 常量——常量被 toggleStore 初始化与 FEATURE_IDS 校验复用，
+			 * 改它会误伤「隐藏行保值」）；无 requires 的本插件自有功能行恒通过。 */
+			function isPluginLoaded(name) {
+				try {
+					var set = globalThis[PLUGIN_PRESENCE_KEY]
+					return !!(set && typeof set.has === 'function' && set.has(name) === true)
+				} catch (err) { return false }
+			}
+			function visibleFeatures(features, isLoaded) {
+				var out = []
+				if (!features || typeof features.length !== 'number') return out
+				for (var i = 0; i < features.length; i += 1) {
+					var feature = features[i]
+					if (feature && feature.requires && !(typeof isLoaded === 'function' && isLoaded(feature.requires) === true)) continue
+					out.push(feature)
+				}
+				return out
+			}
+
 			/* 功能清单（行序 = 分区面板渲染序）：id 与 toggleStore/FEATURE_IDS 逐字对应。
 			 * 0.3.x 起滚动条样式（scrollbar）与 hero 工作区行对齐（hero-row）两行
 			 * 从面板移除——CSS 功能与 store 机制保留（默认仍开启），仅不再暴露独立
@@ -1427,10 +1460,12 @@
 				{ id: 'settings-embed', labelKey: 'features.settings-embed.label', descKey: 'features.settings-embed.desc' },
 				/* 第 7 行（0.5.0）：跨插件语义开关（fenix-dsh-sidebar-tabs 的注入总开关，
 				 * design D1——featureId 寄居本插件命名空间，本插件无对应 CSS 分块，
-				 * 不入 CSS_BLOCK_IDS，与 history-nav 同例） */
-				{ id: 'sidebar-tabs', labelKey: 'features.sidebar-tabs.label', descKey: 'features.sidebar-tabs.desc' },
-				/* 第 8 行（0.6.0）：fenix-dsh-pinned-tabs 空态栏显示开关（同上寄居语义，无 CSS 分块） */
-				{ id: 'pinned-tabs-empty-bar', labelKey: 'features.pinned-tabs-empty-bar.label', descKey: 'features.pinned-tabs-empty-bar.desc' },
+				 * 不入 CSS_BLOCK_IDS，与 history-nav 同例）。requires（0.7.0）：目标插件
+				 * client 半不在场时整行隐藏（在场公告协议见 PLUGIN_PRESENCE_KEY） */
+				{ id: 'sidebar-tabs', labelKey: 'features.sidebar-tabs.label', descKey: 'features.sidebar-tabs.desc', requires: 'fenix-dsh-sidebar-tabs' },
+				/* 第 8 行（0.6.0）：fenix-dsh-pinned-tabs 空态栏显示开关（同上寄居语义，无 CSS 分块）；
+				 * requires（0.7.0）：fenix-dsh-pinned-tabs 不在场时整行隐藏 */
+				{ id: 'pinned-tabs-empty-bar', labelKey: 'features.pinned-tabs-empty-bar.label', descKey: 'features.pinned-tabs-empty-bar.desc', requires: 'fenix-dsh-pinned-tabs' },
 			]
 
 			/* React 侧订阅（design D1）：React 18 useSyncExternalStore 直连 store；
@@ -1610,16 +1645,40 @@
 				return state[0]
 			}
 
+			/* 在场公告重渲（plugin-presence-protocol 消费侧，镜像 useAuthSlotVersion）：
+			 * 联动行显隐在渲染期读登记表（登记表本身不可订阅），目标插件公告/撤销经
+			 * fenix-plugin-presence 事件驱动 setState 强制重渲染——公告到达即时出现/
+			 * 消失，无需刷新页面。监听器随 useEffect 卸载释放（分区 dispose / HMR
+			 * 换代收敛）。事件面/订阅 API 缺席（宿主漂移、测试 mock）静默跳过订阅：
+			 * 首渲染仍直读登记表，仅失去实时性，MUST NOT 抛异常。 */
+			var usePluginPresenceVersion = function usePluginPresenceVersion() {
+				var state = react.useState(0)
+				var setVersion = state[1]
+				react.useEffect(function () {
+					if (typeof window.addEventListener !== 'function') return undefined
+					var bump = function () { setVersion(function (v) { return v + 1 }) }
+					window.addEventListener(PLUGIN_PRESENCE_EVENT, bump)
+					return function () {
+						try { window.removeEventListener(PLUGIN_PRESENCE_EVENT, bump) } catch (err) { /* 退订失败不阻断卸载 */ }
+					}
+				}, [])
+				return state[0]
+			}
+
 			var PolishSection = function PolishSection(props) {
 				var toggles = useToggles()
 				useAuthSlotVersion()
-				var rows = FEATURES.map(function (feature, index) {
+				usePluginPresenceVersion()
+				/* 联动行按目标插件在场显隐（design D4）：过滤在 render 期发生，FEATURES
+				 * 常量保持完整；末行样式（去底分隔线）按过滤后可见列表判定 */
+				var visible = visibleFeatures(FEATURES, isPluginLoaded)
+				var rows = visible.map(function (feature, index) {
 					var on = toggles[feature.id] !== false
 					return react.createElement(
 						'div',
 						{
 							key: feature.id,
-							style: index === FEATURES.length - 1 ? sectionRowStyleLast : sectionRowStyle,
+							style: index === visible.length - 1 ? sectionRowStyleLast : sectionRowStyle,
 							'data-fdx-polish-feature': feature.id,
 						},
 						react.createElement(
@@ -1688,6 +1747,10 @@
 			/* ── 插件体：样式注入 + keyed 插槽遮蔽注册 ── */
 			return {
 				inject: ['slots'],
+				/* 测试可见面（design D6）：isPluginLoaded / visibleFeatures 两纯函数供
+				 * tests/client.test.mjs 直测（登记表桩：含 / 不含 / undefined / 非 Set）；
+				 * def 上的额外字段宿主忽略，零运行时影响 */
+				__fdxPresenceHooks: { isPluginLoaded: isPluginLoaded, visibleFeatures: visibleFeatures },
 				apply(ctx) {
 					/* PolishSection 组内嵌入 auth 分区组件用（渲染期读取，dispose 置空） */
 					sectionSlotsRef = ctx.slots
