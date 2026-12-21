@@ -51,6 +51,26 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 - **`shell.bottom` 被抢占**：`single` 插槽按注册顺序取胜者——若页签栏不出现，先查 console 是否有本插件失配 warn（无则插槽正常但渲染被占位者顶替），再核对组合 bundle 中的注册顺序（`/plugins/??…&rev=` 组合脚本内各插件 client 半的 `slots.register('shell.bottom', …)` 先后）。
 - **停用**：插件清单 `enabled=false`（loader 不装载，零动作）；卸载 = 移除 loader 条目。异常卸载残留主面板内联 `display:none` 时刷新页面即恢复（官方渲染不复用内联残留）。
 
+### 在场公告（0.7.0，`plugin-presence-protocol`）
+
+本插件 client 半向跨插件「已加载」登记表公告自身，供 fenix-dsh-chat-polish 设置
+分区判定第 8 行「固定页签栏空态提示行」（featureId `pinned-tabs-empty-bar`）的显隐
+（开关对着不在场的插件会让用户误判「插件没生效 / 没打包」）：
+
+- **公告时机 = 注入生效**：必需锚点（`centerCol` / `mainPanel`）全部命中、舞台与
+  style 注入调用完成之后公告 `loaded: true`（公告点在 maintain 的 stageOk 分支
+  注入之后，不在锚点转 OK 与注入之间）；嵌入实例（iframe 内）只写自身
+  `globalThis`，与父窗口登记表互不可见，属预期；
+- **撤销时机**：已公告后锚点转失配，或插件 dispose（含 HMR 换代，随 shell
+  activation `ctx.effect` 清理收敛）时撤销（`loaded: false`）；失配零注入退出路径
+  从未公告、无事件；
+- **协议常量**（与消费侧 chat-polish、公告侧 fenix-dsh-sidebar-tabs 三处逐字一致，
+  各插件 tests 源码钉兜底）：登记表 `globalThis.__fenixPluginPresence`
+  （`Set<插件包名>`）、事件 `window` CustomEvent `fenix-plugin-presence`
+  （`detail: { name, loaded }`）；
+- **对 chat-polish 无反向依赖**：公告链路全 try/catch 零异常外溢；消费侧缺席或
+  旧版（无协议）互不影响——公告是增强面，本插件功能不依赖任何消费侧存在。
+
 ## 配置项
 
 无设置总开关（后续独立 SPEC，沿 ADR-010 跨插件开关联动契约）。停用唯一路径 = 插件清单 `enabled=false`。无数据迁移。

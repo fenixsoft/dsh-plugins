@@ -140,6 +140,27 @@ MutationObserver 双通道维护（对齐 fenix-dsh-session-advanced-search 持�
 不做跨标签页同步：其他标签页改开关不经 storage 事件联动本标签页，刷新后
 自然一致。
 
+### 在场公告（0.7.0，`plugin-presence-protocol`）
+
+本插件 client 半向跨插件「已加载」登记表公告自身，供 fenix-dsh-chat-polish 设置
+分区判定第 7 行「侧栏功能/工作区切换」（featureId `sidebar-tabs`）的显隐（取代
+0.6.x「未安装时该行仍渲染」口径——开关对着不在场的插件会让用户误判「插件没
+生效 / 没打包」）：
+
+- **公告时机 = apply 装配入口，先于启用门控分支**：判据 = client 半存活（与启用
+  门控解耦）——门控禁用态（零注入轻常驻，仅留联动监听器）仍公告：第 7 行正是
+  重新启用的唯一入口，禁用态不公告将形成「关闭后无法再开启」死锁；
+- **撤销时机 = apply 返回的 dispose**（宿主停用 / HMR 换代收敛）；运行期
+  `deactivate()`（门控事件关）**不撤销**——第 7 行须保持可见以支持再次启用；
+  锚点失配不撤销（client 半仍存活，恢复命中即自动重注入）；
+- **协议常量**（与消费侧 chat-polish、公告侧 fenix-dsh-pinned-tabs 三处逐字一致，
+  各插件 tests 源码钉兜底）：登记表 `globalThis.__fenixPluginPresence`
+  （`Set<插件包名>`）、事件 `window` CustomEvent `fenix-plugin-presence`
+  （`detail: { name, loaded }`）；
+- **对 chat-polish 无反向依赖**：公告链路全 try/catch 零异常外溢；只装本插件、
+  未装 chat-polish 时公告照常写入登记表（无人消费，无害），行为与 0.1.0 逐字
+  一致。
+
 ## 配置项
 
 业务配置仅一项：上方「设置总开关」（0.2.0，经 fenix-dsh-chat-polish 设置分区
