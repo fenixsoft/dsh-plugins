@@ -75,8 +75,12 @@ export function normalizeUpstream(input: string): string {
  * upstream）抛错，让装载期日志直接暴露配置错误。
  */
 export function resolveBridgeConfig(input?: BridgeConfigInput | null): ResolvedBridgeConfig {
-  const upstream = normalizeUpstream(input?.upstream?.trim() ? input.upstream : DEFAULT_UPSTREAM)
-  const prefix = normalizePrefix(input?.prefix?.trim() ? input.prefix : DEFAULT_PREFIX)
+  // dsh 0.3.0 兼容防御：loader 传参可能是惰性 proxy（未声明 schema 的字段访问
+  // 返回空对象而非 undefined），typeof 收窄后回落默认值，不让形状漂移炸掉激活。
+  const rawUpstream = input?.upstream
+  const rawPrefix = input?.prefix
+  const upstream = normalizeUpstream(typeof rawUpstream === 'string' && rawUpstream.trim() ? rawUpstream : DEFAULT_UPSTREAM)
+  const prefix = normalizePrefix(typeof rawPrefix === 'string' && rawPrefix.trim() ? rawPrefix : DEFAULT_PREFIX)
   const routePath = prefix.slice(0, -1)
   return { upstream, prefix, routePath, apiBase: routePath }
 }

@@ -152,7 +152,12 @@ export interface ClientPluginOptions {
 export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
   // 宿主先于全局探测解析：调用方经 host 注入自带 document 的宿主（测试桩）时，
   // 即便全局无 document 也应可装配——自守判定统一落在解析后的宿主上。
-  const win = options?.host ?? (typeof window !== 'undefined' ? window : undefined)
+  // dsh 0.3.0 兼容：loader 传参可能是惰性 proxy（未声明字段访问返回空对象
+  // 而非 undefined），空对象劫持 `??` 回落——只有真带 document 的注入值才采用。
+  const injectedHost = options?.host
+  const win = (injectedHost && typeof injectedHost === 'object' && injectedHost.document !== undefined)
+    ? injectedHost
+    : (typeof window !== 'undefined' ? window : undefined)
   if (win?.document === undefined) {
     log.warn('fenix-dsh-session-advanced-search: 无 document 环境，client 半装配跳过')
     return () => {}

@@ -550,6 +550,30 @@ export interface ClientPluginOptions extends BridgeConfigInput {
   readonly timer?: SyncTimer
 }
 
+/**
+ * dsh 0.3.0 兼容：loader 传给 client apply 的 options 可能是惰性 proxy——
+ * 未声明 schema 的字段访问返回空对象（≠ undefined），直接 `options?.x?.call()`
+ * 会把假对象当真值用而炸（`.trim is not a function` 族）。
+ * 入口一次性按真实类型收窄洗出干净 options：只保留类型吻合的字段，
+ * proxy 假字段全部回落 undefined 走代码默认值。host 侧（node 端 loader
+ * 传参形态正常）经同一函数无害。
+ */
+function sanitizeClientOptions(input?: ClientPluginOptions | null): ClientPluginOptions {
+  if (!input || typeof input !== 'object') return {}
+  const timer = input.timer
+  return {
+    ...(typeof input.upstream === 'string' ? { upstream: input.upstream } : {}),
+    ...(typeof input.prefix === 'string' ? { prefix: input.prefix } : {}),
+    ...(typeof input.fetchProjects === 'function' ? { fetchProjects: input.fetchProjects } : {}),
+    ...(typeof input.fetchChainCount === 'function' ? { fetchChainCount: input.fetchChainCount } : {}),
+    ...(typeof input.intervalMs === 'number' ? { intervalMs: input.intervalMs } : {}),
+    ...(timer && typeof timer === 'object'
+      && typeof timer.setInterval === 'function'
+      && typeof timer.clear === 'function'
+      && typeof timer.onFocus === 'function' ? { timer } : {}),
+  }
+}
+
 /** 默认项目列表拉取超时（毫秒）：悬挂请求超时后 abort，不让同步循环永久停摆。 */
 const FETCH_PROJECTS_TIMEOUT_MS = 10_000
 
@@ -1088,6 +1112,7 @@ function panelDefaultRoute(panelId: string): string | undefined {
  * 面板（固定条目由 inject 工厂 disposer 随插件卸载注销）。
  */
 export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
+  options = sanitizeClientOptions(options)
   const resolved = resolveBridgeConfig(options)
   const prefix = resolved.prefix
 
