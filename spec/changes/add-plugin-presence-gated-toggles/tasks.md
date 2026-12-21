@@ -39,10 +39,10 @@
 
 ## 3. README 跨插件联动契约同步
 
-- [ ] 3.1 fenix-dsh-chat-polish/README.zh.md「跨插件联动契约」节：补「联动行按目标插件在场显隐」——判据（client 半已加载而非已安装；sidebar-tabs 门控禁用态仍算在场——该行是重开入口）、协议常量、隐藏行保值、旧版目标插件配新版本插件时行隐藏的兼容说明；功能行表格第 7 / 8 行注明「目标插件不在场时隐藏」
-- [ ] 3.2 fenix-dsh-pinned-tabs/README.zh.md 与 fenix-dsh-sidebar-tabs/README.zh.md：各补「在场公告」小节（公告/撤销时机、协议常量、对 chat-polish 无反向依赖）
+- [x] 3.1 fenix-dsh-chat-polish/README.zh.md「跨插件联动契约」节：补「联动行按目标插件在场显隐」——判据（client 半已加载而非已安装；sidebar-tabs 门控禁用态仍算在场——该行是重开入口）、协议常量、隐藏行保值、旧版目标插件配新版本插件时行隐藏的兼容说明；功能行表格第 7 / 8 行注明「目标插件不在场时隐藏」
+- [x] 3.2 fenix-dsh-pinned-tabs/README.zh.md 与 fenix-dsh-sidebar-tabs/README.zh.md：各补「在场公告」小节（公告/撤销时机、协议常量、对 chat-polish 无反向依赖）
 
 ## 4. 回归验证
 
-- [ ] 4.1 三插件测试直跑全绿：`node --test fenix-dsh-chat-polish/tests/client.test.mjs`、`node --test fenix-dsh-pinned-tabs/tests/presence.test.mjs`、`node --test fenix-dsh-sidebar-tabs/tests/presence.test.mjs`；三份 client.js 各做一次 `node --check` 语法校验
-- [ ] 4.2 fenix-dsh-chat-polish/tests/v0.2.2-baseline.css：同步刷新既有漂移基线——composer 列宽规则与 client.js 现值对齐（`calc(100cqw - 38px)`，a3b8b79 有意修改但未同步基线）；该基线漂移是评审时即存在的既有失败（与本变更无关），不同步则 4.1「全绿」不可达
+- [x] 4.1 三插件测试直跑全绿：`node --test fenix-dsh-chat-polish/tests/client.test.mjs`、`node --test fenix-dsh-pinned-tabs/tests/presence.test.mjs`、`node --test fenix-dsh-sidebar-tabs/tests/presence.test.mjs`；三份 client.js 各做一次 `node --check` 语法校验
+- [x] 4.2 fenix-dsh-chat-polish/tests/v0.2.2-baseline.css：同步刷新既有漂移基线——composer 列宽规则与 client.js 现值对齐（`calc(100cqw - 38px)`，a3b8b79 有意修改但未同步基线）；该基线漂移是评审时即存在的既有失败（与本变更无关），不同步则 4.1「全绿」不可达
