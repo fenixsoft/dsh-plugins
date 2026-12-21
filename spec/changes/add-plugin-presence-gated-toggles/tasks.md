@@ -27,10 +27,10 @@
 
 ## 1. 协议接入：公告侧
 
-- [ ] 1.1 fenix-dsh-pinned-tabs/client.js：内联协议片段（登记表 `(globalThis.__fenixPluginPresence ||= new Set())` 读写 + window `CustomEvent('fenix-plugin-presence', { detail: { name, loaded } })` 派发，全部 try/catch 零异常外溢）；订阅既有 `anchorStore`，公告点在 `maintain` 的 stageOk 分支**注入调用（`ensureShellStyle` / `ensureStage` / `applyActiveState`）完成之后**公告 `loaded: true`（`anchorStore.set(true)` 先于注入，MUST NOT 在订阅回调内抢注入前公告），转失配时撤销；公告/撤销放在 `ctx.effect` 内随 dispose / HMR 换代收敛；失配零注入退出路径不公告
-- [ ] 1.2 fenix-dsh-sidebar-tabs/client.js：同一协议片段；`apply` 装配入口即公告一次（先于 `if (enabled) activate()` 门控分支——门控禁用态零注入轻常驻 MUST 仍公告：联动行是重新启用的唯一入口，禁用态不公告将死锁），撤销在 apply 返回的 dispose（或 `ctx.effect` 清理）中随宿主 dispose / HMR 换代收敛；运行期 `deactivate()`（门控事件关）不撤销；锚点失配不撤销（client 半仍存活）
-- [ ] 1.3 fenix-dsh-pinned-tabs/tests/presence.test.mjs（node:test 零依赖，`node --test tests/presence.test.mjs` 直跑）：源码钉——登记表键名与事件名常量串、公告位于注入调用完成之后、撤销位于 `ctx.effect` 清理/失配路径、失配退出路径无公告调用
-- [ ] 1.4 fenix-dsh-sidebar-tabs/tests/presence.test.mjs（同形态）：源码钉——两常量串、公告位于 `apply` 装配入口且先于 `if (enabled) activate()` 门控分支（门控禁用态仍公告）、撤销位于 apply 返回 dispose / 清理路径、运行期 `deactivate()` 路径无撤销调用
+- [x] 1.1 fenix-dsh-pinned-tabs/client.js：内联协议片段（登记表 `(globalThis.__fenixPluginPresence ||= new Set())` 读写 + window `CustomEvent('fenix-plugin-presence', { detail: { name, loaded } })` 派发，全部 try/catch 零异常外溢）；订阅既有 `anchorStore`，公告点在 `maintain` 的 stageOk 分支**注入调用（`ensureShellStyle` / `ensureStage` / `applyActiveState`）完成之后**公告 `loaded: true`（`anchorStore.set(true)` 先于注入，MUST NOT 在订阅回调内抢注入前公告），转失配时撤销；公告/撤销放在 `ctx.effect` 内随 dispose / HMR 换代收敛；失配零注入退出路径不公告
+- [x] 1.2 fenix-dsh-sidebar-tabs/client.js：同一协议片段；`apply` 装配入口即公告一次（先于 `if (enabled) activate()` 门控分支——门控禁用态零注入轻常驻 MUST 仍公告：联动行是重新启用的唯一入口，禁用态不公告将死锁），撤销在 apply 返回的 dispose（或 `ctx.effect` 清理）中随宿主 dispose / HMR 换代收敛；运行期 `deactivate()`（门控事件关）不撤销；锚点失配不撤销（client 半仍存活）
+- [x] 1.3 fenix-dsh-pinned-tabs/tests/presence.test.mjs（node:test 零依赖，`node --test tests/presence.test.mjs` 直跑）：源码钉——登记表键名与事件名常量串、公告位于注入调用完成之后、撤销位于 `ctx.effect` 清理/失配路径、失配退出路径无公告调用
+- [x] 1.4 fenix-dsh-sidebar-tabs/tests/presence.test.mjs（同形态）：源码钉——两常量串、公告位于 `apply` 装配入口且先于 `if (enabled) activate()` 门控分支（门控禁用态仍公告）、撤销位于 apply 返回 dispose / 清理路径、运行期 `deactivate()` 路径无撤销调用
 
 ## 2. 消费侧：chat-polish 联动行显隐
 
