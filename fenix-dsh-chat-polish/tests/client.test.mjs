@@ -93,9 +93,24 @@ function fakeStorage(initial) {
 }
 
 /** 装载 client.js 模块并 apply，返回 {styleTag, registered, listeners, observers, dispose, warns}。
- * documentOverrides：按测试合并进 fakeDocument（如 embed 测试的 querySelector 桩）。 */
-function loadClient({ storage, initialEntries, documentOverrides } = {}) {
+ * documentOverrides：按测试合并进 fakeDocument（如 embed 测试的 querySelector 桩）。
+ * presence（plugin-presence-protocol 消费侧登记表桩）：缺省 = 播种两目标插件均
+ * 在场（生产健康路径，第 7/8 行渲染）；null = 删除登记表（缺失场景）；Set = 原样；
+ * 其它值（如 {}）= 原样写入（非 Set 损坏场景）。dispose 时还原进程 globalThis
+ * 前值（node --test 同文件共用 globalThis，防跨用例泄漏）。 */
+const PRESENCE_SEED = ['fenix-dsh-sidebar-tabs', 'fenix-dsh-pinned-tabs']
+
+function writePresence(value) {
+	if (value === undefined) delete globalThis.__fenixPluginPresence
+	else globalThis.__fenixPluginPresence = value
+}
+
+function loadClient({ storage, initialEntries, documentOverrides, presence } = {}) {
 	const store = storage || fakeStorage()
+	const prevPresence = globalThis.__fenixPluginPresence
+	if (presence === undefined) writePresence(new Set(PRESENCE_SEED))
+	else if (presence === null) writePresence(undefined)
+	else writePresence(presence)
 	const warns = []
 	const observers = []
 	const originalWarn = console.warn
@@ -202,7 +217,19 @@ function loadClient({ storage, initialEntries, documentOverrides } = {}) {
 			observers,
 			warns,
 			store,
-			dispose,
+			/* 两纯函数测试可见面（client.js factory def 上的 __fdxPresenceHooks）：
+			 * 登记表读的是进程 globalThis——用例经 setPresence 改写后直测生效 */
+			hooks: plugin.__fdxPresenceHooks,
+			setPresence(value) {
+				if (value === undefined) writePresence(new Set(PRESENCE_SEED))
+				else writePresence(value)
+				return globalThis.__fenixPluginPresence
+			},
+			dispose() {
+				const result = dispose()
+				writePresence(prevPresence) /* 还原 globalThis 前值（含 undefined） */
+				return result
+			},
 			window: windowMock,
 			dispatched: windowMock.dispatched,
 		}
@@ -921,6 +948,201 @@ test('cross-plugin contract literals match fenix-dsh-sidebar-tabs (event name + 
 		assert.ok(clientCode.includes(literal), `chat-polish declares ${literal}`)
 		assert.ok(sidebarCode.includes(literal), `sidebar-tabs declares ${literal}`)
 	}
+})
+
+/* ── 联动行按目标插件在场显隐（0.7.0，plugin-presence-protocol 消费侧）── */
+
+test('isPluginLoaded direct-test across registry stubs (present / absent / undefined / non-Set / has not callable)', () => {
+	const env = loadClient()
+	const { isPluginLoaded } = env.hooks
+	assert.equal(typeof isPluginLoaded, 'function', 'factory def exposes the isPluginLoaded test hook')
+	/* 含 */
+	env.setPresence(new Set(['fenix-dsh-pinned-tabs', 'some-other-plugin']))
+	assert.equal(isPluginLoaded('fenix-dsh-pinned-tabs'), true, 'registered package name reads true')
+	/* 不含 */
+	assert.equal(isPluginLoaded('fenix-dsh-sidebar-tabs'), false, 'unregistered package name reads false')
+	assert.equal(isPluginLoaded('totally-unknown'), false, 'any unregistered name reads false')
+	/* undefined（登记表缺失） */
+	env.setPresence(null)
+	assert.equal(isPluginLoaded('fenix-dsh-pinned-tabs'), false, 'missing registry reads false')
+	/* 非 Set（第三方改写）与 has 不可调用 */
+	for (const clobber of [{}, [], 'fenix-dsh-pinned-tabs', 42, { has: 'not-a-function' }, null]) {
+		env.setPresence(clobber)
+		assert.equal(
+			isPluginLoaded('fenix-dsh-pinned-tabs'), false,
+			`clobbered registry ${JSON.stringify(clobber)} reads false without throwing`,
+		)
+	}
+})
+
+test('visibleFeatures direct-test: requires rows filter by isLoaded, requires-free rows always pass', () => {
+	const env = loadClient()
+	const { visibleFeatures, isPluginLoaded } = env.hooks
+	assert.equal(typeof visibleFeatures, 'function', 'factory def exposes the visibleFeatures test hook')
+	const probe = [
+		{ id: 'whitespace' },
+		{ id: 'sidebar-tabs', requires: 'fenix-dsh-sidebar-tabs' },
+		{ id: 'pinned-tabs-empty-bar', requires: 'fenix-dsh-pinned-tabs' },
+	]
+	const ids = (list) => list.map((f) => f.id)
+	/* 两行在场 */
+	env.setPresence(new Set(['fenix-dsh-sidebar-tabs', 'fenix-dsh-pinned-tabs']))
+	assert.deepEqual(ids(visibleFeatures(probe, isPluginLoaded)), ['whitespace', 'sidebar-tabs', 'pinned-tabs-empty-bar'], 'both present: all rows pass')
+	/* 仅一行在场 */
+	env.setPresence(new Set(['fenix-dsh-sidebar-tabs']))
+	assert.deepEqual(ids(visibleFeatures(probe, isPluginLoaded)), ['whitespace', 'sidebar-tabs'], 'only sidebar-tabs present: pinned-tabs row filtered')
+	/* 均不在场 */
+	env.setPresence(new Set())
+	assert.deepEqual(ids(visibleFeatures(probe, isPluginLoaded)), ['whitespace'], 'neither present: both requires rows filtered')
+	/* 无 requires 行恒通过（显式恒真判定函数也应通过） */
+	env.setPresence(new Set())
+	assert.deepEqual(
+		ids(visibleFeatures(probe, function () { return true })),
+		['whitespace', 'sidebar-tabs', 'pinned-tabs-empty-bar'],
+		'requires-free rows bypass the loader verdict even when it reports false',
+	)
+	/* 判定函数缺席（漂移防御）：requires 行按不在场处理、无 requires 行不受影响 */
+	assert.deepEqual(ids(visibleFeatures(probe, undefined)), ['whitespace'])
+	/* 非数组/空数组防御 */
+	assert.deepEqual(visibleFeatures(null, isPluginLoaded), [])
+	assert.deepEqual(visibleFeatures([], isPluginLoaded), [])
+})
+
+test('linked rows render when both target plugins announce presence (default seeded registry)', () => {
+	const env = loadClient({ presence: new Set(['fenix-dsh-sidebar-tabs', 'fenix-dsh-pinned-tabs']) })
+	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+	const rows = []
+	walk(section.component(), (el) => {
+		if (el.props && el.props['data-fdx-polish-feature']) rows.push(el)
+	})
+	assert.equal(rows.length, 8, 'all 8 rows render when both targets are present')
+	assert.deepEqual(
+		rows.map((el) => el.props['data-fdx-polish-feature']),
+		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'sidebar-tabs', 'pinned-tabs-empty-bar'],
+		'row order unchanged by presence gating',
+	)
+	assert.equal(
+		rows[rows.length - 1].props.style.borderBottom, 'none',
+		'last visible row (pinned-tabs-empty-bar) keeps the no-separator style',
+	)
+})
+
+test('linked rows hide per-registry: absent target row gone, visible-list last row takes the no-separator style', () => {
+	/* 仅 sidebar-tabs 在场：pinned-tabs 行隐藏，可见末行 = sidebar-tabs 无分隔线 */
+	const env = loadClient({ presence: new Set(['fenix-dsh-sidebar-tabs']) })
+	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+	const collect = () => {
+		const rows = []
+		walk(section.component(), (el) => {
+			if (el.props && el.props['data-fdx-polish-feature']) rows.push(el)
+		})
+		return rows
+	}
+	const rows = collect()
+	assert.deepEqual(
+		rows.map((el) => el.props['data-fdx-polish-feature']),
+		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'sidebar-tabs'],
+		'pinned-tabs-empty-bar row hidden, remaining 7 rows render in order',
+	)
+	assert.equal(rows[rows.length - 1].props.style.borderBottom, 'none', 'visible-list last row (sidebar-tabs) drops the separator')
+	assert.notEqual(rows[rows.length - 2].props.style.borderBottom, 'none', 'the row before the visible last keeps its separator')
+
+	/* 均不在场：6 行自有功能行照常，可见末行 = settings-embed 无分隔线 */
+	env.setPresence(new Set())
+	const rows6 = collect()
+	assert.deepEqual(
+		rows6.map((el) => el.props['data-fdx-polish-feature']),
+		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed'],
+		'both linked rows hidden, 6 own-feature rows unaffected',
+	)
+	assert.equal(rows6[rows6.length - 1].props.style.borderBottom, 'none', 'visible-list last row (settings-embed) drops the separator')
+})
+
+test('registry missing (undefined) or clobbered non-Set: linked rows hide safely, no exception', () => {
+	for (const broken of [null, {}, 'fenix-dsh-sidebar-tabs', 42]) {
+		const env = loadClient({ presence: broken })
+		const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+		const rows = []
+		assert.doesNotThrow(() => walk(section.component(), (el) => {
+			if (el.props && el.props['data-fdx-polish-feature']) rows.push(el.props['data-fdx-polish-feature'])
+		}), `registry ${JSON.stringify(broken)} must not throw`)
+		assert.ok(!rows.includes('sidebar-tabs') && !rows.includes('pinned-tabs-empty-bar'), `registry ${JSON.stringify(broken)}: linked rows hidden (fail-closed)`)
+		assert.ok(rows.includes('whitespace') && rows.includes('settings-embed'), `registry ${JSON.stringify(broken)}: own rows unaffected`)
+	}
+})
+
+test('hidden row keeps its stored toggle value; row reappears with the original state', () => {
+	/* 用户曾把 pinned-tabs-empty-bar 关为 false，随后目标插件离场 */
+	const env = loadClient({
+		storage: fakeStorage({ [STORAGE_KEY]: JSON.stringify({ 'pinned-tabs-empty-bar': false }) }),
+		presence: new Set(['fenix-dsh-sidebar-tabs']),
+	})
+	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+	const collect = () => {
+		const rows = []
+		walk(section.component(), (el) => {
+			if (el.props && el.props['data-fdx-polish-feature']) rows.push(el)
+		})
+		return rows
+	}
+	let rows = collect()
+	assert.ok(!rows.some((el) => el.props['data-fdx-polish-feature'] === 'pinned-tabs-empty-bar'), 'row hidden while target absent')
+	/* 隐藏行不清值不写 store：localStorage 中的关闭记录原样保留 */
+	assert.deepEqual(JSON.parse(env.store.dump()[STORAGE_KEY]), { 'pinned-tabs-empty-bar': false }, 'stored off value untouched while hidden')
+	/* 目标插件回到在场：行以原值复现 */
+	env.setPresence(new Set(['fenix-dsh-sidebar-tabs', 'fenix-dsh-pinned-tabs']))
+	rows = collect()
+	const row = rows.find((el) => el.props['data-fdx-polish-feature'] === 'pinned-tabs-empty-bar')
+	assert.ok(row, 'row reappears when target returns')
+	const sw = (row.children[1].children || []).find((c) => c && c.type && c.type.name === 'Switch')
+	assert.equal(sw.props.checked, false, 'reappeared row restores the original off state')
+	assert.deepEqual(JSON.parse(env.store.dump()[STORAGE_KEY]), { 'pinned-tabs-empty-bar': false }, 'value still off after re-appearance')
+})
+
+test('FEATURES constant and store integrity survive presence filtering (hidden rows never clear values)', () => {
+	const env = loadClient({ presence: new Set() })
+	/* FEATURES 常量保持完整（source pin 在下方 requires 钉中覆盖 id 全集）；
+	 * store snapshot 与 FEATURE_IDS 口径不变：关闭 store 项照常持久化 */
+	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+	let holder = null
+	assert.doesNotThrow(() => {
+		walk(section.component(), (el) => {
+			if (el.props && el.props['data-fdx-polish-switch'] === 'whitespace') holder = el
+		})
+	}, 'section renders with an empty registry')
+	const sw = (holder.children || []).find((c) => c && c.type && c.type.name === 'Switch')
+	sw.props.onChange(false)
+	assert.deepEqual(JSON.parse(env.store.dump()[STORAGE_KEY]), { whitespace: false }, 'own-feature toggle persists normally while linked rows are hidden')
+})
+
+test('presence protocol source pins: requires values, filter point, subscription point, constants, test hooks', () => {
+	/* 两行 requires 值逐字钉 */
+	assert.ok(clientCode.includes("id: 'sidebar-tabs', labelKey: 'features.sidebar-tabs.label', descKey: 'features.sidebar-tabs.desc', requires: 'fenix-dsh-sidebar-tabs'"), 'row 7 requires fenix-dsh-sidebar-tabs')
+	assert.ok(clientCode.includes("id: 'pinned-tabs-empty-bar', labelKey: 'features.pinned-tabs-empty-bar.label', descKey: 'features.pinned-tabs-empty-bar.desc', requires: 'fenix-dsh-pinned-tabs'"), 'row 8 requires fenix-dsh-pinned-tabs')
+	/* 协议常量串（键名/事件名）与消费侧常量声明 */
+	assert.ok(clientCode.includes("var PLUGIN_PRESENCE_KEY = '__fenixPluginPresence'"), 'registry key constant pinned')
+	assert.ok(clientCode.includes("var PLUGIN_PRESENCE_EVENT = 'fenix-plugin-presence'"), 'presence event constant pinned')
+	/* PolishSection 过滤点：usePluginPresenceVersion() 订阅 + visibleFeatures 过滤在渲染前 */
+	const sectionStart = clientCode.indexOf('var PolishSection = function PolishSection(props) {')
+	assert.notEqual(sectionStart, -1, 'PolishSection found')
+	const sectionSlice = clientCode.slice(sectionStart, clientCode.indexOf('var uiCardChildren', sectionStart))
+	assert.ok(sectionSlice.includes('usePluginPresenceVersion()'), 'PolishSection subscribes presence version for live re-render')
+	assert.ok(sectionSlice.includes('visibleFeatures(FEATURES, isPluginLoaded)'), 'PolishSection filters FEATURES through isPluginLoaded at render time')
+	assert.ok(sectionSlice.indexOf('usePluginPresenceVersion()') < sectionSlice.indexOf('visibleFeatures(FEATURES, isPluginLoaded)'), 'subscription precedes the render-time filter')
+	/* usePluginPresenceVersion 订阅点与监听器释放 */
+	const hookStart = clientCode.indexOf('var usePluginPresenceVersion = function usePluginPresenceVersion() {')
+	assert.notEqual(hookStart, -1, 'usePluginPresenceVersion defined')
+	const hookSlice = clientCode.slice(hookStart, clientCode.indexOf('var PolishSection', hookStart))
+	assert.ok(hookSlice.includes('window.addEventListener(PLUGIN_PRESENCE_EVENT, bump)'), 'subscription on fenix-plugin-presence')
+	assert.ok(hookSlice.includes('window.removeEventListener(PLUGIN_PRESENCE_EVENT, bump)'), 'listener releasable on cleanup')
+	assert.ok(hookSlice.includes('react.useState(0)') && hookSlice.includes('react.useEffect'), 'mirrors useAuthSlotVersion shape (state version + effect subscription)')
+	/* 读取接口防御形（非 Set / has 不可调用 → false） */
+	assert.ok(clientCode.includes('typeof set.has === \'function\''), 'read interface guards non-Set / non-callable has')
+	/* 测试可见面 */
+	assert.ok(clientCode.includes('__fdxPresenceHooks'), 'factory def carries the test hook face')
+	/* 旧口径残留检查：原「未安装时本行仍渲染」语义已被在场显隐取代——
+	 * FEATURES 两行必须带 requires（结构性缺失即回退） */
+	assert.ok(clientCode.includes("requires: 'fenix-dsh-sidebar-tabs'") && clientCode.includes("requires: 'fenix-dsh-pinned-tabs'"), 'both linked rows carry requires')
 })
 
 /* ── composer 宽度锚定修复（2026-11-24 发送态失配回归）── */

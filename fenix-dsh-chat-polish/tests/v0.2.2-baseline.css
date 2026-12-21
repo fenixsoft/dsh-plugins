@@ -5,9 +5,12 @@
  * （抵消官方 root 右 padding 24px + scrollBody margin-right 2px 的 26px 让位）。
  * 0.4.0 起 page-fill 块（独立页铺满，自 fenix-dsh-settings-dock 迁入）在册：
  * 尾部 @media 包裹的 4 条 _page 规则为 0.4.0 形态（0.2.2/0.3.0 无此块）。
+ * 2026-12-21 刷新既有漂移：--dsh-chat-content-width 侧距合计 48px → 38px
+ * （a3b8b79 有意修改 client.js 而未同步本基线——左 14px + 右 24px；与本变更无关的既有失败，随
+ * add-plugin-presence-gated-toggles 4.2 同步收口）。
  * 测试：node --test fenix-dsh-chat-polish/tests/ */
 body:not(:has([class$="_embeddedBody"])) [data-conversation-scroll] [class$="_scroll"]{padding-left:14px;padding-right:24px}
-body:not(:has([class$="_embeddedBody"])) [data-conversation-scroll] [class$="_column"]{max-width:none;--dsh-chat-content-width:calc(100cqw - 48px)}
+body:not(:has([class$="_embeddedBody"])) [data-conversation-scroll] [class$="_column"]{max-width:none;--dsh-chat-content-width:calc(100cqw - 38px)}
 [data-conversation-scroll] [class$="_userStack"]{--dsh-chat-content-width:748px}
 [class$="_body"] .md-table-wide.md-table-wide{margin-left:min(0px, calc(-1 * var(--dsh-table-lead)))}
 body:not(:has([class$="_embeddedBody"])) [class*="_root"]:has(textarea),body:not(:has([class$="_embeddedBody"])) [class*="_root"]:has([data-composer-input]){padding-left:24px;padding-right:24px}

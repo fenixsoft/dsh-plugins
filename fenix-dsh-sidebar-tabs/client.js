@@ -89,6 +89,22 @@
 			var CHAT_POLISH_TOGGLES_KEY = 'fenix-chat-polish.toggles'
 			var GATE_FEATURE_ID = 'sidebar-tabs'
 
+			/* —— 在场公告（plugin-presence-protocol，spec=add-plugin-presence-gated-toggles）——
+			 * 跨插件「client 半已加载」登记表 + 变更事件，供 fenix-dsh-chat-polish 设置
+			 * 分区按在场显隐联动行。协议常量（登记表键名 __fenixPluginPresence / 事件名
+			 * fenix-plugin-presence）与消费侧 chat-polish、pinned-tabs 三处逐字一致
+			 * （各插件 tests 源码钉兜底）；零共享模块内联实现（零构建插件无共享 npm 包）。
+			 * 公告判据 = client 半存活（与启用门控解耦）：apply 装配入口即公告一次，先于
+			 * `if (enabled) activate()` 门控分支——门控禁用态为零注入轻常驻，MUST 仍公告
+			 * （联动行是重新启用的唯一入口，禁用态不公告将形成「关闭后无法再开启」死锁）。
+			 * 撤销只在 apply 返回的 dispose（宿主停用 / HMR 换代）中执行；运行期
+			 * deactivate()（门控事件关）不撤销——行须保持可见以支持再次启用；锚点失配
+			 * 不撤销（client 半仍存活，恢复命中即自动重注入）。公告链路全 try/catch 零
+			 * 异常外溢——本插件 MUST NOT 依赖消费侧存在。撤销 = 从登记表删除（design
+			 * Risks 记录的简化口径：HMR 换代瞬窗内消费侧行隐藏一帧后随新半公告恢复）。 —— */
+			var PRESENCE_KEY = '__fenixPluginPresence'
+			var PRESENCE_EVENT = 'fenix-plugin-presence'
+
 			/* —— tab 栏文案词典（zh/en 双列，键 <组件>.<语义>；zh 列与既有中文直出
 			 *    串逐字一致——README 与真机验收证据钉此形态）。按宿主语言档取列：
 			 *    未取得宿主语言（能力缺席/不可读）时 index 0 = zh 直出现状。 —— */
@@ -182,6 +198,20 @@
 			return {
 				apply(ctx) {
 					var disposed = false
+					/* 在场公告（plugin-presence-protocol）：幂等旗标守卫——装配入口公告一次、
+					 * dispose 撤销一次，重复事件不重复写表/派发 */
+					var presenceAnnounced = false
+					function announcePresence(loaded) {
+						var next = loaded === true
+						if (next === presenceAnnounced) return
+						try {
+							var set = (globalThis[PRESENCE_KEY] = globalThis[PRESENCE_KEY] || new Set())
+							if (next) set.add(PLUGIN_ID)
+							else set.delete(PLUGIN_ID)
+							presenceAnnounced = next
+							window.dispatchEvent(new CustomEvent(PRESENCE_EVENT, { detail: { name: PLUGIN_ID, loaded: next } }))
+						} catch (e) { /* 登记表被第三方改写 / 事件面异常：公告是增强面，零异常外溢 */ }
+					}
 					/* 启用门控（readGate 容错缺省开启）与挂载状态机标记（0.2.0） */
 					var enabled = readGate()
 					var mounted = false
@@ -704,6 +734,11 @@
 					 * 监听器），宿主 dispose 时摘除。 */
 					window.addEventListener(SIDEBAR_TABS_EVENT, handleGateEvent)
 
+					/* 在场公告：apply 装配入口即公告一次，先于门控分支——门控禁用态
+					 * （下方 if (enabled) 不成立，零注入轻常驻）MUST 仍公告：chat-polish
+					 * 联动行是重新启用的唯一入口，禁用态不公告将死锁 */
+					announcePresence(true)
+
 					/* 冷启动：门控启用走与运行期启用事件同源的 activate()；禁用态零
 					 * 注入（无观察器/无 style/无 tab 栏/无任何 localStorage 写入，
 					 * 侧栏与未装本插件一致），仅留联动监听等待运行期启用事件 */
@@ -717,6 +752,7 @@
 						} catch (e) {
 							/* 摘除路径防御：disposed 后 handler 仍幂等早退，无泄漏风险 */
 						}
+						announcePresence(false) /* 撤销随宿主 dispose / HMR 换代收敛；运行期 deactivate()（门控事件关）不撤销 */
 						deactivate()
 					}
 				},
