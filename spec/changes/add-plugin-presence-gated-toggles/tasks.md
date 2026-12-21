@@ -34,8 +34,8 @@
 
 ## 2. 消费侧：chat-polish 联动行显隐
 
-- [ ] 2.1 fenix-dsh-chat-polish/client.js：FEATURES 第 7 / 8 行加 `requires`（`sidebar-tabs` → `fenix-dsh-sidebar-tabs`，`pinned-tabs-empty-bar` → `fenix-dsh-pinned-tabs`）；新增模块级纯函数 `isPluginLoaded(name)`（`globalThis.__fenixPluginPresence?.has(name) === true`，非 Set / 不可调用一律 `false` 不抛）与 `visibleFeatures(FEATURES, isLoaded)` 过滤；两纯函数经测试可见面暴露（如挂模块 def 或 window 测试钩子）供 2.2 直测；`PolishSection` 渲染前过滤，末行样式按过滤后列表判定；新增 `usePluginPresenceVersion()`（镜像既有 `useAuthSlotVersion()`：监听 `fenix-plugin-presence` 递增版本号强制重渲染，监听器可释放）；`FEATURES` 常量与 `FEATURE_IDS` 保持完整，隐藏行不清值不写 store
-- [ ] 2.2 fenix-dsh-chat-polish/tests/client.test.mjs：直测 `isPluginLoaded`（登记表桩：含 / 不含 / `undefined` / 非 Set 三态）与 `visibleFeatures`（两行在场 / 仅一行在场 / 均不在场 / 无 requires 行恒通过）；源码钉——两行 `requires` 值、`PolishSection` 内过滤点与 `usePluginPresenceVersion()` 订阅点、事件名与键名常量串；既有用例零回归
+- [x] 2.1 fenix-dsh-chat-polish/client.js：FEATURES 第 7 / 8 行加 `requires`（`sidebar-tabs` → `fenix-dsh-sidebar-tabs`，`pinned-tabs-empty-bar` → `fenix-dsh-pinned-tabs`）；新增模块级纯函数 `isPluginLoaded(name)`（`globalThis.__fenixPluginPresence?.has(name) === true`，非 Set / 不可调用一律 `false` 不抛）与 `visibleFeatures(FEATURES, isLoaded)` 过滤；两纯函数经测试可见面暴露（如挂模块 def 或 window 测试钩子）供 2.2 直测；`PolishSection` 渲染前过滤，末行样式按过滤后列表判定；新增 `usePluginPresenceVersion()`（镜像既有 `useAuthSlotVersion()`：监听 `fenix-plugin-presence` 递增版本号强制重渲染，监听器可释放）；`FEATURES` 常量与 `FEATURE_IDS` 保持完整，隐藏行不清值不写 store
+- [x] 2.2 fenix-dsh-chat-polish/tests/client.test.mjs：直测 `isPluginLoaded`（登记表桩：含 / 不含 / `undefined` / 非 Set 三态）与 `visibleFeatures`（两行在场 / 仅一行在场 / 均不在场 / 无 requires 行恒通过）；源码钉——两行 `requires` 值、`PolishSection` 内过滤点与 `usePluginPresenceVersion()` 订阅点、事件名与键名常量串；既有用例零回归
 
 ## 3. README 跨插件联动契约同步
 
