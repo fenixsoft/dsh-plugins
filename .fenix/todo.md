@@ -1758,5 +1758,6 @@
   - 调查评估：在处置 add-plugin-presence-gated-toggles 4.2（本轮跑 chat-polish 测试套件时基线对照撞红）暴露。已核实：漂移源头、静默时长、收口注释三方一致；19 天内 chat-polish 守卫套件无任何车道执行——基线对照只在本 SPEC 以 chat-polish 为被测消费侧、把其扩入验证装配链（SPEC 验证阶段的隔离实例装配检查链，44e2232 提交）后才被跑到。根因：插件守卫测试只在被测 SPEC 的验证装配链内执行，跨车道改动（code-fix 修复批、其他 SPEC 顺带改动、人工 live 反馈轮）一律不触发，属系统性缺巡检面而非一次性失误。与存量关系：知识页 chat-polish-feature-toggles.md 已登记基线文件与守卫测试在册但无「改源码必同步/必跑」规则；44e2232 扩链只覆盖被测消费侧，与本条互补不重复。结论：够格立项轻量巡检，成本分钟级（三插件 node --test 共 60 用例），可支撑后续 SPEC 起草。
   - 建议：立项插件守卫套件定期巡检：每日体检轮或 admin 处置轮跑 node --test 全插件套件（约 60 用例），漂移当日即暴露；或 code-fix / implementer 收尾按改动面强制跑受影响插件的守卫套件并在结果留痕。
 ### 知识真相源
+- audit 待人工发现：spec/knowledge/domains/session-resilience/session-auto-resume.md：锚点悬空: src/types/seam.ts
 - audit 待人工发现：spec/knowledge/domains/provider-import/provider-retry-policy.md：锚点悬空: deepseek-ai/dsh-llm-retry
 - audit 待人工发现：spec/knowledge/domains/pinned-views/float-maximize.md：锚点悬空: deepseek-ai/dsh-client-ui-sidebar-right
