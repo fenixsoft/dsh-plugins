@@ -64,7 +64,7 @@
 
 ### Requirement: 嵌入形态豁免不受开关影响
 
-fenixd dashboard 嵌入形态（root 带 `.embeddedBody`）MUST 维持整体验免——无论开关状态如何，嵌入形态下插件不注入任何样式与行为改动。
+Fenix Harness dashboard 嵌入形态（root 带 `.embeddedBody`）MUST 维持整体验免——无论开关状态如何，嵌入形态下插件不注入任何样式与行为改动。
 
 #### Scenario: 嵌入形态恒豁免
 - **WHEN** 在嵌入形态下（任意开关组合，含全开）

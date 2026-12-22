@@ -241,8 +241,8 @@ describe('iframe src 契约（逐字符断言）', () => {
     expect(projectRouteFor('dsh-plugins')).toBe('#/projects/dsh-plugins')
     expect(projectRouteFor('my project')).toBe('#/projects/my%20project')
     expect(projectIdFor('dsh-plugins')).toBe('fenix-project-dsh-plugins')
-    expect(buildPanelSrc('/fenix-dashboard/', projectRouteFor('fenixd'))).toBe(
-      '/fenix-dashboard/?embed=1&apiBase=/fenix-dashboard#/projects/fenixd',
+    expect(buildPanelSrc('/fenix-dashboard/', projectRouteFor('fenix-harness'))).toBe(
+      '/fenix-dashboard/?embed=1&apiBase=/fenix-dashboard#/projects/fenix-harness',
     )
   })
 
@@ -365,7 +365,7 @@ describe('条目注册（桩 slots）', () => {
 
   it('项目分组化：不平铺顶层条目；每项目 main 面板深链直达；数据源驱动名称导航', async () => {
     // 故意乱序输入，验证数据源按名称序。
-    const stub = await applied({ fetchProjects: () => Promise.resolve(['fenixd', 'dsh-plugins', 'cc-import']) })
+    const stub = await applied({ fetchProjects: () => Promise.resolve(['fenix-harness', 'dsh-plugins', 'cc-import']) })
 
     // spec「项目收纳进官方工作区列表」：侧栏不出现平铺的项目顶层条目。
     const projects = sidebarEntries(stub, (options) => String(options.id).startsWith('fenix-project-'))
@@ -374,11 +374,11 @@ describe('条目注册（桩 slots）', () => {
     expect(sidebarEntries(stub)).toHaveLength(5)
 
     // main keyed 注册契约不变：每项目 iframe 深链直达（名称导航落点）。
-    const projectPanel = mainEntries(stub).find((entry) => entry.options.key === 'fenix-project-fenixd')
+    const projectPanel = mainEntries(stub).find((entry) => entry.options.key === 'fenix-project-fenix-harness')
     const iframe = iframeOf(projectPanel?.component)
-    expect(iframe.props?.src).toBe('/fenix-dashboard/?embed=1&apiBase=/fenix-dashboard#/projects/fenixd')
+    expect(iframe.props?.src).toBe('/fenix-dashboard/?embed=1&apiBase=/fenix-dashboard#/projects/fenix-harness')
     // 名称导航数据源驱动（去重码点序）。
-    expect(projectGroupStore.getSnapshot().projects).toEqual(['cc-import', 'dsh-plugins', 'fenixd'])
+    expect(projectGroupStore.getSnapshot().projects).toEqual(['cc-import', 'dsh-plugins', 'fenix-harness'])
 
     // stop：项目 main 面板全部 dispose；stop 范围另含定位图标 keyed slot
     // （contextMenu.icon，2026-11-11 菜单图标批次）——右页签 definition 走
@@ -434,8 +434,8 @@ describe('projectPanelSelector（文件定位回退路径：裸调 layout.select
         },
       },
     }
-    projectPanelSelector(ctx as never)('fenixd')
-    expect(selectedPanels).toEqual([projectIdFor('fenixd')])
+    projectPanelSelector(ctx as never)('fenix-harness')
+    expect(selectedPanels).toEqual([projectIdFor('fenix-harness')])
   })
 
   it('layout.selectPanel 抛错（面板未注册）：吞掉 warn，不抛未处理异常', () => {
@@ -450,7 +450,7 @@ describe('projectPanelSelector（文件定位回退路径：裸调 layout.select
   })
 
   it('layout 服务缺失（异常环境）：静默降级，仅 warn 不抛', () => {
-    expect(() => projectPanelSelector({} as never)('fenixd')).not.toThrow()
+    expect(() => projectPanelSelector({} as never)('fenix-harness')).not.toThrow()
   })
 })
 
@@ -466,9 +466,9 @@ describe('projectHomeOpener（工作区行名称点击 → 项目首页，经 UR
         calls.push([panelId, route])
       },
     }
-    projectHomeOpener(router as never)('fenixd')
-    expect(calls).toEqual([[projectIdFor('fenixd'), projectRouteFor('fenixd')]])
-    expect(calls[0]).toEqual(['fenix-project-fenixd', '#/projects/fenixd'])
+    projectHomeOpener(router as never)('fenix-harness')
+    expect(calls).toEqual([[projectIdFor('fenix-harness'), projectRouteFor('fenix-harness')]])
+    expect(calls[0]).toEqual(['fenix-project-fenix-harness', '#/projects/fenix-harness'])
   })
 
   it('navigatePanel 抛错（面板未注册）：吞掉 warn，不抛未处理异常', () => {
@@ -506,73 +506,73 @@ describe('工作区行名称导航契约面', () => {
   })
 
   it('D2 判据①：归一化路径优先命中（分隔符/尾斜杠归一后相等）', () => {
-    const items = [item('w1', '/root/fenixd/', 'fenixd'), item('w2', '/root/other', 'other')]
-    expect(matchWorkspaceForProject(items, '/root/fenixd', 'fenixd')?.workspaceId).toBe('w1')
-    expect(matchWorkspaceForProject(items, '/root\\fenixd', 'fenixd')?.workspaceId).toBe('w1')
+    const items = [item('w1', '/root/fenix-harness/', 'fenix-harness'), item('w2', '/root/other', 'other')]
+    expect(matchWorkspaceForProject(items, '/root/fenix-harness', 'fenix-harness')?.workspaceId).toBe('w1')
+    expect(matchWorkspaceForProject(items, '/root\\fenix-harness', 'fenix-harness')?.workspaceId).toBe('w1')
   })
 
   it('D2 判据②：同名标题非同路径不命中（path 在场只认路径身份，标题不回落）', () => {
     // 用户自建同名标题工作区不是项目行（D2 刻意严于 resolveWorkspaceIdForProject
     // 的标题优先序——路径身份才是真项目行）。
-    const items = [item('w-user', '/root/user-fenixd', 'fenixd')]
-    expect(matchWorkspaceForProject(items, '/root/fenixd', 'fenixd')).toBeNull()
+    const items = [item('w-user', '/root/user-fenix-harness', 'fenix-harness')]
+    expect(matchWorkspaceForProject(items, '/root/fenix-harness', 'fenix-harness')).toBeNull()
   })
 
   it('D2 判据③：title 回落——path 不可得时标题精确相等命中', () => {
-    const items = [item('w1', '/root/renamed-dir', 'fenixd')]
-    expect(matchWorkspaceForProject(items, null, 'fenixd')?.workspaceId).toBe('w1')
+    const items = [item('w1', '/root/renamed-dir', 'fenix-harness')]
+    expect(matchWorkspaceForProject(items, null, 'fenix-harness')?.workspaceId).toBe('w1')
   })
 
   it('D2 判据④：未命中返回 null（空表/title 非精确相等）', () => {
-    expect(matchWorkspaceForProject([], null, 'fenixd')).toBeNull()
-    expect(matchWorkspaceForProject([item('w1', '/r/x', 'fenixd-renamed')], null, 'fenixd')).toBeNull()
+    expect(matchWorkspaceForProject([], null, 'fenix-harness')).toBeNull()
+    expect(matchWorkspaceForProject([item('w1', '/r/x', 'fenix-harness-renamed')], null, 'fenix-harness')).toBeNull()
   })
 
   it('normalizeWorkspacePath：反斜杠统一 + 去尾斜杠；不做 fs 规范化（无 realpath 承诺）', () => {
-    expect(normalizeWorkspacePath('/root/fenixd')).toBe('/root/fenixd')
-    expect(normalizeWorkspacePath('/root/fenixd/')).toBe('/root/fenixd')
-    expect(normalizeWorkspacePath('/root\\fenixd\\')).toBe('/root/fenixd')
-    expect(normalizeWorkspacePath('C:\\repo\\fenixd\\\\')).toBe('C:/repo/fenixd')
+    expect(normalizeWorkspacePath('/root/fenix-harness')).toBe('/root/fenix-harness')
+    expect(normalizeWorkspacePath('/root/fenix-harness/')).toBe('/root/fenix-harness')
+    expect(normalizeWorkspacePath('/root\\fenix-harness\\')).toBe('/root/fenix-harness')
+    expect(normalizeWorkspacePath('C:\\repo\\fenix-harness\\\\')).toBe('C:/repo/fenix-harness')
     expect(normalizeWorkspacePath('/')).toBe('')
   })
 
   it('buildProjectRowMap：workspaceId→项目名映射；rows 缺行走 title 兜底；项目不在列表不入 map', () => {
     const items = [
-      item('w1', '/root/fenixd', 'fenixd'),
+      item('w1', '/root/fenix-harness', 'fenix-harness'),
       item('w2', '/root/other-dir', 'dsh-plugins'), // title 精确相等（路径不可得时兜底命中）
     ]
     const rows: readonly ProjectRowInfo[] = [
-      { name: 'fenixd', path: '/root/fenixd' },
+      { name: 'fenix-harness', path: '/root/fenix-harness' },
       { name: 'dsh-plugins', path: null }, // 路径查询缺失 → title 兜底命中 w2
     ]
-    const map = buildProjectRowMap(items, ['fenixd', 'dsh-plugins'], rows)
-    expect(map.get('w1')).toBe('fenixd')
+    const map = buildProjectRowMap(items, ['fenix-harness', 'dsh-plugins'], rows)
+    expect(map.get('w1')).toBe('fenix-harness')
     expect(map.get('w2')).toBe('dsh-plugins')
     // 项目已删除（不在 projects）：其工作区行不入 map → 行失去拦截层回退原生。
-    expect(buildProjectRowMap(items, ['fenixd'], rows).has('w2')).toBe(false)
+    expect(buildProjectRowMap(items, ['fenix-harness'], rows).has('w2')).toBe(false)
   })
 
   it('D1 锚点链：无子元素且 trim 文本精确相等的元素命中（span.projectText > span.title 双层内层）', () => {
     const leaf = (text: string, childrenLength = 0) => ({ textContent: text, children: { length: childrenLength } })
     const row = {
       querySelectorAll: () => [
-        leaf('fenixd', 1), // 外层 projectText（有子元素，跳过）
-        leaf(' fenixd '), // 内层 title（trim 后精确相等，命中）
+        leaf('fenix-harness', 1), // 外层 projectText（有子元素，跳过）
+        leaf(' fenix-harness '), // 内层 title（trim 后精确相等，命中）
         leaf('other'),
       ],
     }
-    expect(findNameTextElement(row, 'fenixd')).toEqual(leaf(' fenixd '))
+    expect(findNameTextElement(row, 'fenix-harness')).toEqual(leaf(' fenix-harness '))
   })
 
   it('D1 锚点缺失：名称文本不可定位返回 null（该行不装拦截层，静默降级）', () => {
     const miss = { querySelectorAll: () => [{ textContent: 'other', children: { length: 0 } }] }
-    expect(findNameTextElement(miss, 'fenixd')).toBeNull()
-    expect(findNameTextElement({ querySelectorAll: () => [] }, 'fenixd')).toBeNull()
+    expect(findNameTextElement(miss, 'fenix-harness')).toBeNull()
+    expect(findNameTextElement({ querySelectorAll: () => [] }, 'fenix-harness')).toBeNull()
     // 同文本多命中取文档序最深（最后一个无子元素命中）。
-    const first = { textContent: 'fenixd', children: { length: 0 } }
-    const second = { textContent: 'fenixd', children: { length: 0 } }
+    const first = { textContent: 'fenix-harness', children: { length: 0 } }
+    const second = { textContent: 'fenix-harness', children: { length: 0 } }
     const nested = { querySelectorAll: () => [first, second] }
-    expect(findNameTextElement(nested, 'fenixd')).toBe(second)
+    expect(findNameTextElement(nested, 'fenix-harness')).toBe(second)
   })
 
   it('installWorkspaceNav node 环境 no-op（无 document 不产观察器/定时器泄漏）', () => {
@@ -602,8 +602,8 @@ describe('工作区行名称导航契约面', () => {
 
 describe('工作区行项目富提示契约面', () => {
   const summaryOf = (overrides: Partial<ProjectSummaryProjection>): ProjectSummaryProjection => ({
-    name: 'fenixd',
-    path: '/root/fenixd',
+    name: 'fenix-harness',
+    path: '/root/fenix-harness',
     description: null,
     description_en: null,
     daemon: null,
@@ -793,10 +793,10 @@ describe('工作区行项目富提示契约面', () => {
 describe('projectSessionStarter 与配套解析（保留不动）', () => {
   it('resolveWorkspaceIdForProject：title 精确匹配优先，回落 path basename，未命中 null', () => {
     const items = [
-      { workspaceId: 'w1', path: '/root/fenixd', title: 'fenixd' },
+      { workspaceId: 'w1', path: '/root/fenix-harness', title: 'fenix-harness' },
       { workspaceId: 'w2', path: '/root/dsh-plugins', title: 'dsh-plugins-renamed' },
     ]
-    expect(resolveWorkspaceIdForProject(items, 'fenixd')).toBe('w1')
+    expect(resolveWorkspaceIdForProject(items, 'fenix-harness')).toBe('w1')
     // title 被改名过 → basename 口径兜底。
     expect(resolveWorkspaceIdForProject(items, 'dsh-plugins')).toBe('w2')
     expect(resolveWorkspaceIdForProject(items, 'missing')).toBeNull()
@@ -875,7 +875,7 @@ describe('projectSessionStarter 与配套解析（保留不动）', () => {
         workspaces: {
           list: {
             getSnapshot: () => ({
-              items: [{ workspaceId: 'w-known', path: '/root/fenixd', title: 'fenixd' }],
+              items: [{ workspaceId: 'w-known', path: '/root/fenix-harness', title: 'fenix-harness' }],
             }),
           },
         },
@@ -898,7 +898,7 @@ describe('projectSessionStarter 与配套解析（保留不动）', () => {
       },
     })
     // 已有工作区：不建、不查路径，直接 startSession。
-    starter('fenixd')
+    starter('fenix-harness')
     await flush()
     expect(started).toEqual(['w-known'])
     expect(created).toEqual([])
@@ -953,16 +953,16 @@ describe('projectSessionStarter 与配套解析（保留不动）', () => {
   it('parseProjectPath：exists 行取 path；exists=false/未命中/形状异常返回 null', () => {
     const payload = {
       projects: [
-        { name: 'fenixd', path: '/root/fenixd', exists: true },
+        { name: 'fenix-harness', path: '/root/fenix-harness', exists: true },
         { name: 'ghost', path: '/no/such/dir', exists: false },
         { name: 'nopath', exists: true },
       ],
     }
-    expect(parseProjectPath(payload, 'fenixd')).toBe('/root/fenixd')
+    expect(parseProjectPath(payload, 'fenix-harness')).toBe('/root/fenix-harness')
     expect(parseProjectPath(payload, 'ghost')).toBeNull()
     expect(parseProjectPath(payload, 'nopath')).toBeNull()
     expect(parseProjectPath(payload, 'missing')).toBeNull()
-    expect(parseProjectPath({ projects: 'bad' }, 'fenixd')).toBeNull()
+    expect(parseProjectPath({ projects: 'bad' }, 'fenix-harness')).toBeNull()
   })
 })
 
@@ -1072,10 +1072,10 @@ describe('宿主主题跟随（add-bridge-theme-channel）', () => {
   })
 
   it('项目面板注册期拼串取缓存：installThemeFollow 接入点先于项目同步注册（design D3）', async () => {
-    const stub = await appliedWithTheme('dark', { fetchProjects: () => Promise.resolve(['fenixd']) })
-    const projectPanel = mainEntries(stub).find((entry) => entry.options.key === 'fenix-project-fenixd')
+    const stub = await appliedWithTheme('dark', { fetchProjects: () => Promise.resolve(['fenix-harness']) })
+    const projectPanel = mainEntries(stub).find((entry) => entry.options.key === 'fenix-project-fenix-harness')
     expect(iframeOf(projectPanel?.component).props?.src).toBe(
-      '/fenix-dashboard/?embed=1&apiBase=/fenix-dashboard&theme=dark#/projects/fenixd',
+      '/fenix-dashboard/?embed=1&apiBase=/fenix-dashboard&theme=dark#/projects/fenix-harness',
     )
     stub.stop()
   })

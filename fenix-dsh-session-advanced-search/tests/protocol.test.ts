@@ -83,7 +83,7 @@ describe('isSearchCandidate', () => {
   const base = {
     sessionId: 's1',
     title: 't',
-    workspacePath: '/root/fenixd',
+    workspacePath: '/root/fenix-harness',
     activityTime: 1,
     reason: 'r',
     confidence: 0.9,

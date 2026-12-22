@@ -1,13 +1,13 @@
-# fenix-release-sync — fenixd 发版触发的插件发布检查。
+# fenix-release-sync — Fenix Harness 发版触发的插件发布检查。
 #
-# 机制：fenixd 仓 release.yml 发布完成后 POST repository_dispatch(fenix-released)
+# 机制：Fenix Harness 仓 release.yml 发布完成后 POST repository_dispatch(fenix-released)
 # 到本仓 → 本 workflow 判定 main 相对最新 tag 是否有未发版的插件内容变更
 # （scripts/should_release.sh，docs/scripts/CI 类变更不算）：
 #   有 → patch+1 打新 tag，再显式 workflow_dispatch 拉起 release.yml（--ref tag）
 #   （GITHUB_TOKEN 推 tag 不产生 push 事件；workflow_dispatch 是官方例外通道，
 #    无需 PAT secret），并守望其结果；
 #   没有 → 不变（不发版、不打 tag）。
-# workflow_dispatch 供手动兜底（fenixd 未发版但插件有变更需补发时）。
+# workflow_dispatch 供手动兜底（Fenix Harness 未发版但插件有变更需补发时）。
 name: fenix-release-sync
 
 on:
@@ -61,7 +61,7 @@ jobs:
             changes="$(git log --format='- %s (%h)' "${range}")"
           fi
           {
-            echo "${NEXT}：插件自动发版——${since}的插件变更（fenix-release-sync 由 fenixd 发版触发，patch+1）。"
+            echo "${NEXT}：插件自动发版——${since}的插件变更（fenix-release-sync 由 Fenix Harness 发版触发，patch+1）。"
             echo
             echo "## 变更"
             echo
@@ -85,7 +85,7 @@ jobs:
         run: gh workflow run release.yml --ref "$TAG"
 
       # 守望 release 流水线（headBranch=tag 名），失败则本 job 一起失败，
-      # 让 fenixd 发版方在 sync 结果里直接看到插件发布没成。
+      # 让 Fenix Harness 发版方在 sync 结果里直接看到插件发布没成。
       - name: 守望 release 流水线
         if: steps.check.outputs.should_release == 'true'
         env:

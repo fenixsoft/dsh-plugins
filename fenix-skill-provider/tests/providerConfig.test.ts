@@ -32,8 +32,8 @@ describe('sourceDir 展开', () => {
   })
 
   it('绝对路径透传（归一后不变）', () => {
-    expect(resolveProviderConfig({ sourceDir: '/root/fenixd/skills' }).sourceDir).toBe(
-      '/root/fenixd/skills',
+    expect(resolveProviderConfig({ sourceDir: '/root/fenix-harness/skills' }).sourceDir).toBe(
+      '/root/fenix-harness/skills',
     )
   })
 

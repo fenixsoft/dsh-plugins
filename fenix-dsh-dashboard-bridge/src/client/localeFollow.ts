@@ -3,7 +3,7 @@
  * 初始档注入（三挂载点经 currentLocaleScheme 同步取模块级缓存，作
  * buildPanelSrc 第四参拼 `&locale=<档>`）+ 实时广播（订阅宿主
  * `ctx.on("locale/change")`，向全部在册 iframe contentWindow postMessage
- * `{kind:'fenix-locale', locale:'zh-CN'|'en-US'}`，与 fenixd 仓
+ * `{kind:'fenix-locale', locale:'zh-CN'|'en-US'}`，与 Fenix Harness 仓
  * core/dashboard/static/src/utils/localeChannel.ts 的 iframe 侧契约逐字节
  * 镜像，结构镜像 themeFollow.ts 先例）。
  *
@@ -31,7 +31,7 @@ import type { LocaleScheme } from '../shared/config.js'
 import { broadcastOrigin, panelWindows } from './themeFollow.js'
 import { setPluginLocale } from './pluginLocale.js'
 
-/** host→iframe 语言消息 kind 常量（dashboard 侧镜像值：fenixd 仓
+/** host→iframe 语言消息 kind 常量（dashboard 侧镜像值：Fenix Harness 仓
  * core/dashboard/static/src/utils/localeChannel.ts 的 LOCALE_MESSAGE_KIND——
  * 双仓字面量必须逐字节一致，任一侧改动必改另一侧，两侧单测各自钉值）。 */
 export const FENIX_LOCALE_KIND = 'fenix-locale'

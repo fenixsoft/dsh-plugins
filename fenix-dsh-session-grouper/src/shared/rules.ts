@@ -56,7 +56,7 @@ export interface MigrationPlanInput {
 /**
  * 路径包含归属判定：`cwd === root` 或 `cwd` 以 `<root>/` 开头。
  * 命中多个项目根取**最长前缀**（防御嵌套配置）。root 先剥尾随 `/` 再比较
- * （`/root/fenixd/` 与 `/root/fenixd` 同根）。返回 null = 不在任何根树内。
+ * （`/root/fenix-harness/` 与 `/root/fenix-harness` 同根）。返回 null = 不在任何根树内。
  */
 export function resolveProjectRoot(cwd: string | undefined, projects: readonly string[]): string | null {
   if (cwd === undefined) return null

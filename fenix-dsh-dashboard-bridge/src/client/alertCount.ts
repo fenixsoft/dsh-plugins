@@ -1,11 +1,11 @@
 /**
  * Client 运维徽标计数同步（add-dsh-ops-alert-badge 立项；2026-12-04 口径跟随
- * fenixd 仓原地修改改定）：`GET <prefix>api/chain/count`（fenixd dashboard
+ * Fenix Harness 仓原地修改改定）：`GET <prefix>api/chain/count`（Fenix Harness dashboard
  * 既有跨项目聚合端点，经 host 既有同源反代透传，零新增端点）→ 直接取
  * `{"count": n}` 为运维条目徽标计数。口径 = 处置链人工队列数（链上升件中
- * 未收口且 choices 非空者），与 fenixd 仓 dashboard 侧栏运维徽标（ops-alert-badge
+ * 未收口且 choices 非空者），与 Fenix Harness 仓 dashboard 侧栏运维徽标（ops-alert-badge
  * rev=4）同源同值——两侧同数避免「两个数字对不上」的用户困惑；旧实现
- * （GET api/alerts 全量拉取后客户端数 choices 非空 = 全裁决面计数）随 fenixd
+ * （GET api/alerts 全量拉取后客户端数 choices 非空 = 全裁决面计数）随 Fenix Harness
  * 仓口径变更作废，且顺带消除每客户端每 60s 重拉全量告警列表的形态。
  *
  * 节奏与降级同 startProjectSync 先例：60s 周期 + window focus 重拉、单次拉取

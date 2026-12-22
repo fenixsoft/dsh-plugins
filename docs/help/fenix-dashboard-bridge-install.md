@@ -5,10 +5,10 @@
 ## 前置条件
 
 - dsh 0.2.0-rc.2（唯一钉版；升级须按 README 兼容表同步重测）。
-- 上游 Fenix Dashboard v3 可启动：fenixd 仓库 `python3 bin/fenix_dashboard.py --serve`（默认 `127.0.0.1:8787`）。
+- 上游 Fenix Dashboard v3 可启动：Fenix Harness 仓库 `python3 bin/fenix_dashboard.py --serve`（默认 `127.0.0.1:8787`）。
 - `fenix-dsh-dashboard-bridge/` 已构建：`cd fenix-dsh-dashboard-bridge && pnpm install && pnpm build`，产出 `lib/index.js` 与 `lib/client.js`。
 - **非 loopback 主机名访问时**：加 `dsh-plugin-loopback-trust`（安装命令、bundles 注册、engines 匹配与明文 HTTP 安全注记见 `docs/help/cc-import-install.md` 的「dsh-plugin-loopback-trust 前置」小节；live 实例完整重启与 token 获取步骤亦在同文件「live 实例刷新人工步骤」）。仅 `127.0.0.1` 访问可跳过。
-- **前置依赖（面板内容完整性）**：fenixd 仓库 SPEC `add-dashboard-embed-mode`（dashboard 侧消费 `embed=1` / `apiBase=` 两参数）：
+- **前置依赖（面板内容完整性）**：Fenix Harness 仓库 SPEC `add-dashboard-embed-mode`（dashboard 侧消费 `embed=1` / `apiBase=` 两参数）：
   - **已合并**：面板内页面完整可用（数据 API 走 `apiBase` 前缀，SSE 自动刷新正常）；
   - **未合并**：面板可打开、静态壳可加载，但页内 API 请求落在根路径与 dsh web 自身 `/api` 撞车而断（**属预期**，非本插件缺陷）；本插件其余验收项（侧栏条目、反代、502 降级）不受影响。
 

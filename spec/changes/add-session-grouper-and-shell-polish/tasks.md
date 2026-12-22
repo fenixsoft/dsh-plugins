@@ -60,7 +60,7 @@
 
 ## 3. 配置与插件装载
 
-- [x] 3.1 `src/host/settings.ts`：loader config 解析归一（`projects` 缺省 `['/root/fenixd','/root/dsh-plugins']`、`quietMinutes` 缺省 30、`intervalMinutes` 缺省 10、`enabled` 缺省 true；非法输入装载期显式抛错，不静默取缺省）+ `tests/settings.test.ts`
+- [x] 3.1 `src/host/settings.ts`：loader config 解析归一（`projects` 缺省 `['/root/fenix-harness','/root/dsh-plugins']`、`quietMinutes` 缺省 30、`intervalMinutes` 缺省 10、`enabled` 缺省 true；非法输入装载期显式抛错，不静默取缺省）+ `tests/settings.test.ts`
 - [x] 3.2 `src/host/index.ts` 插件体：启动期服务缝存在性校验（`ctx.workspaceRegistry` / `ctx.sessionPersistence` 缺失或运行时版本与 peer 钉版不符 → 显式错误停用扫描，日志说明）；`enabled=false` 零动作零注册；周期扫描循环（`intervalMinutes`，返回可停止函数）；单会话失败不中断整轮（错误隔离）；+ `tests/hostContract.test.ts`（以形状桩覆盖装载/停用/服务缝漂移三分支）
 
 ## 4. 扫描与迁移

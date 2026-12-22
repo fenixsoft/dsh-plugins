@@ -39,7 +39,7 @@ export interface AdvancedSearchConfigInput {
 /**
  * 配置键默认值（design D7；package.json dsh.config 描述镜像同一来源）。
  * llmTimeoutMs=120_000：实机标定 bigmodel-cn/glm-5.3-flash 对 30 候选的
- * 真实排序耗时 60~70s（2026-11-13 /root/fenixd 1285 会话实测，成功任务
+ * 真实排序耗时 60~70s（2026-11-13 /root/fenix-harness 1285 会话实测，成功任务
  * 68s 完成、非降级），60s 默认会把一半的成功分析掐成降级——取 2 倍余量。
  */
 export const CONFIG_DEFAULTS = {

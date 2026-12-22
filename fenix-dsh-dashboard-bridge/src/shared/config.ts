@@ -10,7 +10,7 @@
  *   且满足 WebServer「prefix 路由 path 无尾斜杠」的注册契约。
  */
 
-/** 默认上游 dashboard 服务地址（fenixd 仓库 `bin/fenix_dashboard.py --serve`）。 */
+/** 默认上游 dashboard 服务地址（Fenix Harness 仓库 `bin/fenix_dashboard.py --serve`）。 */
 export const DEFAULT_UPSTREAM = 'http://127.0.0.1:8787'
 
 /** 默认 URL 路径前缀（尾斜杠形态）。 */
@@ -102,7 +102,7 @@ export function normalizeThemeScheme(value: unknown): ThemeScheme | undefined {
 /** 语言档白名单值域（buildPanelSrc 第四参与语言广播 locale 值共用；i18n
  * 宿主跟随轮）。宿主 dsh-client-locale LocaleRuntime 快照 active 是 'zh'|'en'
  * （两键词典值域），本仓契约统一映射为 fenix 档 'zh-CN'|'en-US' 后广播/注入
- * ——fenixd 侧白名单与本地偏好档同值域，零映射负担。 */
+ * ——Fenix Harness 侧白名单与本地偏好档同值域，零映射负担。 */
 export type LocaleScheme = 'zh-CN' | 'en-US'
 
 /** 宿主语言快照值 → fenix 档：'zh'→'zh-CN'、'en'→'en-US'；'zh-CN'|'en-US'

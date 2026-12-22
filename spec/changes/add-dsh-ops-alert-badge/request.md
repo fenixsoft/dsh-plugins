@@ -4,7 +4,7 @@
 
 「fenix dashboard上有一个小圆弧，dsh web的菜单上则完全没有」
 
-背景：经排查，consolidate-alerts-to-ops-page（fenixd 仓）的 ops-alert-badge 徽标按设计只渲染在 fenix dashboard 独立页侧栏，dsh web 侧无计数。用户选择把待人工裁决告警数暴露到 dsh web 一侧，立本 SPEC。
+背景：经排查，consolidate-alerts-to-ops-page（Fenix Harness 仓）的 ops-alert-badge 徽标按设计只渲染在 fenix dashboard 独立页侧栏，dsh web 侧无计数。用户选择把待人工裁决告警数暴露到 dsh web 一侧，立本 SPEC。
 
 后续确认（ask_user_question 选择记录）：
 - 计数挂载点：左侧栏运维条目（在 dsh web 左侧栏既有「运维」菜单条目图标上叠数字徽标）

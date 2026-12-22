@@ -60,7 +60,7 @@ loader 行示例：
       name: fenix-skill-provider
       # config 可整体省略（取上方默认值）；覆盖示例：
       # config:
-      #   sourceDir: /root/fenixd/skills
+      #   sourceDir: /root/fenix-harness/skills
       #   pattern: openspec-*
 ```
 

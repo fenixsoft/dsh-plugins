@@ -89,8 +89,8 @@ describe('Wsnav 委托注册表', () => {
     registerWsnavDelegate(fresh)
     const resolved = resolveWsnavDelegate(old) // 旧代挂的层发起解析
     expect(resolved).toBe(fresh)
-    resolved?.selectProject('fenixd')
-    expect(fresh.calls).toEqual(['fresh:select:fenixd'])
+    resolved?.selectProject('fenix-harness')
+    expect(fresh.calls).toEqual(['fresh:select:fenix-harness'])
     expect(old.calls).toEqual([])
   })
 

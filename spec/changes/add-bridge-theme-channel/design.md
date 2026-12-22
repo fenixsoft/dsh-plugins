@@ -2,7 +2,7 @@
 
 `fenix-dsh-dashboard-bridge` 以 iframe 嵌入 fenix dashboard（同源前缀反代 + hash 深链）：`buildPanelSrc`（`src/shared/config.ts:86`）产出 `<prefix>/?embed=1&apiBase=<prefix>#<route>`，三挂载点消费——固定条目（`src/client/index.ts:780`）、项目 main 面板（`projectEntrySink`，`src/client/index.ts:522`）、右缘页签（`src/client/rightTab.tsx:129`）；`DashboardPanel`（`src/client/panels.tsx:233`）是薄 iframe 壳。既有跨帧通信仅 iframe→host 方向（`{kind, project, prompt?}` 新会话请求，`src/client/index.ts:443` 消费先例）。
 
-宿主主题真相源：dsh web 主题插件（`@deepseek-ai/dsh-client-ui-theme@0.2.2-rc.1`）向 client 插件暴露 `ctx.theme.getTheme()` 快照（`active.colorScheme: 'light'|'dark'`，`system` 偏好已解析）与 `ctx.on("theme/change")` 事件；消费先例 `dsh-client-ui-sidebar-terminal/lib/client.js:652-653`。iframe 侧契约（初始 `theme=dark|light` 参数 + `{kind:'fenix-theme', theme:'dark'|'light'}` 消息）由 fenixd 仓 `add-dashboard-dark-theme` SPEC 钉死，本设计是其宿主侧对位实现。
+宿主主题真相源：dsh web 主题插件（`@deepseek-ai/dsh-client-ui-theme@0.2.2-rc.1`）向 client 插件暴露 `ctx.theme.getTheme()` 快照（`active.colorScheme: 'light'|'dark'`，`system` 偏好已解析）与 `ctx.on("theme/change")` 事件；消费先例 `dsh-client-ui-sidebar-terminal/lib/client.js:652-653`。iframe 侧契约（初始 `theme=dark|light` 参数 + `{kind:'fenix-theme', theme:'dark'|'light'}` 消息）由 Fenix Harness 仓 `add-dashboard-dark-theme` SPEC 钉死，本设计是其宿主侧对位实现。
 
 ## Goals / Non-Goals
 
@@ -21,7 +21,7 @@
 
 ## Decisions
 
-### D1 契约形状单向对齐 fenixd SPEC
+### D1 契约形状单向对齐 Fenix Harness SPEC
 
 初始注入：`buildPanelSrc(prefix, hashRoute, theme?)` 第三可选参数，值域 `dark|light` 白名单，拼为 `&theme=<档>` 位于 apiBase 之后、hash 之前；参数缺省/非法/未提供时输出与现状逐字符一致（既有合同测试不变，新增覆盖）。实时通道：`{kind:'fenix-theme', theme:'dark'|'light'}`，与既有 iframe→host `{kind,...}` 风格对称。理由：双仓显式契约（用户已裁决），两侧 SPEC 互为镜像可测试；否决宿主 DOM 直读方案（iframe 侧已否决的对称备选）。
 

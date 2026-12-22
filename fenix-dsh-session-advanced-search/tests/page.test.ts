@@ -104,7 +104,7 @@ describe('registerPageRoute（独立高级搜索页）', () => {
     expect(html).toContain("data-ds-theme-source")
     expect(html).toContain('data-theme')
     // 实时跟随通道：只认父窗口源的 postMessage 监听（bridge themeFollow /
-    // fenixd localeChannel 契约同形）。
+    // Fenix Harness localeChannel 契约同形）。
     expect(html).toContain("kind === 'fenix-theme'")
     expect(html).toContain("kind === 'fenix-locale'")
     expect(html).toContain('applyI18n')

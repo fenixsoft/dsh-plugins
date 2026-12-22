@@ -23,7 +23,7 @@
  *        :has([contenteditable="true"]) 匹配在发送后失配 → 卡片从 80% 骤缩回
  *        官方 712px。改锚官方稳定结构属性 data-composer-input / data-composer-card
  *        （值恒定，全安装包唯一），发送中/hero inert 态均恒匹配。
- *    嵌入形态（fenixd dashboard embed，root 带 .embeddedBody）整体豁免，维持官方
+ *    嵌入形态（Fenix Harness dashboard embed，root 带 .embeddedBody）整体豁免，维持官方
  *    自身的宽度轴。选择器全部带 body:not(:has(...)) 前缀抬高特异性，不依赖注入
  *    顺序压过宿主样式。
  *

@@ -21,7 +21,7 @@ dsh web 账号密码登录插件（零构建 JS，dsh 0.2.2-rc.1 实测）。
 
 ## 部署
 
-见本 SPEC 交付的 `DEPLOY.md`（fenixd 仓 `spec/changes/add-dsh-web-password-login/plugin-patch/DEPLOY.md`），要点：
+见本 SPEC 交付的 `DEPLOY.md`（Fenix Harness 仓 `spec/changes/add-dsh-web-password-login/plugin-patch/DEPLOY.md`），要点：
 
 1. `/root/.dsh/profiles/web/package.json` 增加 `"fenix-dsh-auth": "link:/root/dsh-plugins/fenix-dsh-auth"`，`node_modules` 建同名符号链接；
 2. `cordis.patch.yml` 的 insert 块增加 `- id: fenix-dsh-auth` / `name: fenix-dsh-auth` 两行；

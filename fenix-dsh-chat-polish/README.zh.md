@@ -19,7 +19,7 @@ dsh web 对话区打磨插件（纯 client 半，零构建，先例 `dsh-plugin-
      不受影响；列为填充布局，右缘不变）；
    - 列宽拖拽把手隐藏（固定留白后无拖拽空间，且防止拖拽写入 localStorage 宽度偏好）；
    - 「回到底部」浮钮同步对齐；
-   - **嵌入形态豁免**：fenixd dashboard 嵌入（root 带 `.embeddedBody`）不受影响。
+   - **嵌入形态豁免**：Fenix Harness dashboard 嵌入（root 带 `.embeddedBody`）不受影响。
 
 2. **滚动条对齐 dashboard 观感**（0.2.0-rc.2 的 dsh 自绘滚动条太淡太细且无箭头；
    0.3.x 起不再在设置面板暴露开关，功能默认保持开启）
@@ -93,7 +93,7 @@ dsh web 对话区打磨插件（纯 client 半，零构建，先例 `dsh-plugin-
      overlay 定位到内容区（`[data-conversation-content]` 所在
      `[class$="_centerCol"]` 主内容列）矩形上、面板铺满 100%、圆角/投影/遮罩
      清除；内容区尺寸变化经 `ResizeObserver` 跟随重算；
-   - fenixd dashboard embed 等无外壳 frame 的形态自动回退锚定对话根节点本身；
+   - Fenix Harness dashboard embed 等无外壳 frame 的形态自动回退锚定对话根节点本身；
    - 关闭开关 / 面板卸载 / 内容区缺席（安全降级）时清除全部内联样式，即时
      恢复官方模态；Escape 与 header 关闭钮恢复可用；
    - **与 fenix-dsh-settings-dock 的共存反制**（2026-11-25）：settings-dock 的
@@ -254,7 +254,7 @@ fenix-dsh-pinned-tabs 只读门控 + 事件即时挂载/卸载空态栏；该插
 注销）。
 dsh 升级致槽契约漂移时：**仅设置分区菜单缺席**（console 留一条降级告警），各
 功能的默认行为不受影响、不出现页面报错；此前经 localStorage 关闭的功能保持关闭
-（开关 store 独立于分区 UI）。**嵌入形态**（fenixd dashboard embed，root 带
+（开关 store 独立于分区 UI）。**嵌入形态**（Fenix Harness dashboard embed，root 带
 `.embeddedBody`）整体验免不受任何开关影响。
 
 ## 版本韧性（0.2.1 起）

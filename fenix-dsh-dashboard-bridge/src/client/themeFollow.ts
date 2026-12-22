@@ -3,7 +3,7 @@
  * 宿主半——初始档注入（三挂载点经 currentThemeScheme 同步取模块级缓存，作
  * buildPanelSrc 第三参拼 `&theme=<档>`）+ 实时广播（订阅宿主
  * `ctx.on("theme/change")`，向全部在册 iframe contentWindow postMessage
- * `{kind:'fenix-dashboard:theme', theme:'dark'|'light'}`，与 fenixd 仓
+ * `{kind:'fenix-dashboard:theme', theme:'dark'|'light'}`，与 Fenix Harness 仓
  * core/dashboard/static/src/utils/themeChannel.ts 的 iframe 侧契约逐字节镜像，
  * 消息形状双向对称 `{kind, theme}` 风格）。
  *
@@ -32,7 +32,7 @@
 import { normalizeThemeScheme } from '../shared/config.js'
 import type { ThemeScheme } from '../shared/config.js'
 
-/** host→iframe 主题消息 kind 常量（dashboard 侧镜像值：fenixd 仓
+/** host→iframe 主题消息 kind 常量（dashboard 侧镜像值：Fenix Harness 仓
  * core/dashboard/static/src/utils/themeChannel.ts 的 THEME_MESSAGE_KIND——
  * 双仓字面量必须逐字节一致，任一侧改动必改另一侧，两侧单测各自钉值；
  * code-review bd728fdd6724：原漂移值 'fenix-theme' 被 dashboard 侧 kind 白名单

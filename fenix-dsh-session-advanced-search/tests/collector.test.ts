@@ -128,9 +128,9 @@ describe('collectCandidates 只读纪律', () => {
       ['s-a', 'first user text of a'],
       ['s-b', 'first user text of b'],
     ])
-    const persistence = new FakePersistence([snapshot('s-a', 1000, '/root/fenixd'), snapshot('s-b', 2000, '/root/dsh-plugins')], excerptById)
+    const persistence = new FakePersistence([snapshot('s-a', 1000, '/root/fenix-harness'), snapshot('s-b', 2000, '/root/dsh-plugins')], excerptById)
     const log = makeLog()
-    const request = { query: 'fenixd 登录' }
+    const request = { query: 'Fenix Harness 登录' }
 
     const outcome = await collectCandidates({ persistence, log }, request, 30, new AbortController().signal)
 
@@ -153,8 +153,8 @@ describe('collectCandidates 时间范围过滤', () => {
   it('区间外会话（即使标题高度匹配）不进入候选', async () => {
     const persistence = new FakePersistence(
       [
-        snapshot('in-range', 1_500, '/root/fenixd'),
-        snapshot('out-range', 9_000, '/root/fenixd'),
+        snapshot('in-range', 1_500, '/root/fenix-harness'),
+        snapshot('out-range', 9_000, '/root/fenix-harness'),
       ],
       new Map([['in-range', '修复登录超时'],
         ['out-range', '修复登录超时 加强版']]),
@@ -188,7 +188,7 @@ describe('collectCandidates 时间范围过滤', () => {
   })
 
   it('命中词贯通候选（去重保序；标题/路径双面命中只记一次）', async () => {
-    const persistence = new FakePersistence([snapshot('s1', 100, '/root/fenixd')], new Map())
+    const persistence = new FakePersistence([snapshot('s1', 100, '/root/fenix-harness')], new Map())
     const controller: DshSessionController = {
       list: () => Promise.resolve({ items: [summary('s1', 5_000, 'fenix 修复')] }),
     }
@@ -218,7 +218,7 @@ describe('collectCandidates 计分与截断', () => {
   it('评分优先、同分取最近活跃，截断到 maxCandidates', async () => {
     const persistence = new FakePersistence(
       [
-        snapshot('old-hit', 100, '/root/fenixd'), // 标题命中 +2（旧）
+        snapshot('old-hit', 100, '/root/fenix-harness'), // 标题命中 +2（旧）
         snapshot('new-hit', 900, '/root/other'), // cwd+标题命中 +3
         snapshot('recent-zero', 800, '/root/x'), // 0 分（新）
         snapshot('old-zero', 700, '/root/y'), // 0 分（旧）
@@ -361,11 +361,11 @@ describe('collectCandidates 首条用户消息节选', () => {
 
 describe('collectCandidates 缝缺失回退', () => {
   it('sessionController 缺失 → header-only（title 空、活动时间取 createdAt）', async () => {
-    const persistence = new FakePersistence([snapshot('s1', 4_200, '/root/fenixd')], new Map([['s1', '正文']]))
+    const persistence = new FakePersistence([snapshot('s1', 4_200, '/root/fenix-harness')], new Map([['s1', '正文']]))
     const log = makeLog()
-    const outcome = await collectCandidates({ persistence, log }, { query: 'fenixd' }, 30, new AbortController().signal)
+    const outcome = await collectCandidates({ persistence, log }, { query: 'fenix-harness' }, 30, new AbortController().signal)
     expect(log.debugs.some((m) => m.includes('header-only'))).toBe(true)
-    expect(outcome.candidates[0]).toMatchObject({ sessionId: 's1', title: '', workspacePath: '/root/fenixd', activityTime: 4_200 })
+    expect(outcome.candidates[0]).toMatchObject({ sessionId: 's1', title: '', workspacePath: '/root/fenix-harness', activityTime: 4_200 })
   })
 
   it('controller.list 抛错 → warn 回退 header-only，不中断', async () => {

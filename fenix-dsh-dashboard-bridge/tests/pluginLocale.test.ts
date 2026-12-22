@@ -29,7 +29,7 @@ describe('文案取值', () => {
   it('未喂档降级 zh：与既有中文文案逐字节一致（零回归锚）', () => {
     expect(pluginT('wsTooltip.status.drafted')).toBe('草稿')
     expect(pluginT('wsTooltip.status.pushed')).toBe('已推送')
-    expect(locateMenuLabel('fenixd')).toBe('在 fenixd 项目定位')
+    expect(locateMenuLabel('fenix-harness')).toBe('在 fenix-harness 项目定位')
   })
 
   it('宿主 en 档取英文列；切回 zh 即时生效', () => {
@@ -37,7 +37,7 @@ describe('文案取值', () => {
     expect(pluginT('wsTooltip.status.drafted')).toBe('Drafted')
     expect(pluginT('wsTooltip.running.unmanaged')).toBe('Running · unmanaged')
     expect(pluginT('wsTooltip.noDesc')).toBe('No description')
-    expect(locateMenuLabel('fenixd')).toBe('Locate in fenixd project')
+    expect(locateMenuLabel('fenix-harness')).toBe('Locate in fenix-harness project')
     setPluginLocale('zh')
     expect(pluginT('wsTooltip.status.drafted')).toBe('草稿')
   })

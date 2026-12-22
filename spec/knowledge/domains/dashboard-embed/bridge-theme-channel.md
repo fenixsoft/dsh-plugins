@@ -16,7 +16,7 @@ fenix-dsh-dashboard-bridge 插件的宿主侧主题跟随能力：把 dsh web �
 ### theme/change 实时广播
 
 - 插件订阅宿主 `ctx.on("theme/change")` 事件，把 `snapshot.active.colorScheme` 经白名单映射后向全部已挂载 dashboard iframe 的 `contentWindow` 广播，页面即时切档、无需刷新。
-- 消息形状 `{kind:'fenix-theme', theme:'dark'|'light'}`，与 fenixd 侧 iframe 契约一致；目标 origin 为宿主页面自身 origin（反代同源，即 `window.location.origin`，`postMessage` 的 targetOrigin 不接受路径前缀）。
+- 消息形状 `{kind:'fenix-theme', theme:'dark'|'light'}`，与 Fenix Harness 侧 iframe 契约一致；目标 origin 为宿主页面自身 origin（反代同源，即 `window.location.origin`，`postMessage` 的 targetOrigin 不接受路径前缀）。
 - `colorScheme` 为白名单外值时不向任何 iframe 发送消息，已挂载面板主题保持不变。
 - 事件处理先刷新模块级快照缓存再广播：右缘页签首次打开、项目面板新注册等晚于宿主切换的挂载从缓存取最新初始档，只广播不刷新则这些面板首帧错档且无后续广播可补。
 - 事件订阅随插件生命周期注销（订阅安装返回 disposer 随插件清理）。

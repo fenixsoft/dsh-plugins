@@ -197,7 +197,7 @@ export function apply(ctx: Context, options?: ClientPluginOptions): () => void {
   }
 
   /** 偏好推送（iframe 已挂载才有意义）：fenix-theme / fenix-locale 消息与
-   *  bridge themeFollow / fenixd localeChannel 契约同形，页面只认父窗口源。 */
+   *  bridge themeFollow / Fenix Harness localeChannel 契约同形，页面只认父窗口源。 */
   const syncIframePrefs = (): void => {
     const frameWindow = iframe?.contentWindow
     if (frameWindow === undefined || frameWindow === null) return

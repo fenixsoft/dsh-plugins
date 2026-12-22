@@ -185,8 +185,8 @@ describe('reconcileProjects（main 面板差异，指纹幂等）', () => {
 
 describe('parseProjectNames', () => {
   it('解析 {projects:[{name}]} 形状', () => {
-    expect(parseProjectNames({ projects: [{ name: 'fenixd' }, { name: 'dsh-plugins' }] })).toEqual([
-      'fenixd',
+    expect(parseProjectNames({ projects: [{ name: 'fenix-harness' }, { name: 'dsh-plugins' }] })).toEqual([
+      'fenix-harness',
       'dsh-plugins',
     ])
   })
@@ -595,8 +595,8 @@ describe('parseProjectSummaries（tooltip 投影数据面，四类 fixture）', 
         {
           projects: [
             {
-              name: 'fenixd',
-              path: '/root/fenixd',
+              name: 'fenix-harness',
+              path: '/root/fenix-harness',
               description: 'Fenix 主仓',
               description_en: 'Fenix main repo',
               daemon: 'running',
@@ -614,12 +614,12 @@ describe('parseProjectSummaries（tooltip 投影数据面，四类 fixture）', 
             },
           ],
         },
-        ['fenixd'],
+        ['fenix-harness'],
       ),
     ).toEqual([
       {
-        name: 'fenixd',
-        path: '/root/fenixd',
+        name: 'fenix-harness',
+        path: '/root/fenix-harness',
         description: 'Fenix 主仓',
         description_en: 'Fenix main repo',
         daemon: 'running',
@@ -735,12 +735,12 @@ describe('startProjectSync 投影沉淀链路（tooltip 数据源）', () => {
     const sink = recordingSink()
     const timer = fakeTimer()
     const stop = startProjectSync({
-      fetchProjects: async () => ['fenixd'],
+      fetchProjects: async () => ['fenix-harness'],
       sink,
       intervalMs: 5_000,
       timer,
       fetchProjectRows: async () => ({
-        projects: [{ name: 'fenixd', path: '/r/fenixd', exists: true, task_done: 1, task_total: 2, active_runs: 0 }],
+        projects: [{ name: 'fenix-harness', path: '/r/fenix-harness', exists: true, task_done: 1, task_total: 2, active_runs: 0 }],
       }),
       workspaceItems: () => [],
       createWorkspace: async () => ({ workspaceId: 'w' }),
@@ -748,8 +748,8 @@ describe('startProjectSync 投影沉淀链路（tooltip 数据源）', () => {
     await settle()
     expect(sink.summarySets.at(-1)).toEqual([
       {
-        name: 'fenixd',
-        path: '/r/fenixd',
+        name: 'fenix-harness',
+        path: '/r/fenix-harness',
         description: null,
         description_en: null,
         daemon: null,
@@ -806,9 +806,9 @@ describe('projectGroupStore（名称导航数据源契约）', () => {
     const unsubscribe = projectGroupStore.subscribe(() => {
       seen.push([...projectGroupStore.getSnapshot().projects])
     })
-    projectGroupStore.setProjects(['dsh-plugins', 'fenixd', 'fenixd'])
-    expect(projectGroupStore.getSnapshot().projects).toEqual(['dsh-plugins', 'fenixd'])
-    projectGroupStore.setProjects(['fenixd', 'dsh-plugins'])
+    projectGroupStore.setProjects(['dsh-plugins', 'fenix-harness', 'fenix-harness'])
+    expect(projectGroupStore.getSnapshot().projects).toEqual(['dsh-plugins', 'fenix-harness'])
+    projectGroupStore.setProjects(['fenix-harness', 'dsh-plugins'])
     expect(seen).toHaveLength(1)
     unsubscribe()
   })
@@ -883,13 +883,13 @@ describe('projectGroupStore（名称导航数据源契约）', () => {
     }
     const timer = fakeTimer()
     const stop = startProjectSync({
-      fetchProjects: async () => ['fenixd', 'dsh-plugins'],
+      fetchProjects: async () => ['fenix-harness', 'dsh-plugins'],
       sink,
       intervalMs: 5_000,
       timer,
       fetchProjectRows: async () => ({
         projects: [
-          { name: 'fenixd', path: '/r/fenixd', exists: true },
+          { name: 'fenix-harness', path: '/r/fenix-harness', exists: true },
           { name: 'dsh-plugins', path: '/r/dsh-plugins', exists: true },
         ],
       }),
@@ -897,11 +897,11 @@ describe('projectGroupStore（名称导航数据源契约）', () => {
       createWorkspace: async ({ path }) => ({ workspaceId: `w-${path}` }),
     })
     await settle()
-    expect(projectGroupStore.getSnapshot().projects).toEqual(['dsh-plugins', 'fenixd'])
+    expect(projectGroupStore.getSnapshot().projects).toEqual(['dsh-plugins', 'fenix-harness'])
     // rows 保持 names 序（消费方 buildProjectRowMap 自行按名查路径，序无关紧要，
     // 但 store 幂等判据按逐位比较——序稳定是零通知的前提）。
     expect(projectGroupStore.getSnapshot().projectRows).toEqual([
-      { name: 'fenixd', path: '/r/fenixd' },
+      { name: 'fenix-harness', path: '/r/fenix-harness' },
       { name: 'dsh-plugins', path: '/r/dsh-plugins' },
     ])
     stop()
@@ -925,19 +925,19 @@ describe('sink 行沉淀回归（2026-11-11 projectEntrySink 漏实现 setProjec
     expect(typeof sink.setProjectRows).toBe('function')
     const timer = fakeTimer()
     const stop = startProjectSync({
-      fetchProjects: async () => ['fenixd'],
+      fetchProjects: async () => ['fenix-harness'],
       sink,
       intervalMs: 5_000,
       timer,
       fetchProjectRows: async () => ({
-        projects: [{ name: 'fenixd', path: '/root/fenixd', exists: true }],
+        projects: [{ name: 'fenix-harness', path: '/root/fenix-harness', exists: true }],
       }),
       workspaceItems: () => [],
       createWorkspace: async ({ path }) => ({ workspaceId: `w-${path}` }),
     })
     await settle()
     expect(projectGroupStore.getSnapshot().projectRows).toEqual([
-      { name: 'fenixd', path: '/root/fenixd' },
+      { name: 'fenix-harness', path: '/root/fenix-harness' },
     ])
     stop()
   })

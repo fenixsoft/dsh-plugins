@@ -18,7 +18,7 @@ const RESULTS: readonly SearchCandidate[] = [
   {
     sessionId: 's1',
     title: '登录修复',
-    workspacePath: '/root/fenixd',
+    workspacePath: '/root/fenix-harness',
     activityTime: 1000,
     reason: '命中关键词',
     confidence: 0.9,

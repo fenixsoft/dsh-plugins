@@ -25,7 +25,7 @@ dsh web 宿主侧会话归组插件：把散落在 worktree / 子目录里的存
 
 | 键 | 类型 | 缺省 | 说明 |
 | --- | --- | --- | --- |
-| `projects` | `string[]` | `['/root/fenixd', '/root/dsh-plugins']` | 项目根绝对路径列表；`[]` 合法（零迁移零注册）；非法输入（非数组 / 非绝对路径等）装载期显式抛错 |
+| `projects` | `string[]` | `['/root/fenix-harness', '/root/dsh-plugins']` | 项目根绝对路径列表；`[]` 合法（零迁移零注册）；非法输入（非数组 / 非绝对路径等）装载期显式抛错 |
 | `quietMinutes` | `number` | `30` | 静默期（分钟）：产物 mtime 距今不足该时长的视为在飞，本轮跳过 |
 | `intervalMinutes` | `number` | `10` | 扫描周期（分钟） |
 | `enabled` | `boolean` | `true` | 总开关（false 即零动作停用） |

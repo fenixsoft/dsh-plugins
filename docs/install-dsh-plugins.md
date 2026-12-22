@@ -1,13 +1,13 @@
 # dsh 环境装配手册：dsh 运行时 + fenix 插件全家桶
 
-> **本手册由 dsh-plugins 仓库维护**（原 fenixd `docs/install.md` §2 / §6 及 §10/§11 的
+> **本手册由 dsh-plugins 仓库维护**（原 Fenix Harness `docs/install.md` §2 / §6 及 §10/§11 的
 > dsh 插件相关行已整体迁入）。插件清单与装配循环由本仓
 > `scripts/gen_plugin_docs.py` + `plugin-doc-sync` workflow 自动同步——新增插件合并进
 > main 后数分钟内清单自动更新，无需人工回改消费侧文档。
 >
-> 配套阅读（fenixd 侧，安装框架本体、Claude Code 通道、daemon 与自动更新）：
-> [fenixd 安装手册](https://raw.githubusercontent.com/fenixsoft/fenixd/refs/heads/main/docs/install.md)
-> （网页版：[github.com/fenixsoft/fenixd/blob/main/docs/install.md](https://github.com/fenixsoft/fenixd/blob/main/docs/install.md)）。
+> 配套阅读（Fenix Harness 侧，安装框架本体、Claude Code 通道、daemon 与自动更新）：
+> [Fenix Harness 安装手册](https://raw.githubusercontent.com/fenixsoft/fenix-harness/refs/heads/main/docs/install.md)
+> （网页版：[github.com/fenixsoft/fenix-harness/blob/main/docs/install.md](https://github.com/fenixsoft/fenix-harness/blob/main/docs/install.md)）。
 > 读者画像：**已有 dsh 环境**（桌面版 / `dsh web`）并要装 fenix 插件全家桶的用户；
 > 只用 Claude Code 不用 dsh 的用户不需要本手册。
 >
@@ -24,14 +24,14 @@ dsh --version                            # 打印版本号即可（长时间无�
 ```
 
 > npm `latest` tag 可能落在 rc 线（实测曾为 0.2.2-rc.1），属正常；实际兼容锚以
-> dsh-bundle 的 `peerDependencies`（fenixd 手册 §7）为准，不符时按本手册 §4
+> dsh-bundle 的 `peerDependencies`（Fenix Harness 手册 §7）为准，不符时按本手册 §4
 > `allow-version` 放行。
 
-> 版本说明：手册基线是 dsh **最新稳定版**。fenixd 的 headless bundle（fenixd 手册 §7）
+> 版本说明：手册基线是 dsh **最新稳定版**。Fenix Harness 的 headless bundle（Fenix Harness 手册 §7）
 > 以 peerDependencies 声明兼容的 dsh 版本线，版本不符时 dsh 经
 > `evaluatePluginCompatibility` **跳过 bundle**（stderr 报版本错误、不静默降级），
-> fenixd headless 车道随即以 `MISSING_CREDENTIAL` 退出——此时按本手册 §4 的
-> `allow-version --accept-risk` 显式放行，或与 fenixd 仓库同步升级 bundle。
+> Fenix Harness headless 车道随即以 `MISSING_CREDENTIAL` 退出——此时按本手册 §4 的
+> `allow-version --accept-risk` 显式放行，或与 Fenix Harness 仓库同步升级 bundle。
 
 ## 2. profile 判定：作用于现有环境，不建并行环境
 
@@ -67,7 +67,7 @@ dsh plugin --profile <P> list     # 能列出（可能为空）插件清单即 p
 
 ## 3. 获取 dsh-plugins 制品
 
-**制品路径（默认）**：dsh-plugins 与 fenixd 同为公开仓库，Release 资产匿名直下；
+**制品路径（默认）**：dsh-plugins 与 Fenix Harness 同为公开仓库，Release 资产匿名直下；
 插件 `lib/` 已在发布流水线预构建——**免 Node 工具链**：
 
 ```bash
@@ -293,7 +293,7 @@ autoInstallPeers: false
 > 导入」（cc-import 桥接 cc-switch 数据库）——key 存进 harness 凭据库
 > （`~/.dsh/.credentials.yaml`，文件形态，不进环境变量、不进配置文件）。
 > 本节手工声明（apiKeyEnv 兜底）仅在 GUI 路径覆盖不到时使用。若需从凭据库**提取值**
-> 注入 headless 侧 `LLM_API_KEY`（fenixd 手册 §7 手工调试半步），脱敏结构示例——
+> 注入 headless 侧 `LLM_API_KEY`（Fenix Harness 手册 §7 手工调试半步），脱敏结构示例——
 > `refs:` 下 `<ENV 名>: "<key 字面量>"`，取该行引号内值赋给环境变量即可：
 >
 > ```yaml
@@ -331,10 +331,10 @@ dsh --profile <P> --no-open --port 3080 --trusted-host home.example.com:3080
 1. 打开 GUI（桌面版即原入口；`dsh web` 为 `http://127.0.0.1:3080` 或 trusted-host，token 见启动日志首行）；
 2. 输入框按 "/"：菜单出现 `/fenix-new /fenix-status /fenix-setup …`
    —— 这是 `fenix-skill-provider` 在扫 `~/.claude/skills` 下 `fenix-*`
-   （fenixd 手册 §4 安装的技能），来源目录新增 skill 数秒内自动反映，无需重启。
+   （Fenix Harness 手册 §4 安装的技能），来源目录新增 skill 数秒内自动反映，无需重启。
    ⚠ 注意：`/` 菜单出现 fenix 条目**不足以证明插件生效**——dsh 原生 skill-filesystem
    本就扫 `~/.claude/skills`；确认插件本体以 plugin-manager 插件清单为准；
-3. fenixd dashboard 启动后（fenixd 手册 §8），侧栏出现 概览/项目/设置/运维/帮助 条目
+3. Fenix Harness dashboard 启动后（Fenix Harness 手册 §8），侧栏出现 概览/项目/设置/运维/帮助 条目
    —— `fenix-dsh-dashboard-bridge` 反代 `/fenix-dashboard/` 生效；
 4. Models 设置页底部「从 Claude Code 导入」按钮可见（cc-import；需 cc-switch 数据库才有候选，可选项）。
 5. 细粒度验收复用各插件自带清单（深链/SSE/502 降级/pattern 覆盖等逐项口径）：
@@ -355,17 +355,17 @@ dsh --profile <P> --no-open --port 3080 --trusted-host home.example.com:3080
 | `dsh plugin` 报 `profile "desktop" is managed exclusively by the Electron application` | CLI 硬拒绝 desktop profile | 见 §4 desktop 专用装配路径 |
 | `fenix-dsh-session-grouper` 被版本门跳过（loader enabled:false），11/12 活跃（v0.1.2 制品 10 插件为 9/10） | 其 peerDependencies 把 @deepseek-ai/session 系精确钉在旧版（桌面版无法 allow-version——该命令仅 CLI 自管 profile 可用） | **预期结果**，非故障；处置=等上游放宽 pin，或自行改 linked 包 peer 声明（精确 pin 通常意味着内部 API 耦合，强启有稳定性风险） |
 
-fenixd 框架本体、dsh-bundle（§7 headless）、daemon 服务的排障见
-[fenixd 安装手册 §10](https://raw.githubusercontent.com/fenixsoft/fenixd/refs/heads/main/docs/install.md)。
+Fenix Harness 框架本体、dsh-bundle（§7 headless）、daemon 服务的排障见
+[Fenix Harness 安装手册 §10](https://raw.githubusercontent.com/fenixsoft/fenix-harness/refs/heads/main/docs/install.md)。
 
 ## 10. 卸载（dsh 插件与 dsh 运行时）
 
 - dsh 插件：从 `cordis.patch.yml` 删 loader 条目 → `dsh plugin --profile <P> remove <name>` → 重启你现有的 dsh 实例；
 - dsh 整体：`npm uninstall -g @deepseek-ai/dsh` + 删 `~/.dsh/`（会一并移除各 profile，
-  含 fenixd 手册 §7 的 fenix profile 与 dsh-bundle link）。
+  含 Fenix Harness 手册 §7 的 fenix profile 与 dsh-bundle link）。
 
-fenixd 框架本体（skills/daemon/dashboard）与 dsh-bundle 的卸载见
-[fenixd 安装手册 §11](https://raw.githubusercontent.com/fenixsoft/fenixd/refs/heads/main/docs/install.md)。
+Fenix Harness 框架本体（skills/daemon/dashboard）与 dsh-bundle 的卸载见
+[Fenix Harness 安装手册 §11](https://raw.githubusercontent.com/fenixsoft/fenix-harness/refs/heads/main/docs/install.md)。
 
 ---
 

@@ -118,7 +118,7 @@ loader 行示例：
 - 默认前缀下「项目」条目的 src 为
   `/fenix-dashboard/?embed=1&apiBase=/fenix-dashboard#/projects`。
 
-两参数的消费方在 fenixd 仓库（SPEC `add-dashboard-embed-mode`）；bridge 侧只负责
+两参数的消费方在 Fenix Harness 仓库（SPEC `add-dashboard-embed-mode`）；bridge 侧只负责
 拼装，参数缺省时 dashboard 行为与现状一致。
 
 ## URL 同步（hash 路由，2026-12-14）

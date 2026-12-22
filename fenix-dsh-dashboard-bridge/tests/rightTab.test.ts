@@ -31,8 +31,8 @@ describe('routeForSidebarParams（params → dashboard hash 路由）', () => {
   })
 
   it('project 无 path：项目首页根路由（path 缺席视为项目根）', () => {
-    expect(routeForSidebarParams({ project: 'fenixd' })).toBe('#/projects/fenixd')
-    expect(routeForSidebarParams({ project: 'fenixd', path: '' })).toBe('#/projects/fenixd')
+    expect(routeForSidebarParams({ project: 'fenix-harness' })).toBe('#/projects/fenix-harness')
+    expect(routeForSidebarParams({ project: 'fenix-harness', path: '' })).toBe('#/projects/fenix-harness')
   })
 })
 
@@ -173,8 +173,8 @@ describe('createSidebarProjectOpener（openTab 装配）', () => {
       },
     })
     expect(typeof opener).toBe('function')
-    opener?.('fenixd', 'src/a.ts')
-    expect(calls).toEqual([{ kind: 'fenix-dashboard', params: { project: 'fenixd', path: 'src/a.ts' } }])
+    opener?.('fenix-harness', 'src/a.ts')
+    expect(calls).toEqual([{ kind: 'fenix-dashboard', params: { project: 'fenix-harness', path: 'src/a.ts' } }])
   })
 
   it('服务缺席/形状漂移：返回 undefined（locate 走 main 面板回退）', () => {

@@ -45,7 +45,7 @@ export interface ProjectFileLocate {
 /**
  * 绝对路径 → Fenix 项目定位（纯函数）：逐行取归一化项目路径（路径不可得的行
  * 不参与），absPath 必须严格位于项目路径之内或与其相等（`<root>/` 前缀或全等
- * ——防 `/root/fenixd-x` 误命中 `/root/fenixd`）；嵌套项目取最长前缀（最深
+ * ——防 `/root/fenix-harness-x` 误命中 `/root/fenix-harness`）；嵌套项目取最长前缀（最深
  * 项目胜出）。未命中返回 null。
  */
 export function locateProjectForFile(

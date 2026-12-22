@@ -7,7 +7,7 @@
  * 视觉 = 方案B 暗面胶囊定稿（用户 2026-11-10 批准）：深卡规格逐值取自 dsh web
  * 原生 tooltip 实测（#2C2C2E / 16px 圆角 / 12·16 内距 / 三层阴影 / 标题 #fff
  * 14px·20px / 次文本 #cfd3d6 12px·16px / 无箭头 / 行右侧浮出）；状态→tone 映射
- * 取 fenixd 概览台账 STATUS_META 单源（含 blocked 分相 repairing/queued 扩展），
+ * 取 Fenix Harness 概览台账 STATUS_META 单源（含 blocked 分相 repairing/queued 扩展），
  * 胶囊色取 OV_TONE 同相暗面派生（文字亮化 + 底 16%~22% 透明）。
  *
  * 结构：纯判定面（tipCardSpec 及各 *_of 函数）node 可测（不触 DOM）；DOM 构建
@@ -43,11 +43,11 @@ export const WORKSPACE_TIP_GAP_PX = 12
 /** 富卡相对行顶的纵向偏移（px；原型 `top: -5px`）。 */
 export const WORKSPACE_TIP_OFFSET_Y_PX = -5
 
-/** 胶囊 tone 键（与 fenixd STATUS_META StatusTone 同域）。 */
+/** 胶囊 tone 键（与 Fenix Harness STATUS_META StatusTone 同域）。 */
 export type TipTone = 'muted' | 'info' | 'warning' | 'critical' | 'good' | 'aqua'
 
 /**
- * 状态→tone 映射（D3 钉值单源；与 fenixd STATUS_META 逐键一致 + blocked 分相
+ * 状态→tone 映射（D3 钉值单源；与 Fenix Harness STATUS_META 逐键一致 + blocked 分相
  * repairing/queued 扩展）。未知状态由 statusPillsOf 回退 muted。
  */
 export const STATUS_TONE_MAP: Record<string, TipTone> = {
@@ -67,7 +67,7 @@ export const STATUS_TONE_MAP: Record<string, TipTone> = {
 }
 
 /** 状态枚举单源（键序=胶囊序契约；i18n 宿主跟随轮：显示名迁 pluginLocale
- * 词典，键名 <文件>.<语义> 与 fenixd STATUS_META 显示名逐键同义）。 */
+ * 词典，键名 <文件>.<语义> 与 Fenix Harness STATUS_META 显示名逐键同义）。 */
 export const STATUS_LABEL_MAP: Record<string, string> = {
   drafted: 'wsTooltip.status.drafted',
   ready: 'wsTooltip.status.ready',
@@ -202,7 +202,7 @@ export interface TipCardSpec {
   readonly activeRuns: string | null
 }
 
-/** 简介按插件文案档选择（project-description-bilingual 双仓镜像，与 fenixd 前端
+/** 简介按插件文案档选择（project-description-bilingual 双仓镜像，与 Fenix Harness 前端
  * utils/projectDescription.ts pickProjectDescription 同契约）：英文档取
  *  description_en、中文档取 description；所选语言为空回退另一语言（有一种就
  *  显示，不伪装「暂无简介」）；两语言皆空返回空串，由 tipCardSpec 展示占位。 */

@@ -2,7 +2,7 @@
 
 dsh 0.2.0-rc.2 原生 skill 体系分三层：`@deepseek-ai/dsh-skill`（注册表服务，`ctx.skills.register / registerProvider / list / get`，provider 契约为 `{ name, list(options) → SkillCandidate[]|Observation, get(candidate, options) → SkillDefinition|undefined }`，配 `SkillProviderControl.invalidate()` 失效缓存并发 `skills/change`）；`@deepseek-ai/dsh-skill-filesystem`（磁盘发现 provider，扫描根按 rank：projectRoot/.dsh/skills(100) → projectRoot/.agents/skills(200) → customSkillDirs(300) → dshHome/skills(400) → agentsHome/skills(500) → bundled(600)，格式 `<name>/SKILL.md` 或顶层平文件）；`@deepseek-ai/dsh-client-ui-skill`（"/" 触发菜单，经 `skills/list` Remote 只取 `userInvocable` skill，点选发送 `/名字` 字面文本、host 注入 `<skill_content>`）。**`~/.claude/skills` 不在任何默认扫描根内**，故 fenix skill 现状对 dsh web 不可见。
 
-fenix skill 侧：8 个 `fenix-*` 目录（fenix-approve / fenix-archive / fenix-dashboard / fenix-new / fenix-process / fenix-ready / fenix-setup / fenix-status），真身在 `/root/fenixd/skills/`（fenixd 仓库 install.sh 管理），`/root/.claude/skills/fenix-*` 多为指向它们的软链（`fenix-ready` 为真目录）；SKILL.md frontmatter 仅 `name` + `description` 两键，无 `user-invocable` 等可选键。
+fenix skill 侧：8 个 `fenix-*` 目录（fenix-approve / fenix-archive / fenix-dashboard / fenix-new / fenix-process / fenix-ready / fenix-setup / fenix-status），真身在 `/root/fenix-harness/skills/`（Fenix Harness 仓库 install.sh 管理），`/root/.claude/skills/fenix-*` 多为指向它们的软链（`fenix-ready` 为真目录）；SKILL.md frontmatter 仅 `name` + `description` 两键，无 `user-invocable` 等可选键。
 
 本仓库插件先例：cc-import（host 半 `TypertRemoteService`）、fenix-dsh-dashboard-bridge（host 半 `Service` + webServer 注入，双入口构建）。本插件仅 host 半，结构对齐后者但无 client 入口。
 
@@ -32,7 +32,7 @@ fenix skill 侧：8 个 `fenix-*` 目录（fenix-approve / fenix-archive / fenix
 
 ## Risks / Trade-offs
 
-- [SKILL.md 是 Claude Code 语境（正文引用 `/fenix-*` 子命令、Claude Code 工具名），dsh web 会话 agent 只能按文字指引行动，部分步骤（如 slash 命令跳转）在 dsh 侧无对应物] → 接受：用户需求即「在 dsh web 调起 fenix 工作流」，fenixd 已有 dsh-bundle 先例证明跨 harness 可行；本插件范围止于「注册与注入」，语义偏差属使用层已知限制，写入 README 兼容表小节。
+- [SKILL.md 是 Claude Code 语境（正文引用 `/fenix-*` 子命令、Claude Code 工具名），dsh web 会话 agent 只能按文字指引行动，部分步骤（如 slash 命令跳转）在 dsh 侧无对应物] → 接受：用户需求即「在 dsh web 调起 fenix 工作流」，Fenix Harness 已有 dsh-bundle 先例证明跨 harness 可行；本插件范围止于「注册与注入」，语义偏差属使用层已知限制，写入 README 兼容表小节。
 - [`fs.watch` 平台差异与 inotify 上限] → 降级路径入 spec（静态注册 + warn）；Linux 生产环境（本机）为主场景。
 - [受限 frontmatter 解析不支持完整 YAML（如多行折叠、引号转义)] → fenix 系 skill frontmatter 为两键平直结构（已核实 8 个全部如此）；解析失败按非法条目跳过并 warn，不会错注册。若未来来源 skill 用了复杂 YAML，跳过日志会指明原因。
 - [dsh-skill provider 契约为 0.2.0-rc.2 钉版 API，升级可能漂移] → 与仓库既有插件同一兼容表规约（README 声明唯一钉版 + 升级全量冒烟）。

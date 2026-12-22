@@ -16,7 +16,7 @@ Client 半 SHALL 启动时经 `<prefix>/api/projects` 拉取项目列表，项�
 
 #### Scenario: 项目分区常驻内嵌
 
-- **WHEN** 上游项目列表含 fenixd、dsh-plugins 两个项目，用户展开 dsh web 侧栏
+- **WHEN** 上游项目列表含 Fenix Harness、dsh-plugins 两个项目，用户展开 dsh web 侧栏
 - **THEN** 条目列表与「工作区」区域之间呈现常驻「项目」分区（非点击弹出的下拉浮层），含 2 个项目行（首字母徽标 + 项目名）；项目行不出现在「帮助」之后的条目区
 
 #### Scenario: 分区容器无边框
@@ -26,8 +26,8 @@ Client 半 SHALL 启动时经 `<prefix>/api/projects` 拉取项目列表，项�
 
 #### Scenario: 点击项目行切换面板
 
-- **WHEN** 用户点击分区内项目行「fenixd」
-- **THEN** 主面板切换为该项目 iframe（src 深链 `#/projects/fenixd`），分区内该项目行呈高亮
+- **WHEN** 用户点击分区内项目行「Fenix Harness」
+- **THEN** 主面板切换为该项目 iframe（src 深链 `#/projects/fenix-harness`），分区内该项目行呈高亮
 
 #### Scenario: 分区高度有上限
 

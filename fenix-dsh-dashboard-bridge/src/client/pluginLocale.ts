@@ -6,7 +6,7 @@
  * 文案现状逐字节一致，行为零回归。
  *
  * 词典形态：本插件 client 可见文案量小（~30 条），不引运行时 i18n 框架，
- * 键值双列就近内嵌；键名 <文件>.<语义>（与 fenixd 目录域约定同构）。宿主
+ * 键值双列就近内嵌；键名 <文件>.<语义>（与 Fenix Harness 目录域约定同构）。宿主
  * 档值域 'zh'|'en'（dsh-client-locale 快照原值），映射/白名单收在
  * normalizeLocaleScheme（'zh'→'zh-CN'、'en'→'en-US'，宽面防御）。
  */
@@ -46,7 +46,7 @@ type Entry = readonly [zh: string, en: string]
 
 /** wsTooltip（工作区行悬停 tooltip）。 */
 const WS_TOOLTIP: Record<string, Entry> = {
-  // SPEC 状态标签（zh 与 fenixd STATUS_META 显示名逐键一致）
+  // SPEC 状态标签（zh 与 Fenix Harness STATUS_META 显示名逐键一致）
   'wsTooltip.status.drafted': ['草稿', 'Drafted'],
   'wsTooltip.status.ready': ['就绪', 'Ready'],
   'wsTooltip.status.reviewing': ['评审中', 'Reviewing'],

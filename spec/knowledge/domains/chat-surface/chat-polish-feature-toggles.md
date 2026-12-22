@@ -59,7 +59,7 @@
 
 ### 嵌入形态豁免
 
-- fenixd dashboard 嵌入形态（root 带 `.embeddedBody`）恒豁免：任意开关组合（含全开）下插件不注入任何样式与行为改动，对话区保持官方自身宽度轴。豁免由各 CSS 规则内的 `body:not(:has(...embeddedBody...))` 前缀承载，开关机制不引入新的豁免逻辑。
+- Fenix Harness dashboard 嵌入形态（root 带 `.embeddedBody`）恒豁免：任意开关组合（含全开）下插件不注入任何样式与行为改动，对话区保持官方自身宽度轴。豁免由各 CSS 规则内的 `body:not(:has(...embeddedBody...))` 前缀承载，开关机制不引入新的豁免逻辑。
 
 ## 代码锚点
 

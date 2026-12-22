@@ -66,26 +66,26 @@ function sessionCtx(items: readonly { workspaceId: string; path: string; title: 
 
 describe('parseHostNewSessionMessage：形状校验', () => {
   it('最小载荷 {kind, project} → { project }（无 prompt 键）', () => {
-    expect(parseHostNewSessionMessage({ kind: HOST_NEW_SESSION_KIND, project: 'fenixd' })).toEqual({
-      project: 'fenixd',
+    expect(parseHostNewSessionMessage({ kind: HOST_NEW_SESSION_KIND, project: 'fenix-harness' })).toEqual({
+      project: 'fenix-harness',
     })
     expect(
       parseHostNewSessionMessage({
         kind: HOST_NEW_SESSION_KIND,
-        project: 'fenixd',
+        project: 'fenix-harness',
         prompt: '对于 add-foo SPEC：',
       }),
-    ).toEqual({ project: 'fenixd', prompt: '对于 add-foo SPEC：' })
+    ).toEqual({ project: 'fenix-harness', prompt: '对于 add-foo SPEC：' })
   })
 
   it('非对象 / kind 不符 / project 非串或空串 / prompt 非串 → null（吞）', () => {
     expect(parseHostNewSessionMessage(null)).toBeNull()
     expect(parseHostNewSessionMessage('fenix-dashboard:new-session')).toBeNull()
-    expect(parseHostNewSessionMessage({ kind: 'other:kind', project: 'fenixd' })).toBeNull()
+    expect(parseHostNewSessionMessage({ kind: 'other:kind', project: 'fenix-harness' })).toBeNull()
     expect(parseHostNewSessionMessage({ kind: HOST_NEW_SESSION_KIND, project: '' })).toBeNull()
     expect(parseHostNewSessionMessage({ kind: HOST_NEW_SESSION_KIND, project: 42 })).toBeNull()
     expect(
-      parseHostNewSessionMessage({ kind: HOST_NEW_SESSION_KIND, project: 'fenixd', prompt: 1 }),
+      parseHostNewSessionMessage({ kind: HOST_NEW_SESSION_KIND, project: 'fenix-harness', prompt: 1 }),
     ).toBeNull()
   })
 
@@ -98,16 +98,16 @@ describe('installDashboardSessionRequests：装配契约', () => {
   it('origin 门禁：跨源消息忽略，同源命中直启已有工作区', async () =>
     withFakeWindow('http://127.0.0.1:3080', async (listeners) => {
       const { ctx, started } = sessionCtx([
-        { workspaceId: 'w1', path: '/root/fenixd', title: 'fenixd' },
+        { workspaceId: 'w1', path: '/root/fenix-harness', title: 'fenix-harness' },
       ])
       const stop = installDashboardSessionRequests(ctx as never, '/fenix-dashboard/')
       const dispatch = (origin: string, data: unknown): void => {
         for (const fn of listeners) fn({ origin, data } as unknown as MessageEvent)
       }
-      dispatch('https://evil.example', { kind: HOST_NEW_SESSION_KIND, project: 'fenixd' })
+      dispatch('https://evil.example', { kind: HOST_NEW_SESSION_KIND, project: 'fenix-harness' })
       await flush()
       expect(started).toEqual([])
-      dispatch('http://127.0.0.1:3080', { kind: HOST_NEW_SESSION_KIND, project: 'fenixd' })
+      dispatch('http://127.0.0.1:3080', { kind: HOST_NEW_SESSION_KIND, project: 'fenix-harness' })
       await flush()
       // 无 prompt：startSession(id) 且无 draft options（原生空白新会话）。
       expect(started).toEqual([['w1', undefined]])
@@ -117,13 +117,13 @@ describe('installDashboardSessionRequests：装配契约', () => {
   it('prompt 经 startSession 第二参预填（「对于 XXXX SPEC：」前缀落输入框）', async () =>
     withFakeWindow('http://127.0.0.1:3080', async (listeners) => {
       const { ctx, started } = sessionCtx([
-        { workspaceId: 'w1', path: '/root/fenixd', title: 'fenixd' },
+        { workspaceId: 'w1', path: '/root/fenix-harness', title: 'fenix-harness' },
       ])
       const stop = installDashboardSessionRequests(ctx as never, '/fenix-dashboard/')
       for (const fn of listeners) {
         fn({
           origin: 'http://127.0.0.1:3080',
-          data: { kind: HOST_NEW_SESSION_KIND, project: 'fenixd', prompt: '对于 add-foo SPEC：' },
+          data: { kind: HOST_NEW_SESSION_KIND, project: 'fenix-harness', prompt: '对于 add-foo SPEC：' },
         } as unknown as MessageEvent)
       }
       await flush()
@@ -162,7 +162,7 @@ describe('installDashboardSessionRequests：装配契约', () => {
   it('注销移除 message 监听（幂等安全）；形状异常消息（project 非串）被吞', async () =>
     withFakeWindow('http://127.0.0.1:3080', async (listeners) => {
       const { ctx, started } = sessionCtx([
-        { workspaceId: 'w1', path: '/root/fenixd', title: 'fenixd' },
+        { workspaceId: 'w1', path: '/root/fenix-harness', title: 'fenix-harness' },
       ])
       const stop = installDashboardSessionRequests(ctx as never, '/fenix-dashboard/')
       stop()
@@ -171,7 +171,7 @@ describe('installDashboardSessionRequests：装配契约', () => {
       for (const fn of listeners) {
         fn({
           origin: 'http://127.0.0.1:3080',
-          data: { kind: HOST_NEW_SESSION_KIND, project: 'fenixd' },
+          data: { kind: HOST_NEW_SESSION_KIND, project: 'fenix-harness' },
         } as unknown as MessageEvent)
       }
       await flush()

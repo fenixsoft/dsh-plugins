@@ -11,7 +11,7 @@
 - **新增设置分区菜单**：插件 client 半经官方 keyed 插槽 `settings.section` + `settings.section.icon`（仓内先例 `fenix-dsh-auth` 的「登录」分区）注册「对话区打磨」分区，面板内渲染 6 个功能行，各带独立开关。
 - **开关状态持久化**：localStorage 按浏览器持久化（key 形如 `fenix-chat-polish.toggles`，JSON `{功能ID: bool}`），缺省/损坏一律回退全开；存储不可用（隐私模式等）时降级为会话内生效、不报错。
 - **插件核心条件化重构**：单体 `POLISH_CSS + VIEW_CSS` 样式串拆分为按功能命名的分块，样式标签内容按「开启集合」重建；插槽渲染器与文档级监听器按开关状态条件化——**开关切换即时生效（无需刷新页面）**，关闭某功能 = 该功能回退官方原生形态。
-- **默认行为不变**：全部开关默认开启时，插件行为与 v0.2.2 完全一致；嵌入形态（fenixd dashboard embed，root 带 `.embeddedBody`）的整体验免不受任何开关影响。
+- **默认行为不变**：全部开关默认开启时，插件行为与 v0.2.2 完全一致；嵌入形态（Fenix Harness dashboard embed，root 带 `.embeddedBody`）的整体验免不受任何开关影响。
 - **文档与版本**：`README.zh.md` 增补功能开关说明；`package.json` 版本号与功能描述同步演进。
 
 ## Capabilities

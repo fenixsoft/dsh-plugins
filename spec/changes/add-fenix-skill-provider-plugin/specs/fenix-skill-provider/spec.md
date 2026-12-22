@@ -49,7 +49,7 @@ provider SHALL 监听 `sourceDir` 目录变更（`fs.watch` 或等价机制）�
 - **THEN** "/" 菜单出现 `openspec-propose` 而不出现 `fenix-new`
 
 #### Scenario: sourceDir 指向其它目录
-- **WHEN** loader 条目 config 写 `sourceDir: /root/fenixd/skills`（pattern 默认）并重启 dsh web
+- **WHEN** loader 条目 config 写 `sourceDir: /root/fenix-harness/skills`（pattern 默认）并重启 dsh web
 - **THEN** "/" 菜单出现 7 个 fenix 条目，内容与来源目录一致
 
 #### Scenario: 非法 pattern 拒绝装载

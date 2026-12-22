@@ -1,6 +1,6 @@
 /**
- * alertCount 单测（add-dsh-ops-alert-badge；2026-12-04 口径跟随 fenixd 仓改定）：
- * - 解析口径：`/api/chain/count` 应答 `{"count": n}` 直取（fenixd 侧已按
+ * alertCount 单测（add-dsh-ops-alert-badge；2026-12-04 口径跟随 Fenix Harness 仓改定）：
+ * - 解析口径：`/api/chain/count` 应答 `{"count": n}` 直取（Fenix Harness 侧已按
  *   「链上升件未收口且 choices 非空」人工队列口径过滤，双端同源同数）；
  * - 形状漂移：`count` 缺失/非数字/负数/小数按 0，不抛未处理异常；
  * - fetchChainCount：URL 契约（`<prefix>api/chain/count`）+ AbortController
@@ -110,7 +110,7 @@ afterEach(() => {
 })
 
 describe('parseChainCount（count 字段直取，双端同源同数）', () => {
-  it('口径直取：{"count": n} 非负整数原样返回（过滤在 fenixd 侧完成，不重复数 alerts）', () => {
+  it('口径直取：{"count": n} 非负整数原样返回（过滤在 Fenix Harness 侧完成，不重复数 alerts）', () => {
     expect(parseChainCount({ count: 0 })).toBe(0)
     expect(parseChainCount({ count: 1 })).toBe(1)
     expect(parseChainCount({ count: 42 })).toBe(42)

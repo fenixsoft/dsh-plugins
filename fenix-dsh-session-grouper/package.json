@@ -23,7 +23,7 @@
     "config": {
       "projects": {
         "type": "string[]",
-        "default": ["/root/fenixd", "/root/dsh-plugins"],
+        "default": ["/root/fenix-harness", "/root/dsh-plugins"],
         "description": "项目根绝对路径列表：逐根幂等注册项目工作区；cwd 位于根树内的未归组冷会话被迁移归组"
       },
       "quietMinutes": {

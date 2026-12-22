@@ -157,7 +157,7 @@ export function renderBadGatewayHtml(upstream: string, reason: string): string {
     '<body style="font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#1f2328;line-height:1.7">',
     '<h1>Fenix Dashboard 未启动</h1>',
     `<p>dsh web 无法连接上游 Fenix Dashboard（<code>${safeUpstream}</code>）。</p>`,
-    '<p>请在宿主机启动 dashboard 后重试，例如在 fenixd 仓库执行',
+    '<p>请在宿主机启动 dashboard 后重试，例如在 Fenix Harness 仓库执行',
     '<code>python3 bin/fenix_dashboard.py --serve</code>；',
     '若已启动仍不可达，请检查 dsh 插件配置的 <code>upstream</code> 是否正确。</p>',
     `<p>错误原因：<code>${safeReason}</code></p>`,

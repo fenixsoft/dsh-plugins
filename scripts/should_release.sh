@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # should_release.sh — 判定 main 相对最新 tag 是否有「插件内容」变更。
 #
-# 被 .github/workflows/fenix-release-sync.yml 调用：fenixd 发新版本时触发
+# 被 .github/workflows/fenix-release-sync.yml 调用：Fenix Harness 发新版本时触发
 # 本仓发布检查——有未发版的插件变更则输出 next_tag（patch+1）由 sync workflow
 # 打 tag（构建发布复用 release.yml 单一链路）；没有则 should_release=false 不变。
 #

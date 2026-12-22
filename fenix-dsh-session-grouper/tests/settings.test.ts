@@ -22,7 +22,7 @@ describe('resolveSettings 缺省', () => {
 
   it('空对象 {} → 全缺省', () => {
     const s = resolveSettings({})
-    expect(s.projects).toEqual(['/root/fenixd', '/root/dsh-plugins'])
+    expect(s.projects).toEqual(['/root/fenix-harness', '/root/dsh-plugins'])
     expect(s.quietMs).toBe(30 * 60_000)
     expect(s.intervalMs).toBe(10 * 60_000)
     expect(s.enabled).toBe(true)
@@ -56,8 +56,8 @@ describe('resolveSettings 显式合法覆盖', () => {
 
 describe('resolveSettings 非法输入显式抛错', () => {
   const bad: ReadonlyArray<[string, object]> = [
-    ['projects 非数组', { projects: '/root/fenixd' }],
-    ['projects 含非字符串', { projects: ['/root/fenixd', 42] }],
+    ['projects 非数组', { projects: '/root/fenix-harness' }],
+    ['projects 含非字符串', { projects: ['/root/fenix-harness', 42] }],
     ['projects 含空串', { projects: [''] }],
     ['projects 含相对路径', { projects: ['rel/path'] }],
     ['quietMinutes 非数', { quietMinutes: 'x' }],

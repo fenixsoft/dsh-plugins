@@ -132,7 +132,7 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 describe('前缀剥离转发（透传断言）', () => {
   it('GET API 请求透传：状态码/Content-Type/响应体一致，前缀剥离、host 改写、x-forwarded-path 追加', async () => {
     const upstream = await startMockUpstream((req, res) => {
-      jsonResponse(res, 200, { projects: [{ name: 'fenixd' }, { name: 'dsh-plugins' }] })
+      jsonResponse(res, 200, { projects: [{ name: 'fenix-harness' }, { name: 'dsh-plugins' }] })
     })
     const proxy = createDashboardProxy({ upstream: `http://127.0.0.1:${upstream.port}`, prefix: DEFAULT_PREFIX })
     const proxyPort = await startProxyServer(proxy)
@@ -141,7 +141,7 @@ describe('前缀剥离转发（透传断言）', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers['content-type']).toBe('application/json')
-    expect(JSON.parse(response.body)).toEqual({ projects: [{ name: 'fenixd' }, { name: 'dsh-plugins' }] })
+    expect(JSON.parse(response.body)).toEqual({ projects: [{ name: 'fenix-harness' }, { name: 'dsh-plugins' }] })
     expect(upstream.seen).toHaveLength(1)
     const seen = upstream.seen[0]
     expect(seen?.method).toBe('GET')

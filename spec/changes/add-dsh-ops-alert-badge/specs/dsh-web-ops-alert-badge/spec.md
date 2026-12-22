@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 待裁决计数口径与数据源
-桥插件 client 半 SHALL 以 `GET <prefix>api/alerts`（经 host 半既有同源反代，fenixd dashboard 既有端点，零新增端点）为唯一数据源；徽标计数 SHALL 等于响应 `alerts[]` 中 `Array.isArray(choices) && choices.length > 0` 的条目数——该口径 MUST 与 fenixd 仓 `spec/changes/consolidate-alerts-to-ops-page/` 运维徽标能力逐字一致（未处理且裁决 choices 非空；知情类/已处理/superseded 不计）；SHALL NOT 使用 `total_unhandled`（含知情类，口径虚高）。响应 `alerts` 字段缺失或非数组时 SHALL 按计数 0 处理，MUST NOT 抛出未处理异常。
+桥插件 client 半 SHALL 以 `GET <prefix>api/alerts`（经 host 半既有同源反代，Fenix Harness dashboard 既有端点，零新增端点）为唯一数据源；徽标计数 SHALL 等于响应 `alerts[]` 中 `Array.isArray(choices) && choices.length > 0` 的条目数——该口径 MUST 与 Fenix Harness 仓 `spec/changes/consolidate-alerts-to-ops-page/` 运维徽标能力逐字一致（未处理且裁决 choices 非空；知情类/已处理/superseded 不计）；SHALL NOT 使用 `total_unhandled`（含知情类，口径虚高）。响应 `alerts` 字段缺失或非数组时 SHALL 按计数 0 处理，MUST NOT 抛出未处理异常。
 
 #### Scenario: 口径过滤与 dashboard 徽标同数
 - **WHEN** `GET <prefix>api/alerts` 返回 `total_unhandled=14` 且 `alerts[]` 14 条中仅 1 条 `choices` 非空
@@ -14,7 +14,7 @@
 - **THEN** 计数按 0 处理（徽标不渲染），页面不崩、无未处理异常
 
 ### Requirement: 徽标渲染与零值隐匿
-计数 > 0 时，「运维」条目（`fenix-activities`）图标 SHALL 在右上角叠加红底白字数字角标；计数 > 99 SHALL 显示 `99+`；计数为 0 或尚无任何成功拉取时 SHALL NOT 渲染任何角标元素（零告警隐匿，与 fenixd dashboard 徽标 `count=0` 隐匿行为一致）。除叠加角标外，运维条目的图标形态、label、点击行为（打开 `#/activities` 面板）MUST 保持不变。
+计数 > 0 时，「运维」条目（`fenix-activities`）图标 SHALL 在右上角叠加红底白字数字角标；计数 > 99 SHALL 显示 `99+`；计数为 0 或尚无任何成功拉取时 SHALL NOT 渲染任何角标元素（零告警隐匿，与 Fenix Harness dashboard 徽标 `count=0` 隐匿行为一致）。除叠加角标外，运维条目的图标形态、label、点击行为（打开 `#/activities` 面板）MUST 保持不变。
 
 #### Scenario: 有数渲染
 - **WHEN** 计数为 `3`
@@ -44,7 +44,7 @@
 - **THEN** 计数轮询计时器与 focus 监听全部移除、条目注册注销，无残留计时器
 
 ### Requirement: 防裁剪形态约束
-徽标 MUST NOT 被宿主侧栏条目容器的 `overflow: hidden` 裁剪成残弧（2026-11-13 fenixd 仓 dashboard 侧栏同型缺陷教训：绝对定位角标悬出文本盒必被祖先裁剪，DOM 在场≠像素可读）。徽标形态 SHALL 优先将计数直接绘制于图标 svg 内部落位（天然落在图标盒内）；若采用 svg 外 DOM 定位方案，MUST 附几何断言测试证明角标矩形完整落在侧栏条目可视区内且不被任何祖先 `overflow` 裁剪。
+徽标 MUST NOT 被宿主侧栏条目容器的 `overflow: hidden` 裁剪成残弧（2026-11-13 Fenix Harness 仓 dashboard 侧栏同型缺陷教训：绝对定位角标悬出文本盒必被祖先裁剪，DOM 在场≠像素可读）。徽标形态 SHALL 优先将计数直接绘制于图标 svg 内部落位（天然落在图标盒内）；若采用 svg 外 DOM 定位方案，MUST 附几何断言测试证明角标矩形完整落在侧栏条目可视区内且不被任何祖先 `overflow` 裁剪。
 
 #### Scenario: 几何完整可见
 - **WHEN** dsh web 左侧栏以默认宽态渲染运维条目徽标

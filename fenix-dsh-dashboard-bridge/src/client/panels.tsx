@@ -368,7 +368,7 @@ export function DashboardPanel({
 /**
  * 面板挂载到 iframe 首帧之间的空白窗口（经隧道时 2-3s，SPEC 深链尤甚），
  * 用户易误判系统故障。遮罩形态与 dashboard 内层 loading.tsx 同语言（居中
- * 主色 spinner + 次级文案，dashboard 侧见 fenixd 仓 global.less 启动加载
+ * 主色 spinner + 次级文案，dashboard 侧见 Fenix Harness 仓 global.less 启动加载
  * 过渡块），颜色全部走宿主 --dsw-* 变量随主题换档、hex 仅作降级兜底。
  * 标记态驱动（data-active）而非 React 状态：本组件无 hook 纪律维持。
  */

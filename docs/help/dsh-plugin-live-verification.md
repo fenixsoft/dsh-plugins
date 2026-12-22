@@ -77,11 +77,11 @@
 
 共享上游不属于本 drill，所有变更必须自愈：
 
-1. **存底**：`cd <fenixd 仓库> && python3 bin/fenix_dashboard.py --list-projects > /tmp/registry-before.txt`。
+1. **存底**：`cd <Fenix Harness 仓库> && python3 bin/fenix_dashboard.py --list-projects > /tmp/registry-before.txt`。
 2. **夹具项目**：建一次性目录（含 `.fenix/STATE.md`），用 Registry 的 fixture 语义注册（不污染正式监控语义）：
 
    ```sh
-   cd <fenixd 仓库> && python3 -c "
+   cd <Fenix Harness 仓库> && python3 -c "
    import sys; sys.path.insert(0, '.')
    from core.dashboard.registry import Registry
    print(Registry().add_project('/tmp/path/to/drill-fixture', name='drill-fixture', fixture=True))

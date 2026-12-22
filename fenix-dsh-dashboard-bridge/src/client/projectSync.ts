@@ -214,7 +214,7 @@ export function parseProjectSummaries(payload: unknown, names: readonly string[]
       // path 复用 parseProjectPath 判据（exists:true 且非空字符串才可用）。
       path: parseProjectPath(payload, name),
       description: strOf(record.description),
-      // 英文简介（fenixd project-description-bilingual 起下发；旧版 dashboard 缺键 → null）
+      // 英文简介（Fenix Harness project-description-bilingual 起下发；旧版 dashboard 缺键 → null）
       description_en: strOf(record.description_en),
       daemon: strOf(record.daemon),
       hosting: strOf(record.hosting),

@@ -26,7 +26,7 @@ export interface GrouperSettings {
   readonly enabled: boolean
 }
 
-export const DEFAULT_PROJECTS: readonly string[] = ['/root/fenixd', '/root/dsh-plugins']
+export const DEFAULT_PROJECTS: readonly string[] = ['/root/fenix-harness', '/root/dsh-plugins']
 export const DEFAULT_QUIET_MINUTES = 30
 export const DEFAULT_INTERVAL_MINUTES = 10
 export const DEFAULT_ENABLED = true

@@ -350,11 +350,11 @@ svg { display: block; flex: none; }
     </div>
     <div class="sb-list" data-proto-id="sidebar-session-list">
       <div class="sb-item"><span class="t">修复 fenix 插件安装问题</span><span class="m"><span class="ws">/root/dsh-plugins</span>· 14:42</span></div>
-      <div class="sb-item"><span class="t">你是 Fenixd 代码修复子代理，请按 SPEC 修复…</span><span class="m"><span class="ws">/root/fenixd</span>· 14:31</span></div>
+      <div class="sb-item"><span class="t">你是 Fenix Harness 代码修复子代理，请按 SPEC 修复…</span><span class="m"><span class="ws">/root/fenix-harness</span>· 14:31</span></div>
       <div class="sb-item"><span class="t">fenix-prototype 原型批注迭代</span><span class="m"><span class="ws">/root/dsh-plugins</span>· 13:58</span></div>
       <div class="sb-item"><span class="t">DSH web 高级搜索 SPEC 终审</span><span class="m"><span class="ws">/root/dsh-plugins</span>· 12:40</span></div>
       <div class="sb-item"><span class="t">Hexo 博客主题微调</span><span class="m"><span class="ws">/root/hexo-blog</span>· 昨天</span></div>
-      <div class="sb-item"><span class="t">fenixd dashboard FRP 隧道配置</span><span class="m"><span class="ws">/root/fenixd</span>· 昨天</span></div>
+      <div class="sb-item"><span class="t">Fenix Harness dashboard FRP 隧道配置</span><span class="m"><span class="ws">/root/fenix-harness</span>· 昨天</span></div>
     </div>
     <div class="sb-footer" data-proto-id="sidebar-footer">
       <span class="avatar">F</span> fenix · 全部会话
@@ -416,14 +416,14 @@ svg { display: block; flex: none; }
           <div class="h">用自然语言搜索历史会话</div>
           <div class="d">先机械预筛，再由 AI 按语义相关性排序；分析过程实时可见，随时可中断</div>
           <div class="syntax-row">
-            <span class="syntax-chip"><b>ws:</b>/root/fenixd 限定工作区</span>
+            <span class="syntax-chip"><b>ws:</b>/root/fenix-harness 限定工作区</span>
             <span class="syntax-chip"><b>since:</b>3d 近三天</span>
             <span class="syntax-chip"><b>in:</b>title|path|content</span>
           </div>
           <div class="recent-row">
             <span class="lbl">最近搜索</span>
             <button class="recent-chip">spec 高级搜索 结果排序</button>
-            <button class="recent-chip">fenixd 会话去重</button>
+            <button class="recent-chip">Fenix Harness 会话去重</button>
             <button class="recent-chip">dashboard FRP 端口</button>
           </div>
         </div>
@@ -490,10 +490,10 @@ const RESULT_OK = [
   { title: "修复 fenix 插件安装问题", ws: "/root/dsh-plugins", time: "今天 14:42", score: 0.94, ai: true,
     reason: `语义命中：讨论 <b>fenix 插件</b>的 cordis.patch 注册与 pnpm link 安装路径`,
     kw: ["插件安装", "cordis.patch"] },
-  { title: "你是 Fenixd 代码修复子代理，请按 SPEC 修复 verify-web-bridge…", ws: "/root/fenixd", time: "今天 14:31", score: 0.88, ai: true,
+  { title: "你是 Fenix Harness 代码修复子代理，请按 SPEC 修复 verify-web-bridge…", ws: "/root/fenix-harness", time: "今天 14:31", score: 0.88, ai: true,
     reason: `语义命中：<b>修复</b>流程与插件验证桥接脚本相关`,
     kw: ["修复", "verify-web-bridge"] },
-  { title: "fenixd dashboard FRP 隧道配置", ws: "/root/fenixd", time: "昨天 22:10", score: 0.71, ai: true,
+  { title: "Fenix Harness dashboard FRP 隧道配置", ws: "/root/fenix-harness", time: "昨天 22:10", score: 0.71, ai: true,
     reason: `语义关联：fenix 组件的部署与连通性排查`,
     kw: ["fenixd", "部署"] },
   { title: "DSH web 高级搜索 SPEC 终审", ws: "/root/dsh-plugins", time: "今天 12:40", score: 0.63, ai: true,
@@ -504,11 +504,11 @@ const RESULT_OK = [
     kw: ["fenix", "原型"] },
 ];
 const RESULT_DEGRADED = [
-  { title: "你是 Fenixd 代码修复子代理，", ws: "/root/fenixd", time: "今天 14:31", score: 1.0, ai: false, mech: "标题/路径关键词命中（5 分）", kw: ["修复", "fenix"] },
-  { title: "你是 Fenixd 代码修复子代理，", ws: "/root/fenixd", time: "今天 14:31", score: 1.0, ai: false, mech: "标题/路径关键词命中（5 分）", kw: ["修复", "fenix"] },
+  { title: "你是 Fenix Harness 代码修复子代理，", ws: "/root/fenix-harness", time: "今天 14:31", score: 1.0, ai: false, mech: "标题/路径关键词命中（5 分）", kw: ["修复", "fenix"] },
+  { title: "你是 Fenix Harness 代码修复子代理，", ws: "/root/fenix-harness", time: "今天 14:31", score: 1.0, ai: false, mech: "标题/路径关键词命中（5 分）", kw: ["修复", "fenix"] },
   { title: "修复 fenix 插件安装问题", ws: "/root/dsh-plugins", time: "今天 14:42", score: 0.8, ai: false, mech: "标题/路径关键词命中（4 分）", kw: ["修复", "插件"] },
   { title: "DSH web 高级搜索 SPEC 终审", ws: "/root/dsh-plugins", time: "今天 12:40", score: 0.6, ai: false, mech: "路径关键词命中（3 分）", kw: ["fenix"] },
-  { title: "fenixd dashboard FRP 隧道配置", ws: "/root/fenixd", time: "昨天 22:10", score: 0.6, ai: false, mech: "路径关键词命中（3 分）", kw: ["fenix"] },
+  { title: "Fenix Harness dashboard FRP 隧道配置", ws: "/root/fenix-harness", time: "昨天 22:10", score: 0.6, ai: false, mech: "路径关键词命中（3 分）", kw: ["fenix"] },
 ];
 
 /* ============ 交互脚本 ============ */
@@ -674,7 +674,7 @@ async function runSearch(q) {
   setProgress(30);
   addLog(`prefilter: 128 sessions → scan title/path/content`);
   await wait(900); if (!alive()) return;
-  doneStep("s2", "机械预筛候选会话", `128 → <b>24</b> 个候选（<span class="mono">/root/fenixd</span> ×14 · <span class="mono">/root/dsh-plugins</span> ×8 · 其他 ×2）`);
+  doneStep("s2", "机械预筛候选会话", `128 → <b>24</b> 个候选（<span class="mono">/root/fenix-harness</span> ×14 · <span class="mono">/root/dsh-plugins</span> ×8 · 其他 ×2）`);
 
   if (!degraded) {
     /* Step 3 LLM 分析（成功路径） */

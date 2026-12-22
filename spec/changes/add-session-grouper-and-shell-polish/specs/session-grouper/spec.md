@@ -1,12 +1,12 @@
 ## ADDED Requirements
 
 ### Requirement: 项目工作区幂等注册
-Host 半 SHALL 在启动时及每轮扫描前，按配置的项目根列表经官方 `ctx.workspaceRegistry.create(path)` 幂等注册项目工作区（官方语义：同一路径重复 create 返回既有记录、不重复创建）；缺省项目根为 `/root/fenixd` 与 `/root/dsh-plugins`。单个项目根注册失败 SHALL 记录警告并跳过该项目根，MUST NOT 中断其余项目根的处理，MUST NOT 抢占或改写既有工作区的 title 与归属。
+Host 半 SHALL 在启动时及每轮扫描前，按配置的项目根列表经官方 `ctx.workspaceRegistry.create(path)` 幂等注册项目工作区（官方语义：同一路径重复 create 返回既有记录、不重复创建）；缺省项目根为 `/root/fenix-harness` 与 `/root/dsh-plugins`。单个项目根注册失败 SHALL 记录警告并跳过该项目根，MUST NOT 中断其余项目根的处理，MUST NOT 抢占或改写既有工作区的 title 与归属。
 
 #### Scenario: 首次启动注册
 
-- **WHEN** 插件以缺省配置启动，workspace 注册表中不存在 /root/fenixd 工作区
-- **THEN** /root/fenixd 与 /root/dsh-plugins 两个工作区被注册（title 取路径末段）；随后插件重启，两工作区不重复创建（幂等复用）
+- **WHEN** 插件以缺省配置启动，workspace 注册表中不存在 /root/fenix-harness 工作区
+- **THEN** /root/fenix-harness 与 /root/dsh-plugins 两个工作区被注册（title 取路径末段）；随后插件重启，两工作区不重复创建（幂等复用）
 
 #### Scenario: 目录不存在跳过
 
@@ -18,8 +18,8 @@ Host 半 SHALL 周期扫描会话持久化中的会话，凡**同时**满足下�
 
 #### Scenario: worktree 会话归入工程
 
-- **WHEN** 存在未归组会话，其 header cwd 为 `/root/fenixd/.claude/worktrees/impl-add-foo-123`，产物 mtime 距今 2 小时
-- **THEN** 该会话 header cwd 被重写为 `/root/fenixd`，产物归位并经 attachSession 进入 /root/fenixd 工作区；dsh web 工作区浏览器中该会话出现在 fenixd 工作区分组下、不再出现在「未分组」
+- **WHEN** 存在未归组会话，其 header cwd 为 `/root/fenix-harness/.claude/worktrees/impl-add-foo-123`，产物 mtime 距今 2 小时
+- **THEN** 该会话 header cwd 被重写为 `/root/fenix-harness`，产物归位并经 attachSession 进入 /root/fenix-harness 工作区；dsh web 工作区浏览器中该会话出现在 Fenix Harness 工作区分组下、不再出现在「未分组」
 
 #### Scenario: 项目根直属会话归入工程
 
@@ -33,7 +33,7 @@ Host 半 SHALL 周期扫描会话持久化中的会话，凡**同时**满足下�
 
 #### Scenario: 静默期内在飞会话跳过
 
-- **WHEN** 某 fenixd run 会话产物正在写入（mtime 距今 5 分钟，小于缺省静默期 30 分钟）
+- **WHEN** 某 Fenix Harness run 会话产物正在写入（mtime 距今 5 分钟，小于缺省静默期 30 分钟）
 - **THEN** 该会话本轮跳过、保持未归组；run 结束且静默期满后的下一轮扫描再迁移
 
 #### Scenario: 目标产物冲突跳过
@@ -65,7 +65,7 @@ Host 半 SHALL 周期扫描会话持久化中的会话，凡**同时**满足下�
 - **THEN** 该会话本轮迁移被拒绝并告警，产物保持原状，下一轮重新评估
 
 ### Requirement: 配置项与显式失败
-插件 SHALL 经 cordis.patch.yml loader config 支持配置：`projects`（项目根绝对路径数组，缺省 `['/root/fenixd','/root/dsh-plugins']`）、`quietMinutes`（缺省 30）、`intervalMinutes`（缺省 10）、`enabled`（缺省 true）。缺省配置 SHALL 安全可用；`enabled=false` 或 `projects=[]` 时零迁移、零注册。dsh 服务缝（`ctx.workspaceRegistry` / `ctx.sessionPersistence` / 持久化产物格式）不可用或形态不符时，插件 SHALL 显式记录错误并停用扫描循环，MUST NOT 静默降级、MUST NOT 写坏产物；既有已迁移数据不受影响，dsh web 其余功能不受影响。
+插件 SHALL 经 cordis.patch.yml loader config 支持配置：`projects`（项目根绝对路径数组，缺省 `['/root/fenix-harness','/root/dsh-plugins']`）、`quietMinutes`（缺省 30）、`intervalMinutes`（缺省 10）、`enabled`（缺省 true）。缺省配置 SHALL 安全可用；`enabled=false` 或 `projects=[]` 时零迁移、零注册。dsh 服务缝（`ctx.workspaceRegistry` / `ctx.sessionPersistence` / 持久化产物格式）不可用或形态不符时，插件 SHALL 显式记录错误并停用扫描循环，MUST NOT 静默降级、MUST NOT 写坏产物；既有已迁移数据不受影响，dsh web 其余功能不受影响。
 
 #### Scenario: 开关关闭零动作
 

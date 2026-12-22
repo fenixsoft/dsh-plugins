@@ -542,7 +542,7 @@ export function projectRouteFor(name: string): string {
 export interface ClientPluginOptions extends BridgeConfigInput {
   /** 项目列表拉取桩（缺省 fetch `<prefix>api/projects`）。 */
   readonly fetchProjects?: ProjectListFetcher
-  /** 告警计数拉取桩（缺省 fetch `<prefix>api/chain/count`；add-dsh-ops-alert-badge 立项、2026-12-04 口径跟随 fenixd 仓改定）。 */
+  /** 告警计数拉取桩（缺省 fetch `<prefix>api/chain/count`；add-dsh-ops-alert-badge 立项、2026-12-04 口径跟随 Fenix Harness 仓改定）。 */
   readonly fetchChainCount?: AlertCountFetcher
   /** 轮询周期（缺省 60s；项目同步与告警计数同步共用）。 */
   readonly intervalMs?: number
@@ -759,7 +759,7 @@ export function resolveWorkspaceIdForProject(
 
 /* ============ dashboard 内嵌页「新会话」请求通道（add-dsh-new-session-button） ============ */
 
-/** iframe → 宿主「新建会话」消息 kind 常量（dashboard 侧镜像值：fenixd
+/** iframe → 宿主「新建会话」消息 kind 常量（dashboard 侧镜像值：Fenix Harness
  *  core/dashboard/static/src/utils/embedBridge.ts HOST_NEW_SESSION_KIND——
  *  双仓字面量必须逐字节一致，任一侧改动必改另一侧，两侧单测各自钉值）。 */
 export const HOST_NEW_SESSION_KIND = 'fenix-dashboard:new-session'
