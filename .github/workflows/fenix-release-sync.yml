@@ -55,21 +55,21 @@ jobs:
           git config user.email "fenix-bot@users.noreply.github.com"
           paths=(); for d in */; do [ -f "${d}package.json" ] && paths+=("${d%/}"); done
           paths+=(package.json tsdown.config.ts tsdown.config.js pnpm-lock.yaml)
-          if [ -n "${PREV}" ]; then range="${PREV}..HEAD"; since="自 ${PREV} 起"; else range="HEAD"; since="首版以来"; fi
+          if [ -n "${PREV}" ]; then range="${PREV}..HEAD"; since="自 ${PREV} 起"; since_en="since ${PREV}"; else range="HEAD"; since="首版以来"; since_en="since the first release"; fi
           changes="$(git log --format='- %s (%h)' "${range}" -- "${paths[@]}" || true)"
           if [ -z "${changes}" ]; then  # 口径外提交触发（极端）：退回区间内全部提交，不留空列表
             changes="$(git log --format='- %s (%h)' "${range}")"
           fi
+          # 双语（AGENTS.md「发布与打 tag」）：中文段在前、--- 分隔、英文段在后；不用破折号
+          if [ -n "${PREV}" ]; then compat_zh="- 自动发版未经人工兼容性复核；如遇问题请回退到 ${PREV}。"; compat_en="- Automated release without a manual compatibility review; if anything goes wrong, roll back to ${PREV}."; else compat_zh="- 首版。"; compat_en="- First release."; fi
           {
-            echo "${NEXT}：插件自动发版——${since}的插件变更（fenix-release-sync 由 Fenix Harness 发版触发，patch+1）。"
-            echo
-            echo "## 变更"
-            echo
-            echo "${changes}"
-            echo
-            echo "## 兼容"
-            echo
-            if [ -n "${PREV}" ]; then echo "- 自动发版未经人工兼容性复核；如遇问题请回退到 ${PREV}。"; else echo "- 首版。"; fi
+            echo "${NEXT}：插件自动发版：${since}的插件变更（fenix-release-sync 由 Fenix Harness 发版触发，patch+1）。"
+            echo; echo "## 变更"; echo; echo "${changes}"
+            echo; echo "## 兼容"; echo; echo "${compat_zh}"
+            echo; echo "---"; echo
+            echo "${NEXT}: Automated plugin release: plugin changes ${since_en} (fenix-release-sync, triggered by a Fenix Harness release, patch+1)."
+            echo; echo "## Changes"; echo; echo "${changes}"
+            echo; echo "## Compatibility"; echo; echo "${compat_en}"
           } > release-notes.md
           cat release-notes.md
           git tag -a "${NEXT}" -F release-notes.md --cleanup=whitespace
