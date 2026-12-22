@@ -1575,7 +1575,7 @@
   - 建议：起草进化提案：warmup 预热门超时快速失败时直接落命名信号（如 warmup_gate_timeout 加 warmup 日志末行摘录）进验证契约错误面；探针启动前先查 serve 进程与端口监听在场，serve 已死则立即短路报 warmup 根因，不再空等 240 秒。
 
 - **场景修订预算 2 次耗尽无落账，spec 冻结转人工待拍板**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：add-pinned-tabs-bar 实现与替代验收已全部完成（21/21 任务、26 场景隔离 profile 全过、verification-report 已入库），却卡死在正式验证门禁：场景修订次数达上限（2）冻结转人工，自 12-14 18:57 起至窗口结束已挂起 7 小时余（回顾时点 STATE 仍 blocked），单 spec 累计成本已达 $36.77（STATE _cost_usd 实测）。
   - 证据：STATE.md 该条目 status=blocked、frozen=True，error 原文「用户指令冻结：原状态 testing · 场景修订次数达上限（2）：修订出口耗尽转人工——场景设计不可行须人工重审验证方案」；处置失败日志 10:57:04Z（revise_scenario_reverify 选项执行时上限守卫拦截）；处置记录 e880c5450b8e：重验证连续 4 轮应用不可达，连带需修订 18 个依赖官方导航缺省可见的场景；fail_history.json 末 4 轮全 infra 类零场景执行；judge_attribution.json（17:40 归因快照）把 ptb-* 失败判为 env 类 accept；STATE 字段 _judge_repair_claim_rounds=1、_judge_real_dispatches=4。
   - 调查评估：问题源：add-pinned-tabs-bar 验证门禁的场景修订出口。已核实：冻结由修订上限守卫按规则触发（防死循环设计本身正当），冻结时待决问题具体明确——18 个导航依赖场景加至少 1 个过度指定断言（ptb-empty-state-hint-line 断言 .fdx-ptb-bar 而实现空态渲染 .fdx-ptb-empty，处置记录 2a3e0bb9cde7）。归因边界：2 次修订预算被哪些轮次消耗在可回收证据中不可回溯（判据文件无逐次修订落账），judge 修复轮与 spec-review 轮修订均有可能、不下单因结论；末 4 轮 infra 类失败不消费该预算有实证，说明预算是在更早的混合形态轮次中耗尽的。与存量关系：知识域无修订预算条款；verify-progress 已有 fail_history、judge_attribution 等结构化台账但无修订账本。结论：冻结处置合规，缺口在预算透明度与移交质量，够格立项。
