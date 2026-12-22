@@ -1,7 +1,7 @@
 {
   "name": "fenix-dsh-chat-polish",
-  "version": "0.6.0",
-  "description": "dsh web 对话区打磨：①对话列左右留白固定 24px（解除 920px 居中上限、输入卡对齐、隐藏列宽把手）②用户消息按 Markdown 渲染（复用宿主基线包 MarkdownText）③hero 工作区行左右缘对齐输入卡（分支/worktree 复选落右上角）④输入框 ↑/↓ 历史消息导航（首行↑召回已发送消息，草稿缓存，多行光标导航不冲突）⑤hero 变体根选择器修复：[class$=\"_root\"] 在带修饰类的 hero 根（\"…_root …_hero\"）上失配致新会话卡片回落官方宽度错位，改 [class*=\"_root\"]+:has() 收窄；0.3.0：官方设置页「对话区打磨」分区提供六功能独立开关（localStorage 持久化、切换即时生效、默认全开）；0.5.0：第 7 行「侧栏功能/工作区切换」——fenix-dsh-sidebar-tabs 注入总开关（跨插件联动：toggleStore 派发 fenix-sidebar-tabs:enabled 即时挂载/卸载）；0.6.0：第 8 行「固定页签栏空态提示行」——fenix-dsh-pinned-tabs 空态栏显示开关（同契约派发 fenix-pinned-tabs-empty-bar:enabled）",
+  "version": "0.7.0",
+  "description": "dsh web 对话区打磨：①对话列左右留白固定 24px（解除 920px 居中上限、输入卡对齐、隐藏列宽把手）②用户消息按 Markdown 渲染（复用宿主基线包 MarkdownText）③hero 工作区行左右缘对齐输入卡（分支/worktree 复选落右上角）④输入框 ↑/↓ 历史消息导航（首行↑召回已发送消息，草稿缓存，多行光标导航不冲突）⑤hero 变体根选择器修复：[class$=\"_root\"] 在带修饰类的 hero 根（\"…_root …_hero\"）上失配致新会话卡片回落官方宽度错位，改 [class*=\"_root\"]+:has() 收窄；0.3.0：官方设置页「对话区打磨」分区提供六功能独立开关（localStorage 持久化、切换即时生效、默认全开）；0.5.0：第 7 行「侧栏功能/工作区切换」——fenix-dsh-sidebar-tabs 注入总开关（跨插件联动：toggleStore 派发 fenix-sidebar-tabs:enabled 即时挂载/卸载）；0.6.0：第 8 行「固定页签栏空态提示行」——fenix-dsh-pinned-tabs 空态栏显示开关（同契约派发 fenix-pinned-tabs-empty-bar:enabled）；0.7.0：dsh 0.3.0 修缝三则——①「嵌入设置页面」关闭态反制表与 fenix-dsh-settings-dock 停靠表的 overlay 选择器改后代组合器（0.3.0 插件 portal 外包 body 直子 div[data-document-portal]，`body >` 直子写法失配致关开关仍嵌入）②新增第 7 行「轮次导航靠右」（turn-rail-right，默认开：0.3.0 挪到左侧的 TurnNavigator 导轨镜像回右侧沟槽——slot align-self:flex-end、刻度/预览卡镜像）③「固定页签栏空态提示行」默认关闭（store 改按功能默认值 DEFAULT_OFF_IDS，持久化只记非默认项布尔值）",
   "license": "MIT",
   "type": "module",
   "exports": {

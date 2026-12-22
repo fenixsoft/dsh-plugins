@@ -188,7 +188,7 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
 
 1. **工作区会话行不再多加图钉**：会话行官方「置顶会话」钮（`button[class*="iconButton"]` 内 `use[href^="#dsw-icon-pin-"]`，置顶后为 `pin-fill` / aria「取消置顶」）被同一捕获拦截器复用——点击弹菜单「官方动作（文案取自按钮 aria-label，随宿主语言）+ 固定到页签栏 / 跳到页签 / 取消固定」，不选官方动作则官方置顶零触发；仅无官方图钉的行（如空白「新会话」行）保留自有 📌。
 2. **功能区菜单右键「固定到页签栏」+ 同一面板多页签实例**：导航行 `contextmenu`（document 捕获）弹菜单「固定到页签栏（新建页签）」+ 已有实例时「关闭该面板的全部页签」。面板页签 id 改为 `panel:<pid>@<n>`（实例号单调递增、刷新恢复保留），嵌入 hash 只传 `targetOf(id)`；会话页签仍一会话一页签。**页签标题跟随页面 title**：同源 iframe 每 1s 读内层文档 title（面板内嵌 dashboard iframe 时优先其 title，如「指挥中心」→ 进入 Spec 详情随 dashboard 页面标题变化），去掉「 — DeepSeek Harness」后缀，产品名兜底回退面板名。
-3. **设置项「固定页签栏空态提示行」**：由 fenix-dsh-chat-polish 设置分区「Deepseek Harness UI调整」第 8 行承载（featureId `pinned-tabs-empty-bar`，缺省开=显示空态提示行；关=无页签时零渲染，界面与未安装一致；已有页签照常显示）。契约同 ADR-010：真相源 `fenix-chat-polish.toggles` 只读 + `window` 事件 `fenix-pinned-tabs-empty-bar:enabled`（detail.enabled）即时生效。
+3. **设置项「固定页签栏空态提示行」**：由 fenix-dsh-chat-polish 设置分区「Deepseek Harness UI调整」第 8 行承载（featureId `pinned-tabs-empty-bar`，**0.2.3 起（2026-12-22）缺省关**=无页签时零渲染，界面与未安装一致；开=显示空态提示行；已有页签照常显示。读取侧缺省随之翻转为「非持久化 true 即隐藏」，与 chat-polish 0.7.0 的 DEFAULT_OFF_IDS 同步）。契约同 ADR-010：真相源 `fenix-chat-polish.toggles` 只读 + `window` 事件 `fenix-pinned-tabs-empty-bar:enabled`（detail.enabled）即时生效。
 4. **页签栏引导图标改官方灰色 pin**：`<svg width=14 height=14><use href="#dsw-icon-pin-outline-regular">`（与侧栏置顶钮同源雪碧图，`--dsw-alias-label-tertiary`），不再用 emoji。
 5. **会话页签状态图形与官方 StateDot 同形态**：运行中 = 旋转弧 spinner（轨道圆 + 15.7/150 虚线弧，1.5s 线性旋转，复刻官方 `_spinner_`）；等待用户回答/审批 = 琥珀点（`--dsw-static-amber-500`）；已答复完成（完成提醒未读）= 绿点（`--dsw-static-green-500`）；定时任务 = 时钟图标（镜像官方会话行内 `use[href*="clock"]`）；空闲无图形。
 

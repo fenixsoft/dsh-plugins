@@ -3,7 +3,7 @@
 dsh web 对话区打磨插件（纯 client 半，零构建，先例 `dsh-plugin-loopback-trust`）。
 
 **0.3.0 起**核心功能在官方设置页「Fenix 插件」分区内带独立开关，默认全开
-（等于安装即用形态），关闭某项即时回退官方原生形态，无需刷新页面——见下文
+（等于安装即用形态；**0.7.0 起「固定页签栏空态提示行」默认关闭**），关闭某项即时回退官方原生形态，无需刷新页面——见下文
 [设置页独立开关](#设置页独立开关030-起)。0.3.x 起设置页可经「嵌入设置页面」
 开关由弹出模态改为嵌入内容区的整页形态。**0.4.0 起**新增「独立页铺满内容
 区域」开关（自 fenix-dsh-settings-dock 0.2.0 附带样式迁入，dock 0.3.0 起不再
@@ -100,7 +100,12 @@ dsh web 对话区打磨插件（纯 client 半，零构建，先例 `dsh-plugin-
      样式表会无条件把面板停靠铺满内容区（含遮罩隐藏、关闭钮隐藏），使「关闭
      = 回退官方模态」形同虚设。本插件在关闭态注入 EMBED_OFF 反制样式表（特异
      性逐条压过 dock），按官方 `VOzbGW_*` 声明值还原弹出模态；dock 未装机时
-     反制值 = 官方值，无副作用。dock 的停靠职责已被本开关完全覆盖，可卸载。
+    反制值 = 官方值，无副作用。dock 的停靠职责已被本开关完全覆盖，可卸载。
+    - **dsh 0.3.0 结构修缝（2026-12-22）**：0.3.0 把插件 portal 外包一层 body 直子
+      `div[data-document-portal]`（display:contents），overlay 不再是 body 直接子节点；
+      反制表与 dock 停靠表里的 `html body > div[role="presentation"]` 直子选择器全部
+      失配（表现为「关了开关仍是嵌入态」）。两表 overlay 规则已改为后代组合器
+      `html body div[role="presentation"]`，特异性不变、压制关系不变。
 
 8. **独立页铺满内容区域**（0.4.0 新增，**默认开启**；自 fenix-dsh-settings-dock
    迁入，dock 0.3.0 起不再附带）
@@ -110,6 +115,17 @@ dsh web 对话区打磨插件（纯 client 半，零构建，先例 `dsh-plugin-
      剩 24px 内边距）；
    - 四条规则带 `@media (min-width: 768px)` 守卫，窄视口（<768px）保持官方形态；
    - 关闭开关即时恢复官方 960px 居中上限，无需刷新页面。
+
+9. **轮次导航靠右**（2026-12-22 dsh 0.3.0 修缝新增，**默认开启**）
+   - 会话右侧的轮次导轨（`aria-label="轮次导航"`：刻度条 + 悬停预览卡）在 0.2.x
+     停靠右侧；dsh 0.3.0 为给右上角会话面板让位把它挪到了左侧（上游注释原话
+     *"The start edge: the end gutter belongs to the Session panel"*），开启后镜像回
+     右侧：导轨 slot 经 `align-self: flex-end` 停到 column cross-end（它是 sticky
+     项，`left/right` 只是粘性偏移、不参与水平定位——真机实证），frame 贴右缘 12px，
+     刻度条改自右缘向左生长、焦点环镜像，预览卡改向左展开；
+   - 全部规则以 `:has(> _frame > _scroller > _marks)` 圈定导轨 slot，不误伤侧栏
+     会话行的同名 `_slot` 片段；
+   - 关闭开关即时回上游左侧原样，无需刷新页面。
 
 ## 设置页独立开关（0.3.0 起）
 
@@ -131,7 +147,7 @@ DSH 语境**分组渲染，每个分组整体装在一张圆角卡片里**（主
   一致；升级窗口期旧版 auth ≤0.1.x 自注册的官方 `settings.section` 也保留兼容
   扫描，私槽命中优先、两者并存不重复嵌入）；**auth 未安装时该分组整体不出现**。
 
-### 功能行开关（0.5.0 起 7 行，0.6.0 起 8 行）
+### 功能行开关（0.5.0 起 7 行，0.6.0 起 8 行；dsh 0.3.0 修缝起 9 行）
 
 0.3.x 起面板不再暴露「滚动条样式」（`scrollbar`）与「hero 工作区行对齐」
 （`hero-row`）两行——两项功能**默认保持开启**，且不再读取历史残留的关闭
@@ -146,8 +162,9 @@ override（视同开启，console 提示一次，残留键在下次开关写入�
 | 用户消息 Markdown 渲染 | `markdown` | 官方等效纯文本投影气泡（附件/图片卡不变） |
 | 输入框 ↑/↓ 历史导航 | `history-nav` | ↑/↓ 光标原生行为 |
 | 嵌入设置页面 | `settings-embed` | 官方弹出模态对话框 |
+| 轮次导航靠右（dsh 0.3.0 修缝） | `turn-rail-right` | 轮次导轨回上游 0.3.0 的左侧原样（刻度条与预览卡向右展开） |
 | 侧栏功能/工作区切换（0.5.0，跨插件） | `sidebar-tabs` | 侧栏恢复官方默认布局（无「功能/工作区」tab 控件、Workspaces 区在全局导航下方）——开关的是 fenix-dsh-sidebar-tabs 的注入，见下节；**目标插件不在场时整行隐藏**（0.7.0，见下节） |
-| 固定页签栏空态提示行（0.6.0，跨插件） | `pinned-tabs-empty-bar` | 关 = fenix-dsh-pinned-tabs 在无页签时不渲染空态提示行（界面与未安装该插件一致；已有页签照常显示），见下节；**目标插件不在场时整行隐藏**（0.7.0，见下节） |
+| 固定页签栏空态提示行（0.6.0，跨插件；**0.7.0 起默认关**） | `pinned-tabs-empty-bar` | **默认关** = fenix-dsh-pinned-tabs 在无页签时不渲染空态提示行（界面与未安装该插件一致；已有页签照常显示）；开 = 显示空态提示行，见下节；**目标插件不在场时整行隐藏**（0.7.0，见下节） |
 
 任一开关切换**即时生效**（无需刷新页面）：关闭 = 该功能即时回退官方原生形态，
 开启 = 恢复插件形态；其余功能互不影响。全部开关关闭 = 对话区呈现官方原生形态
@@ -156,12 +173,13 @@ override（视同开启，console 提示一次，残留键在下次开关写入�
 ### 持久化与降级口径
 
 - 开关状态持久化于 **localStorage** 键 `fenix-chat-polish.toggles`（JSON
-  `{功能ID: false}`，**只记录关闭项**，缺省即开启，向前加功能免迁移）；
+  `{功能ID: bool}`，**只记录非默认项**——缺省开启的功能记 `false`、`DEFAULT_OFF_IDS` 内
+  缺省关闭的功能（0.7.0 起 `pinned-tabs-empty-bar`）记 `true`；与默认等值的残留键读取即丢弃）；
 - 刷新页面 / 重开浏览器后状态保持（按浏览器持久化，不跨浏览器、不进宿主 settings）；
 - 存储值**损坏**（非 JSON / 未知功能键 / true 值）→ 忽略损坏部分按全开处理，
   页面正常加载、无未处理异常；
 - localStorage **不可用**（隐私模式 / 配额满）→ 开关降级为会话内生效，控制台仅留
-  一条降级告警，刷新后回默认全开，无未处理异常。
+  一条降级告警，刷新后回默认（`pinned-tabs-empty-bar` 默认关，其余默认开），无未处理异常。
 
 ### 跨插件联动契约（0.5.0：`sidebar-tabs` 行；0.6.0 增 `pinned-tabs-empty-bar` 行）
 
@@ -171,7 +189,7 @@ override（视同开启，console 提示一次，残留键在下次开关写入�
 
 - 状态真相源：localStorage 键 `fenix-chat-polish.toggles` 的 `sidebar-tabs` 项
   （本插件所有，sidebar-tabs 只读）；持久化/降级口径与既有 6 开关完全一致
-  （只记关闭项、缺省即开启、损坏按开启容错）；
+  （只记非默认项、损坏按默认容错）；
 - 变更通知：toggleStore 在 `sidebar-tabs` 项变更**持久化落盘之后**向 `window`
   同步派发 `CustomEvent('fenix-sidebar-tabs:enabled', { detail: { enabled: <bool> } })`
   （事件名常量 `SIDEBAR_TABS_EVENT` 与 fenix-dsh-sidebar-tabs/client.js 顶部
@@ -192,8 +210,8 @@ fenix-dsh-sidebar-tabs 0.2.0 联动）、sidebar-tabs 缺席死开关降级、�
 
 
 0.6.0 第 8 行「固定页签栏空态提示行」沿用同一契约：featureId `pinned-tabs-empty-bar`
-寄居本插件命名空间（无 CSS 分块），真相源 `fenix-chat-polish.toggles` 的该项（缺省开启 =
-无页签时显示空态提示行），变更落盘后派发 `CustomEvent('fenix-pinned-tabs-empty-bar:enabled',
+寄居本插件命名空间（无 CSS 分块），真相源 `fenix-chat-polish.toggles` 的该项（**0.7.0 起缺省关闭** =
+无页签时零渲染；持久化 `true` = 显示；读取侧 fenix-dsh-pinned-tabs 0.2.3 起同步为「非 true 即隐藏」），变更落盘后派发 `CustomEvent('fenix-pinned-tabs-empty-bar:enabled',
 { detail: { enabled: <bool> } })`（`LINKED_FEATURE_EVENTS` 表派发，`SIDEBAR_TABS_EVENT` 常量不变），
 fenix-dsh-pinned-tabs 只读门控 + 事件即时挂载/卸载空态栏；该插件 client 半不在场时
 本行整体隐藏（0.7.0 起按在场显隐，见下节）。

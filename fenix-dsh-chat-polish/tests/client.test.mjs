@@ -23,6 +23,13 @@
  *  - 嵌入设置页面（settings-embed）：面板挂载经 MO 同步内联几何、开关关闭/
  *    面板卸载/锚点缺席还原官方模态、dispose 断开观察器；关闭态注入 EMBED_OFF
  *    反制样式表（抵消 fenix-dsh-settings-dock 的无条件停靠，恢复官方模态）。
+ *  - 轮次导航靠右（turn-rail-right）：dsh 0.3.0 把 TurnNavigator 导轨从右侧沟槽
+ *    挪到左侧（"the end gutter belongs to the Session panel"），本块把它镜像回右侧
+ *    （slot 是 column-flex 项、显式宽度，靠 align-self:flex-end 停到 cross-end；
+ *    刻度条改自右缘生长、预览卡改向左展开），关闭即回上游左侧原样。
+ *  - pinned-tabs-empty-bar 默认关闭（2026-12-22 用户需求）：store 改为按功能默认值
+    *    （DEFAULT_OFF_IDS），持久化只记录「非默认项」的布尔值（默认关的功能开启时写
+ *    true），与默认等值的残留键在读取时丢弃；联动事件契约不变。
  *
  * 运行：`node --test fenix-dsh-chat-polish/tests/`
  */
@@ -275,6 +282,7 @@ const FEATURE_MARKERS = {
 	'hero-row': '[class$="_heroWorkspaceRow"]{margin-left:calc(24px + (100% - 48px)*0.1)',
 	markdown: '.fdxchat-bubble{max-width:100%;background:var(--dsw-specific-bubble)',
 	'page-fill': 'section[class*="_page"]',
+	'turn-rail-right': '_marks"]) { align-self: flex-end',
 }
 
 /* 已下线面板开关的功能（CSS 块保留、默认恒开；readOverrides 对其持久化 off
@@ -307,6 +315,44 @@ test('retired feature overrides (scrollbar/hero-row) are ignored and treated as 
 	assert.ok(text.includes(FEATURE_MARKERS.scrollbar), 'scrollbar block stays on (retired override ignored)')
 	assert.ok(text.includes(FEATURE_MARKERS['hero-row']), 'hero-row block stays on (retired override ignored)')
 	assert.ok(env.warns.length === 0, 'retired override uses console.info, not a stage warn')
+})
+
+/* ── 轮次导航靠右（turn-rail-right）：dsh 0.3.0 导轨左移的镜像回右侧 ──
+ *
+ * 0.3.0 TurnNavigator.module.css：.slot 是 ChatView .frame（column flex）的子项、
+ * position:sticky（位于 [data-conversation-scroll] 内）、显式宽度 = 左沟槽宽，
+ * 默认停在 cross-start（左）；.frame left:12px；.preview left:calc(100% + 10px)
+ * 向右展开；.mark::before 自左缘生长。0.2.x 为 .frame right:12px（靠右）。
+ * 真机教训：slot 是 sticky，left/right 只是粘性偏移、不参与水平定位——必须用
+ * align-self:flex-end 停到 cross-end（实测 slot 304→1547、frame→1870、预览→向左）。
+ * 契约：所有规则以 :has(> _frame > _scroller > _marks) 圈定导轨 slot，不得误伤
+ * 侧栏会话行的同名 _slot 片段（Rows.module.css）；slot 规则不写 left/right。 */
+const RAIL_SCOPE = '[class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"])'
+
+test('turn-rail-right block mirrors the 0.3.0 left-side turn rail back to the right gutter', () => {
+	const env = loadClient()
+	const css = env.styleTag.textContent
+	const lines = css.split('\n')
+	const scoped = lines.filter((line) => line.startsWith(`html body ${RAIL_SCOPE}`))
+	assert.equal(scoped.length, 5, 'five rail rules: slot, frame, tick, focus ring, preview')
+	assert.ok(scoped.includes(`html body ${RAIL_SCOPE} { align-self: flex-end; }`), 'slot parked at the column cross-end (sticky items ignore left/right)')
+	assert.ok(scoped.includes(`html body ${RAIL_SCOPE} > [class*="_frame"] { left: auto; right: 12px; }`), 'frame 12px from the right edge — the 0.2.x placement')
+	assert.ok(scoped.includes(`html body ${RAIL_SCOPE} > [class*="_frame"] > [class*="_scroller"] > [class*="_marks"] > [class*="_mark"]::before { left: auto; right: 0; transform-origin: right center; }`), 'ticks grow leftward from the right edge')
+	assert.ok(scoped.includes(`html body ${RAIL_SCOPE} > [class*="_frame"] > [class*="_scroller"] > [class*="_marks"] > [class*="_mark"]:focus-visible::after { inset: 0 0 0 auto; }`), 'focus ring mirrors to the right edge')
+	assert.ok(scoped.includes(`html body ${RAIL_SCOPE} > [class*="_frame"] > [class*="_preview"] { left: auto; right: calc(100% + 10px); animation-name: fdx-turn-preview-enter-right; }`), 'preview opens leftward from the rail')
+	assert.ok(lines.includes('@keyframes fdx-turn-preview-enter-right { from { opacity: 0; transform: translateX(4px); } to { opacity: 1; transform: translateX(0); } }'), 'enter animation mirrored')
+	/* 圈定契约：凡以 html body [class*="_slot"] 起头的规则必须带导轨结构守卫 */
+	const slotRules = lines.filter((line) => line.startsWith('html body [class*="_slot"]'))
+	assert.equal(slotRules.length, scoped.length, 'no unguarded _slot rule leaks into the sheet')
+	assert.ok(!/\{[^}]*(;|\{)\s*(left|right):/.test(slotRules[0]), 'slot rule positions via align-self only, never left/right sticky offsets')
+})
+
+test('turn-rail-right off: the sheet keeps no rail rule, so the upstream left-side rail returns', () => {
+	const env = loadClient({ storage: fakeStorage({ [STORAGE_KEY]: JSON.stringify({ 'turn-rail-right': false }) }) })
+	const css = env.styleTag.textContent
+	assert.equal(css.includes('_marks'), false, 'no rail rule while off')
+	assert.equal(css.includes('align-self: flex-end; }'), false, 'cross-end parking removed')
+	assert.ok(css.includes(FEATURE_MARKERS['page-fill']), 'other blocks unaffected')
 })
 
 test('history-nav has no css block: toggling it never changes the injected css', () => {
@@ -566,25 +612,27 @@ test('settings.section and settings.section.icon are registered with trailing or
 	)
 })
 
-test('polish section renders 8 feature rows with switches, all on by default', () => {
+test('polish section renders 9 feature rows with switches: all on by default except pinned-tabs-empty-bar (default off)', () => {
 	const env = loadClient()
 	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
 	const Section = section.component
 	const tree = Section()
 	const rows = []
 	const switches = []
+	let holderId = null
 	walk(tree, (el) => {
 		if (el.props && el.props['data-fdx-polish-feature']) rows.push(el.props['data-fdx-polish-feature'])
-		if (el.type && el.type.name === 'Switch') switches.push(el)
+		if (el.props && el.props['data-fdx-polish-switch']) holderId = el.props['data-fdx-polish-switch']
+		if (el.type && el.type.name === 'Switch') switches.push({ id: holderId, el })
 	})
 	assert.deepEqual(
 		[...rows].sort(),
-		['composer-width', 'history-nav', 'markdown', 'page-fill', 'pinned-tabs-empty-bar', 'settings-embed', 'sidebar-tabs', 'whitespace'].sort(),
-		'exactly 8 feature rows: scrollbar/hero-row removed, settings-embed 0.3.0, page-fill 0.4.0, sidebar-tabs 0.5.0, pinned-tabs-empty-bar 0.6.0',
+		['composer-width', 'history-nav', 'markdown', 'page-fill', 'pinned-tabs-empty-bar', 'settings-embed', 'sidebar-tabs', 'turn-rail-right', 'whitespace'].sort(),
+		'exactly 9 feature rows: scrollbar/hero-row removed, settings-embed 0.3.0, page-fill 0.4.0, sidebar-tabs 0.5.0, pinned-tabs-empty-bar 0.6.0, turn-rail-right (dsh 0.3.0 rail fix)',
 	)
-	assert.equal(switches.length, 8, 'one switch control per row')
-	for (const sw of switches) {
-		assert.equal(sw.props.checked, true, `switch for ${sw.props.label} defaults to on`)
+	assert.equal(switches.length, 9, 'one switch control per row')
+	for (const { id, el: sw } of switches) {
+		assert.equal(sw.props.checked, id !== 'pinned-tabs-empty-bar', `${id} defaults to ${id === 'pinned-tabs-empty-bar' ? 'off' : 'on'}`)
 		assert.equal(typeof sw.props.onChange, 'function')
 	}
 })
@@ -643,7 +691,7 @@ test('polish section groups: dsh-ui always; dsh-auth only with fenix-auth instal
 	const uiCardRows = groupEls['dsh-ui'].children.flat(Infinity).filter(
 		(el) => el && el.props && el.props['data-fdx-polish-feature'],
 	)
-	assert.equal(uiCardRows.length, 8, 'all 8 feature rows live inside the dsh-ui card')
+	assert.equal(uiCardRows.length, 9, 'all 9 feature rows live inside the dsh-ui card')
 	assert.ok(
 		String(uiCardRows[0].props.style.borderBottom).includes('solid'),
 		'first row keeps its separator inside the card',
@@ -765,7 +813,7 @@ test('clicking a switch writes the store and the next render reflects the new st
 	walk(secondTree, (el) => {
 		if (el.type && el.type.name === 'Switch' && el.props.label !== '用户消息 Markdown 渲染') others.push(el.props.checked)
 	})
-	assert.deepEqual(others, [true, true, true, true, true, true, true], 'other 7 switches stay on (incl. sidebar-tabs / pinned-tabs-empty-bar)')
+	assert.deepEqual(others, [true, true, true, true, true, true, true, false], 'other 8 switches keep their defaults (pinned-tabs-empty-bar stays off)')
 	/* 持久化只记录关闭项 */
 	assert.deepEqual(JSON.parse(env.store.dump()[STORAGE_KEY]), { markdown: false })
 	/* 再开回：键清除（全开后 removeItem 由 store 内部处理） */
@@ -820,31 +868,31 @@ test('fallback switch is used when host Switch export drifts away', () => {
 	walk(tree, (el) => {
 		if (el.type && el.type.name === 'FallbackSwitch') toggles.push(el)
 	})
-	assert.equal(toggles.length, 8, 'fallback switch renders for all 8 rows when host Switch is gone')
+	assert.equal(toggles.length, 9, 'fallback switch renders for all 9 rows when host Switch is gone')
 	assert.equal(toggles[0].props.checked, true, 'fallback switch reflects default-on state')
 })
 
 /* ── sidebar-tabs 开关行（0.5.0：跨插件联动发布端）── */
 
-test('sidebar-tabs row renders 7th with bilingual copy and the standard switch control', () => {
+test('sidebar-tabs row renders 8th (after the 7 own rows) with bilingual copy and the standard switch control', () => {
 	const env = loadClient()
 	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
 	const tree = section.component()
-	/* 行序 = 渲染序：sidebar-tabs 在既有 6 行之后（第 7 位），既有行顺序不变 */
+	/* 行序 = 渲染序：sidebar-tabs 在既有 7 行自有功能行之后（第 8 位），既有行顺序不变 */
 	const rows = []
 	walk(tree, (el) => {
 		if (el.props && el.props['data-fdx-polish-feature']) rows.push(el)
 	})
-	assert.equal(rows.length, 8, 'eight feature rows render')
+	assert.equal(rows.length, 9, 'nine feature rows render')
 	assert.deepEqual(
 		rows.map((el) => el.props['data-fdx-polish-feature']),
-		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'sidebar-tabs', 'pinned-tabs-empty-bar'],
-		'sidebar-tabs renders last, after the existing 6 rows in their established order',
+		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'turn-rail-right', 'sidebar-tabs', 'pinned-tabs-empty-bar'],
+		'linked rows render after the existing 7 own rows in their established order',
 	)
 	/* 行结构（fake createElement 形态）：[文本列 [标题, 说明], 开关容器] */
-	const row = rows[6] // sidebar-tabs = 第 7 行（第 8 行为 pinned-tabs-empty-bar）
-	assert.equal(rows[7].props['data-fdx-polish-feature'], 'pinned-tabs-empty-bar', 'pinned-tabs-empty-bar renders 8th')
-	assert.deepEqual(rows[7].children[0].children[0].children, ['固定页签栏空态提示行'], 'pinned-tabs-empty-bar zh label renders')
+	const row = rows[7] // sidebar-tabs = 第 8 行（第 9 行为 pinned-tabs-empty-bar）
+	assert.equal(rows[8].props['data-fdx-polish-feature'], 'pinned-tabs-empty-bar', 'pinned-tabs-empty-bar renders 9th')
+	assert.deepEqual(rows[8].children[0].children[0].children, ['固定页签栏空态提示行'], 'pinned-tabs-empty-bar zh label renders')
 	const textCol = row.children[0]
 	const title = textCol.children[0]
 	const desc = textCol.children[1]
@@ -896,7 +944,7 @@ test('sidebar-tabs toggle dispatches the cross-plugin event after persistence, o
 	assert.deepEqual(env.dispatched[1].detail, { enabled: true }, 'detail.enabled=true on re-enable')
 })
 
-test('pinned-tabs-empty-bar toggle dispatches its cross-plugin event after persistence (0.6.0, same contract)', () => {
+test('pinned-tabs-empty-bar (default off): turning it on persists true and dispatches enabled=true; off clears the key', () => {
 	const env = loadClient()
 	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
 	let holder = null
@@ -905,26 +953,55 @@ test('pinned-tabs-empty-bar toggle dispatches its cross-plugin event after persi
 	})
 	assert.ok(holder, 'pinned-tabs-empty-bar switch holder rendered')
 	const sw = (holder.children || []).find((c) => c && c.type && c.type.name === 'Switch')
+	assert.equal(sw.props.checked, false, 'default off')
 	let persistedAtDispatch
 	env.window.addEventListener('fenix-pinned-tabs-empty-bar:enabled', function () {
 		persistedAtDispatch = env.store.dump()[STORAGE_KEY]
 	})
 	assert.equal(env.dispatched.length, 0, 'no event before any toggle')
-	sw.props.onChange(false)
-	assert.deepEqual(JSON.parse(persistedAtDispatch), { 'pinned-tabs-empty-bar': false }, 'event fires after persist() landed the off value')
+	sw.props.onChange(true)
+	assert.deepEqual(JSON.parse(persistedAtDispatch), { 'pinned-tabs-empty-bar': true }, 'event fires after persist() landed the non-default on value')
 	assert.equal(env.dispatched.length, 1, 'exactly one event per state change')
 	assert.equal(env.dispatched[0].type, 'fenix-pinned-tabs-empty-bar:enabled', 'event name matches the pinned-tabs contract')
-	assert.deepEqual(env.dispatched[0].detail, { enabled: false }, 'detail.enabled=false on disable')
-	sw.props.onChange(true)
-	assert.equal(env.store.dump()[STORAGE_KEY], undefined, 'default-on state is not persisted')
+	assert.deepEqual(env.dispatched[0].detail, { enabled: true }, 'detail.enabled=true on enable')
+	sw.props.onChange(false)
+	assert.equal(env.store.dump()[STORAGE_KEY], undefined, 'back to the default-off state: nothing persisted')
 	assert.equal(env.dispatched.length, 2, 're-enable dispatches again')
-	assert.deepEqual(env.dispatched[1].detail, { enabled: true }, 'detail.enabled=true on re-enable')
+	assert.deepEqual(env.dispatched[1].detail, { enabled: false }, 'detail.enabled=false on disable')
+})
+
+test('pinned-tabs-empty-bar default off: persisted true is honored on load', () => {
+	const env = loadClient({ storage: fakeStorage({ [STORAGE_KEY]: JSON.stringify({ 'pinned-tabs-empty-bar': true }) }) })
+	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+	let holder = null
+	walk(section.component(), (el) => {
+		if (el.props && el.props['data-fdx-polish-switch'] === 'pinned-tabs-empty-bar') holder = el
+	})
+	const sw = (holder.children || []).find((c) => c && c.type && c.type.name === 'Switch')
+	assert.equal(sw.props.checked, true, 'explicitly enabled value survives a reload')
+})
+
+test('overrides equal to a feature default are dropped on read (legacy pinned-tabs-empty-bar:false, true on a default-on id)', () => {
+	/* 旧版（默认开）用户显式关过 → 残留 false；新版默认关 → 与默认等值，读取即丢弃 */
+	const legacy = loadClient({ storage: fakeStorage({ [STORAGE_KEY]: JSON.stringify({ 'pinned-tabs-empty-bar': false, whitespace: true }) }) })
+	const section = legacy.registered.find((r) => r.spec && r.spec.name === 'settings.section')
+	const byId = {}
+	let holderId = null
+	walk(section.component(), (el) => {
+		if (el.props && el.props['data-fdx-polish-switch']) holderId = el.props['data-fdx-polish-switch']
+		if (el.type && el.type.name === 'Switch') byId[holderId] = el
+	})
+	assert.equal(byId['pinned-tabs-empty-bar'].props.checked, false, 'legacy false = default off')
+	assert.equal(byId.whitespace.props.checked, true, 'a stray true on a default-on id is a no-op')
+	/* 下一次任意写入只落真正非默认项：两条等值残留都不再出现 */
+	byId.markdown.props.onChange(false)
+	assert.deepEqual(JSON.parse(legacy.store.dump()[STORAGE_KEY]), { markdown: false }, 'default-equal leftovers are not re-persisted')
 })
 
 test('other feature toggles never dispatch the cross-plugin event', () => {
 	const env = loadClient()
 	const section = env.registered.find((r) => r.spec && r.spec.name === 'settings.section')
-	for (const id of ['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed']) {
+	for (const id of ['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'turn-rail-right']) {
 		let holder = null
 		walk(section.component(), (el) => {
 			if (el.props && el.props['data-fdx-polish-switch'] === id) holder = el
@@ -933,7 +1010,7 @@ test('other feature toggles never dispatch the cross-plugin event', () => {
 		const sw = (holder.children || []).find((c) => c && c.type && c.type.name === 'Switch')
 		sw.props.onChange(false)
 	}
-	assert.equal(env.dispatched.length, 0, 'none of the 6 existing feature ids dispatches the cross-plugin event')
+	assert.equal(env.dispatched.length, 0, 'none of the 7 existing feature ids dispatches the cross-plugin event')
 })
 
 /* ── 跨插件契约字面一致性（0.5.0 design D2：两插件各自定义常量、注释互指，
@@ -1015,10 +1092,10 @@ test('linked rows render when both target plugins announce presence (default see
 	walk(section.component(), (el) => {
 		if (el.props && el.props['data-fdx-polish-feature']) rows.push(el)
 	})
-	assert.equal(rows.length, 8, 'all 8 rows render when both targets are present')
+	assert.equal(rows.length, 9, 'all 9 rows render when both targets are present')
 	assert.deepEqual(
 		rows.map((el) => el.props['data-fdx-polish-feature']),
-		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'sidebar-tabs', 'pinned-tabs-empty-bar'],
+		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'turn-rail-right', 'sidebar-tabs', 'pinned-tabs-empty-bar'],
 		'row order unchanged by presence gating',
 	)
 	assert.equal(
@@ -1041,21 +1118,21 @@ test('linked rows hide per-registry: absent target row gone, visible-list last r
 	const rows = collect()
 	assert.deepEqual(
 		rows.map((el) => el.props['data-fdx-polish-feature']),
-		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'sidebar-tabs'],
-		'pinned-tabs-empty-bar row hidden, remaining 7 rows render in order',
+		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'turn-rail-right', 'sidebar-tabs'],
+		'pinned-tabs-empty-bar row hidden, remaining 8 rows render in order',
 	)
 	assert.equal(rows[rows.length - 1].props.style.borderBottom, 'none', 'visible-list last row (sidebar-tabs) drops the separator')
 	assert.notEqual(rows[rows.length - 2].props.style.borderBottom, 'none', 'the row before the visible last keeps its separator')
 
-	/* 均不在场：6 行自有功能行照常，可见末行 = settings-embed 无分隔线 */
+	/* 均不在场：7 行自有功能行照常，可见末行 = turn-rail-right 无分隔线 */
 	env.setPresence(new Set())
 	const rows6 = collect()
 	assert.deepEqual(
 		rows6.map((el) => el.props['data-fdx-polish-feature']),
-		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed'],
-		'both linked rows hidden, 6 own-feature rows unaffected',
+		['whitespace', 'page-fill', 'composer-width', 'markdown', 'history-nav', 'settings-embed', 'turn-rail-right'],
+		'both linked rows hidden, 7 own-feature rows unaffected',
 	)
-	assert.equal(rows6[rows6.length - 1].props.style.borderBottom, 'none', 'visible-list last row (settings-embed) drops the separator')
+	assert.equal(rows6[rows6.length - 1].props.style.borderBottom, 'none', 'visible-list last row (turn-rail-right) drops the separator')
 })
 
 test('registry missing (undefined) or clobbered non-Set: linked rows hide safely, no exception', () => {
@@ -1374,6 +1451,85 @@ test('settings-embed off injects the dock-countering official-modal stylesheet',
 	assert.ok(css.includes('--dsw-radius-panel'), 'panel radius restored from the official token')
 	assert.ok(css.includes('--dsw-elevation-prominent'), 'panel shadow restored from the official token')
 	assert.ok(css.includes('display: inline-flex'), 'header close button re-shown with its official display')
+})
+
+/* ── 0.3.0 结构契约：反制表必须穿过 data-document-portal 包装层 ──
+ *
+ * dsh 0.3.0 createDocumentPortal（dsh-client-ui-renderer/src/client/document-portal.tsx）
+ * 把插件 portal 外包一层 body 直子 div[data-document-portal]（display:contents）：
+ *   body > div[data-document-portal] > div[role="presentation"].overlay > [mask, panel]
+ * overlay 不再是 body 的直接子节点。0.2.x 写法 `html body > div[role="presentation"]…`
+ * 在 0.3.0 真机 element.matches 恒为 false——反制表整体失配，而 settings-dock 的
+ * 面板停靠规则（后代组合器）独活，用户侧表现为「关闭嵌入开关仍是嵌入态」。
+ * 契约：凡引用 overlay 的选择器一律用后代组合器；且每条反制规则的特异性仍须
+ * 压过 settings-dock 对应的停靠规则（特异性与组合器无关，去 `>` 不降级）。 */
+
+/* 选择器特异性（test-only，覆盖本表用到的语法子集：属性选择器 / :has() / :not() /
+ * 类型选择器 / *）。:has()/:not() 取参数中最特异者（复杂选择器求和、逗号取最大），
+ * 与 Selectors Level 4 一致。 */
+function specificity(sel) {
+	const inner = []
+	const stripped = sel.replace(/:(?:has|not)\(([^()]*)\)/g, (_, args) => {
+		inner.push(args.split(',').map((part) => specificity(part.replace(/^\s*[>+~]\s*/, ''))).reduce(maxSpec))
+		return ''
+	})
+	const out = [0, 0, 0]
+	out[0] += (stripped.match(/#[\w-]+/g) || []).length
+	out[1] += (stripped.match(/\[[^\]]+\]/g) || []).length
+	out[2] += (stripped.match(/(^|[\s>+~])([a-zA-Z][\w-]*)/g) || []).length
+	for (const spec of inner) { out[0] += spec[0]; out[1] += spec[1]; out[2] += spec[2] }
+	return out
+}
+function maxSpec(x, y) { return cmpSpec(x, y) >= 0 ? x : y }
+function cmpSpec(x, y) { return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] }
+
+/* 从注入串取选择器：仅取以 html body 开头且锚定官方设置面板的规则行 */
+function ruleSelectors(css, anchor) {
+	return css.split('\n')
+		.map((line) => line.trim())
+		.filter((line) => line.startsWith('html body') && line.includes(anchor))
+		.map((line) => line.slice(0, line.indexOf(' {')).trim())
+}
+
+/* settings-dock 停靠表（跨插件字面契约，静态读取）：源码里每条规则是单引号包裹的
+ * 数组项，剥去引号与尾逗号后按同一规则行口径取选择器 */
+function dockSelectors() {
+	const src = readFileSync(fileURLToPath(new URL('../../fenix-dsh-settings-dock/client.js', import.meta.url)), 'utf8')
+	const lines = src.split('\n').map((line) => line.trim().replace(/^'/, '').replace(/',?$/, ''))
+	return ruleSelectors(lines.join('\n'), '[data-shortcut-modal="settings"]')
+}
+
+test('settings-embed off: counter selectors descend from body so they reach the panel through the 0.3.0 data-document-portal wrapper', () => {
+	const world = buildEmbedWorld()
+	const env = loadClient({ documentOverrides: world.fakeDocument })
+	setEmbedToggle(env, false)
+	const selectors = ruleSelectors(env.styleTag.textContent, '[data-shortcut-modal="settings"]')
+	assert.equal(selectors.length, 4, 'counter sheet carries exactly four panel-anchored rules (overlay/mask/panel/close)')
+	for (const sel of selectors) {
+		assert.doesNotMatch(sel, /body\s*>\s*div\[role="presentation"\]/, `direct-child overlay selector cannot match under body > div[data-document-portal]: ${sel}`)
+	}
+	assert.deepEqual(selectors, [
+		'html body div[role="presentation"][role="presentation"]:has(> [data-shortcut-modal="settings"])',
+		'html body div[role="presentation"]:has(> [data-shortcut-modal="settings"]) > [aria-hidden="true"][aria-hidden="true"]',
+		'html body div[role="presentation"] [data-shortcut-modal="settings"]',
+		'html body div[role="presentation"] [data-shortcut-modal="settings"] [class*="_header"]:not([class*="_section"] *) > button',
+	], 'overlay/mask/panel/close rules descend from body instead of demanding a body direct child')
+})
+
+test('settings-embed off: each counter rule still out-specifies the settings-dock rule it reverses', () => {
+	const world = buildEmbedWorld()
+	const env = loadClient({ documentOverrides: world.fakeDocument })
+	setEmbedToggle(env, false)
+	const counter = ruleSelectors(env.styleTag.textContent, '[data-shortcut-modal="settings"]')
+	const dock = dockSelectors()
+	assert.equal(dock.length, 5, 'settings-dock carries five panel-anchored rules')
+	for (const dockSel of dock) {
+		assert.doesNotMatch(dockSel, /body\s*>\s*div\[role="presentation"\]/, `dock overlay selector must also survive the 0.3.0 wrapper: ${dockSel}`)
+	}
+	/* 前四条逐一对应（overlay / mask / panel / close）；dock 第五条 _section 宽度放开无反制对象 */
+	for (let i = 0; i < 4; i += 1) {
+		assert.ok(cmpSpec(specificity(counter[i]), specificity(dock[i])) > 0, `counter rule #${i} must beat the dock rule: ${counter[i]} vs ${dock[i]}`)
+	}
 })
 
 test('settings-embed: dispose disconnects observers and clears embedded styles', () => {

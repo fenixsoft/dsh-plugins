@@ -51,15 +51,20 @@
 		id: 'fenix-dsh-settings-dock',
 		factory() {
 			/* html body 前缀抬特异性压过官方单类选择器（官方类名 VOzbGW_* 为构建
-			 * 哈希，不做版本钉扎引用，全部经结构/稳定属性选择器定位）。 */
+			 * 哈希，不做版本钉扎引用，全部经结构/稳定属性选择器定位）。overlay 规则
+			 * 用后代组合器、不用 `body >`（2026-12-22 dsh 0.3.0 修缝）：0.3.0
+			 * createDocumentPortal 把插件 portal 外包一层 body 直子
+			 * div[data-document-portal]（display:contents），overlay 不再是 body 直接
+			 * 子节点，`html body > div[role="presentation"]…` 真机 matches 恒 false——
+			 * 放行点击与遮罩退役两条失配、面板停靠独活，形成杂交态。 */
 			var DOCK_CSS = [
 				'@media (min-width: 768px) {',
 				/* overlay 整层放行点击：设置打开期间侧栏/右栏保持可交互。
 				 * pointer-events 是继承属性，none 会淹没面板——面板必须显式
 				 * auto 取回事件（2026-11-07 真机返工点） */
-				'html body > div[role="presentation"]:has(> [data-shortcut-modal="settings"]) { pointer-events: none; }',
+				'html body div[role="presentation"]:has(> [data-shortcut-modal="settings"]) { pointer-events: none; }',
 				/* 遮罩退役（overlay 仅两个子节点：aria-hidden 遮罩 + 设置面板） */
-				'html body > div[role="presentation"]:has(> [data-shortcut-modal="settings"]) > [aria-hidden="true"] { display: none; }',
+				'html body div[role="presentation"]:has(> [data-shortcut-modal="settings"]) > [aria-hidden="true"] { display: none; }',
 				/* 面板停靠铺满内容区：去居中卡片形态（官方 .panel 类单类选择器，
 				 * (0,1,1) 特异性必胜） */
 				'html body [data-shortcut-modal="settings"] { position: fixed; pointer-events: auto; left: var(--fdx-dock-left, 0px); top: var(--dsh-frame-chrome-top, 0px); right: var(--fdx-dock-right, 0px); bottom: 0; width: auto; height: auto; max-width: none; border-radius: 0; box-shadow: none; }',

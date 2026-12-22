@@ -87,8 +87,10 @@
  *    （官方 SettingsRoot 同款 getVersion/subscribe 口径）。
  *    点击开关写模块级开关 store 即时生效。
  *    开关状态持久化于 localStorage 键 fenix-chat-polish.toggles（JSON
- *    {功能ID: bool}，只记录关闭项，缺省即开启）；读取容错（损坏/未知键忽略按
- *    开启）、写入失败（隐私模式/配额）降级为会话内生效 + console.warn 一次。
+ *    {功能ID: bool}，只记录非默认项——缺省开启的功能写 false、DEFAULT_OFF_IDS 内
+ *    缺省关闭的功能（2026-12-22 起 pinned-tabs-empty-bar）写 true）；读取容错
+ *    （损坏/未知键/与默认等值忽略按默认）、写入失败（隐私模式/配额）降级为会话内
+ *    生效 + console.warn 一次。
  *    开关 store 独立于分区 UI：菜单缺席（宿主升级失配）时持久化键仍生效。
  *    样式注入为单标签按「开启集合」重建：开关切换在 store.set 内同步重写样式
  *    标签 textContent（先改样式后通知订阅者），样式即时性不依赖 React 重渲。
@@ -112,6 +114,14 @@
  *    （特异性逐条压过 dock），逐属性还原官方 .VOzbGW_{overlay,mask,panel,_close}
  *    声明值，兑现「关闭 = 回退官方弹出模态」；dock 未装机时反制值 = 官方值，
  *    注入无副作用。
+ *    2026-12-22 dsh 0.3.0 修缝：createDocumentPortal 把插件 portal 外包一层 body
+ *    直子 div[data-document-portal]（display:contents），overlay 不再是 body 直接
+ *    子节点——EMBED_OFF_CSS 与 dock DOCK_CSS 里 `html body > div[role="presentation"]`
+ *    直子选择器真机 matches 恒 false（反制表全灭、dock 面板停靠独活 = 关开关仍嵌入）。
+ *    两表 overlay 规则一律改为后代组合器（组合子不计特异性，压制关系不变），契约由
+ *    tests/client.test.mjs「0.3.0 结构契约」两测钉住。MO 仍监 body 直挂增删：当前
+ *    能工作是因为宿主在面板关闭时移除该 wrapper、再开时重建（恰在 body 层产生增删），
+ *    真机验证二次打开内联几何照常应用。
  *
  * 6. 独立页铺满内容区域（0.4.0，开关 page-fill，默认开启）。
  *    官方 rc.5 独立插件管理页（PluginManagerPage）与独立自动化任务页
@@ -121,6 +131,18 @@
  *    0.4.0 起迁移入本插件成为独立开关：开启 = 页面铺满内容区域（dock 只保留
  *    设置面板停靠几何）；关闭 = 回退官方 960px 居中形态。@media(min-width:768px)
  *    守卫与 dock 原样一致（窄屏官方本就单列铺满）。
+ *
+ * 7. 轮次导航靠右（2026-12-22 dsh 0.3.0 修缝，开关 turn-rail-right，默认开启）。
+ *    dsh 0.3.0 把 TurnNavigator 轮次导轨（aria-label 轮次导航）从右侧沟槽挪到
+ *    左侧（TurnNavigator.module.css 注释原话 "The start edge: the end gutter
+ *    belongs to the Session panel"），0.2.x 为 .frame right:12px 靠右。本块把它
+ *    镜像回右侧：.slot 是 ChatView .frame（column flex）的子项、position:sticky
+ *    （在 [data-conversation-scroll] 内）、显式宽度 = 沟槽宽，默认停在 cross-start，
+ *    靠 align-self:flex-end 停到 cross-end（sticky 项上 left/right 只是粘性偏移、
+ *    不参与水平定位——真机实证）；.frame 改 right:12px；刻度 .mark::before 改自右缘
+ *    生长（transform-origin right）、焦点环镜像；.preview 改 right:calc(100% + 10px)
+ *    向左展开、入场动画镜像。全部规则以 :has(> _frame > _scroller > _marks) 圈定
+ *    导轨 slot，不误伤侧栏会话行的同名 _slot 片段。关闭 = 回上游左侧原样。
  */
 (function () {
 	'use strict'
@@ -292,10 +314,21 @@
 					'html body section[class*="_page"]:has(> [class*="_pageBody"]) > * { max-width: none; }',
 					'html body section[class*="_page"] [class*="_pageBody"] > * { max-width: none; }',
 					'html body section[class*="_page"] [class*="_pageBar"] > [class*="_pageHead"] { max-width: none; }',
-					'html body section[class*="_page"] [class*="_pageContent"] { max-width: none; }',
-					'}',
-				].join('\n'),
-			}
+				'html body section[class*="_page"] [class*="_pageContent"] { max-width: none; }',
+				'}',
+			].join('\n'),
+			/* 轮次导航靠右（文件头功能 7）：导轨 slot 停到 column cross-end、frame 贴
+			 * 右缘 12px、刻度/焦点环/预览卡镜像。守卫 :has(> _frame > _scroller >
+			 * _marks) 同时承担圈定与特异性（(0,2,2)+ 压官方单类 (0,1,0)）。 */
+			'turn-rail-right': [
+				'html body [class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"]) { align-self: flex-end; }',
+				'html body [class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"]) > [class*="_frame"] { left: auto; right: 12px; }',
+				'html body [class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"]) > [class*="_frame"] > [class*="_scroller"] > [class*="_marks"] > [class*="_mark"]::before { left: auto; right: 0; transform-origin: right center; }',
+				'html body [class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"]) > [class*="_frame"] > [class*="_scroller"] > [class*="_marks"] > [class*="_mark"]:focus-visible::after { inset: 0 0 0 auto; }',
+				'html body [class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"]) > [class*="_frame"] > [class*="_preview"] { left: auto; right: calc(100% + 10px); animation-name: fdx-turn-preview-enter-right; }',
+				'@keyframes fdx-turn-preview-enter-right { from { opacity: 0; transform: translateX(4px); } to { opacity: 1; transform: translateX(0); } }',
+			].join('\n'),
+		}
 
 			/* 用户消息气泡视觉单源表（0.3.0）：className 与内联 style 同值同源——
 			 * markdown 开启时视觉由样式表类承载（规则文本由本表生成）；关闭态样式表
@@ -354,7 +387,8 @@
 			 * （跨插件契约：改任一侧必须同步另一侧，tests 有字面一致性静态断言兜底） */
 			var SIDEBAR_TABS_EVENT = 'fenix-sidebar-tabs:enabled'
 			/* 第 8 行（0.6.0）：fenix-dsh-pinned-tabs 空态栏显示开关（featureId 'pinned-tabs-empty-bar'，
-			 * 缺省开启=无页签时显示空态提示行；关闭=零渲染，与未安装该插件一致）。同一联动契约：
+			 * 2026-12-22 起**缺省关闭**（DEFAULT_OFF_IDS 在册）=无页签时零渲染，与未安装该插件一致；
+			 * 开启=显示空态提示行。读取侧 fenix-dsh-pinned-tabs 0.2.3 起同步「非 true 即隐藏」）。同一联动契约：
 			 * 变更落盘后向 window 派发 fenix-pinned-tabs-empty-bar:enabled（detail.enabled）。 */
 			var PINNED_TABS_EMPTY_BAR_EVENT = 'fenix-pinned-tabs-empty-bar:enabled'
 			var LINKED_FEATURE_EVENTS = { 'sidebar-tabs': SIDEBAR_TABS_EVENT, 'pinned-tabs-empty-bar': PINNED_TABS_EMPTY_BAR_EVENT }
@@ -367,45 +401,59 @@
 			 * 禁用态（零注入轻常驻）仍公告在场——该行是重新启用的唯一入口。 */
 			var PLUGIN_PRESENCE_KEY = '__fenixPluginPresence'
 			var PLUGIN_PRESENCE_EVENT = 'fenix-plugin-presence'
-			var FEATURE_IDS = ['whitespace', 'scrollbar', 'composer-width', 'markdown', 'hero-row', 'history-nav', 'settings-embed', 'page-fill', 'sidebar-tabs', 'pinned-tabs-empty-bar']
+			var FEATURE_IDS = ['whitespace', 'scrollbar', 'composer-width', 'markdown', 'hero-row', 'history-nav', 'settings-embed', 'page-fill', 'turn-rail-right', 'sidebar-tabs', 'pinned-tabs-empty-bar']
 			/* 0.3.x 起从面板移除独立开关的已下线功能 id：CSS 功能与 store 机制保留、
 			 * 默认仍开启，但面板已无开关可把历史 override 改回——残留 override 视同
 			 * 未知键忽略按开启处理（readOverrides 内提示一次） */
 			var RETIRED_FEATURE_IDS = ['scrollbar', 'hero-row']
+			/* 按功能默认值（2026-12-22 用户需求：固定页签栏空态提示行默认关闭）：
+			 * 表外缺省开启、表内缺省关闭。持久化只记录「非默认项」的布尔值——默认关的
+			 * 功能开启时写 true；与默认等值的残留（旧版默认开时期显式关过留下的 false、
+			 * 或对默认开功能误写的 true）读取即丢弃，下次写入自然清除。 */
+			var DEFAULT_OFF_IDS = ['pinned-tabs-empty-bar']
+			function featureDefault(id) {
+				return DEFAULT_OFF_IDS.indexOf(id) === -1
+			}
 			/* 有 CSS 分块的功能 id（cssText 拼接顺序） */
-			var CSS_BLOCK_IDS = ['whitespace', 'composer-width', 'hero-row', 'scrollbar', 'markdown', 'page-fill']
+			var CSS_BLOCK_IDS = ['whitespace', 'composer-width', 'hero-row', 'scrollbar', 'markdown', 'page-fill', 'turn-rail-right']
 
 			/* settings-embed 关闭态反制样式（feature 5 倒挂 CSS，无独立 CSS 块 id）：
 			 * 兄弟插件 fenix-dsh-settings-dock 的样式表无条件把设置面板停靠铺满内容区
 			 * （html body [data-shortcut-modal="settings"] = (0,1,3) 四向定形 + 遮罩
 			 * display:none + 头部关闭钮 display:none），仅清内联样式时视觉上仍是嵌入
 			 * （2026-11-25 真机实证，即「开关无效」投诉根因）。关闭态注入本表逐条压过：
-			 * html body > div 前缀抬 b/c 位，遮罩/overlay 以同元素属性双写加位；数值
+			 * html body div 前缀抬 b/c 位，遮罩/overlay 以同元素属性双写加位；数值
 			 * 全部取官方 .VOzbGW_{overlay,mask,panel,_close} 声明值（0.2.2-rc.1 bundle
 			 * 实测），dock 未装机时 = 官方值原样重现，注入无副作用。dock 的停靠规则
 			 * 在 @media(min-width:768px) 内、窄屏官方本就是全屏变体，media 守卫保持
-			 * 一致不越界。 */
+			 * 一致不越界。
+			 * overlay 一律用后代组合器、不用 `body >`（2026-12-22 dsh 0.3.0 修缝）：
+			 * 0.3.0 createDocumentPortal 把插件 portal 外包一层 body 直子
+			 * div[data-document-portal]（display:contents），overlay 不再是 body 直接
+			 * 子节点，`html body > div[role="presentation"]…` 真机 matches 恒 false——
+			 * 反制表整体失配而 dock 的后代选择器停靠规则独活，关闭态仍是嵌入态。
+			 * 组合子不参与特异性，去 `>` 后本表对 dock 的逐条压制关系不变。 */
 			var EMBED_OFF_CSS = [
 				'@media (min-width: 768px) {',
 				/* overlay 反制 dock 的 pointer-events:none（(0,3,3) 压 (0,2,3)），恢复
 				 * 官方整层模态拦截（侧栏/右栏在模态打开期不可点） */
-				'html body > div[role="presentation"][role="presentation"]:has(> [data-shortcut-modal="settings"]) { pointer-events: auto; }',
+				'html body div[role="presentation"][role="presentation"]:has(> [data-shortcut-modal="settings"]) { pointer-events: auto; }',
 				/* 遮罩重显：dock 以 (0,3,4) 隐藏；双写 [aria-hidden] 提到 (0,4,4)。
 				 * 官方遮罩无 display 声明（div 默认块级），还原为 block */
-				'html body > div[role="presentation"]:has(> [data-shortcut-modal="settings"]) > [aria-hidden="true"][aria-hidden="true"] { display: block; }',
+				'html body div[role="presentation"]:has(> [data-shortcut-modal="settings"]) > [aria-hidden="true"][aria-hidden="true"] { display: block; }',
 				/* 面板几何还原官方居中卡片（(0,2,3) 压 dock (0,1,3)）：官方
 				 * .VOzbGW_panel = position:relative + 800px 宽 + 高度/圆角/投影主题
 				 * 变量；inset 四向 auto 抵消 dock 的 left/top/right/bottom 定值 */
-				'html body > div[role="presentation"] [data-shortcut-modal="settings"] { position: relative; left: auto; top: auto; right: auto; bottom: auto; width: 800px; height: min(800px, calc(100vh - 2 * max(24px, var(--dsh-frame-overlay-top, 24px)))); max-width: calc(100vw - 48px); border-radius: var(--dsw-radius-panel); box-shadow: var(--dsw-elevation-prominent); pointer-events: auto; }',
+				'html body div[role="presentation"] [data-shortcut-modal="settings"] { position: relative; left: auto; top: auto; right: auto; bottom: auto; width: 800px; height: min(800px, calc(100vh - 2 * max(24px, var(--dsh-frame-overlay-top, 24px)))); max-width: calc(100vw - 48px); border-radius: var(--dsw-radius-panel); box-shadow: var(--dsw-elevation-prominent); pointer-events: auto; }',
 				/* 头部关闭按钮重显：dock 以 (0,3,3) display:none 退役；此处 (0,4,4)
 				 * 还原官方 _close 的 display:inline-flex */
-				'html body > div[role="presentation"] [data-shortcut-modal="settings"] [class*="_header"]:not([class*="_section"] *) > button { display: inline-flex; }',
+				'html body div[role="presentation"] [data-shortcut-modal="settings"] [class*="_header"]:not([class*="_section"] *) > button { display: inline-flex; }',
 				'}',
 			].join('\n')
 
 			var toggleStore = (function () {
-				/* 只记录非默认（关闭）项：缺省即开启，向前加功能免迁移。
-				 * 未知 featureId / true 值 / 损坏 JSON / 存储不可用 → 忽略按开启 */
+				/* 只记录非默认项（缺省见 featureDefault）：向前加功能免迁移。
+				 * 未知 featureId / 非布尔值 / 与默认等值 / 损坏 JSON / 存储不可用 → 忽略按默认 */
 				var overrides = readOverrides()
 				var listeners = []
 				var styleTag = null
@@ -419,24 +467,28 @@
 						if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
 						var result = {}
 						for (var i = 0; i < FEATURE_IDS.length; i++) {
-							if (parsed[FEATURE_IDS[i]] !== false) continue
+							var id = FEATURE_IDS[i]
+							var value = parsed[id]
+							if (value !== false && value !== true) continue
 							/* 已下线功能的 override 面板不可再改回：忽略按开启处理并提示一次，
 							 * 残留键在下次开关写入 persist 时自然清除 */
-							if (RETIRED_FEATURE_IDS.indexOf(FEATURE_IDS[i]) !== -1) {
-								console.info('[fenix-dsh-chat-polish] retired toggle "' + FEATURE_IDS[i] + '" override ignored (removed from panel in 0.3.x); stale key clears on next toggle write')
+							if (RETIRED_FEATURE_IDS.indexOf(id) !== -1) {
+								console.info('[fenix-dsh-chat-polish] retired toggle "' + id + '" override ignored (removed from panel in 0.3.x); stale key clears on next toggle write')
 								continue
 							}
-							result[FEATURE_IDS[i]] = false
+							/* 与默认等值（旧版残留 / 误写）不入 override：行为同默认，且下次写入自然清除 */
+							if (value === featureDefault(id)) continue
+							result[id] = value
 						}
 						return result
 					} catch (err) {
-						/* JSON.parse 失败 / localStorage 访问抛异常（隐私模式）→ 全开 */
+						/* JSON.parse 失败 / localStorage 访问抛异常（隐私模式）→ 全按默认 */
 						return {}
 					}
 				}
 
 				function isEnabled(id) {
-					return overrides[id] !== false
+					return overrides[id] !== undefined ? overrides[id] : featureDefault(id)
 				}
 
 				/* 快照缓存：useSyncExternalStore 要求 getSnapshot 在状态未变时返回
@@ -481,7 +533,7 @@
 							window.localStorage.removeItem(STORAGE_KEY)
 						} else {
 							var payload = {}
-							for (var i = 0; i < ids.length; i++) payload[ids[i]] = false
+							for (var i = 0; i < ids.length; i++) payload[ids[i]] = overrides[ids[i]]
 							window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
 						}
 					} catch (err) {
@@ -520,8 +572,8 @@
 					if (FEATURE_IDS.indexOf(id) === -1) return
 					var next = value !== false
 					if (isEnabled(id) === next) return
-					if (next) delete overrides[id]
-					else overrides[id] = false
+					if (next === featureDefault(id)) delete overrides[id]
+					else overrides[id] = next
 					cachedSnapshot = null
 					syncStyle()
 					persist()
@@ -576,6 +628,8 @@
 				'features.settings-embed.desc': ['设置页嵌入内容区以页面形式展示，关闭后回退官方弹出模态对话框', 'Show the settings page embedded in the content area; off falls back to the official modal dialog'],
 				'features.page-fill.label': ['独立页铺满内容区域', 'Standalone pages fill the content area'],
 				'features.page-fill.desc': ['DSH 原功能独立页面（插件管理、自动化任务等）填充满内容区域，解除官方 960px 居中上限；此前随设置面板停靠附带生效，现为独立开关', 'DSH standalone pages (plugin manager, scheduled tasks, etc.) fill the whole content area, lifting the official 960px centered cap; previously bundled with the settings dock, now a standalone toggle'],
+				'features.turn-rail-right.label': ['轮次导航靠右', 'Turn navigation rail on the right'],
+				'features.turn-rail-right.desc': ['会话右侧的轮次导轨（刻度条与悬停预览卡）按 0.2.x 习惯停靠在右侧；dsh 0.3.0 为给右上角会话面板让位把它挪到了左侧，关闭后回上游左侧原样', 'Dock the turn rail (tick marks and hover preview) on the right as in 0.2.x; dsh 0.3.0 moved it to the left to make room for the Session panel — off restores the upstream left side'],
 				/* sidebar-tabs 行（0.5.0）：跨插件语义——开关的是 fenix-dsh-sidebar-tabs
 				 * 注入的侧栏「功能 / 工作区」双 tab 分段控件（featureId 寄居本插件
 				 * 命名空间，design D1 取舍）；本插件自身无对应 CSS 分块 */
@@ -1458,6 +1512,9 @@
 				{ id: 'markdown', labelKey: 'features.markdown.label', descKey: 'features.markdown.desc' },
 				{ id: 'history-nav', labelKey: 'features.history-nav.label', descKey: 'features.history-nav.desc' },
 				{ id: 'settings-embed', labelKey: 'features.settings-embed.label', descKey: 'features.settings-embed.desc' },
+				/* 第 7 行自有功能（2026-12-22 dsh 0.3.0 修缝）：轮次导轨镜像回右侧，
+				 * 纯 CSS 块（CSS_BLOCK_IDS 在册），无跨插件联动 */
+				{ id: 'turn-rail-right', labelKey: 'features.turn-rail-right.label', descKey: 'features.turn-rail-right.desc' },
 				/* 第 7 行（0.5.0）：跨插件语义开关（fenix-dsh-sidebar-tabs 的注入总开关，
 				 * design D1——featureId 寄居本插件命名空间，本插件无对应 CSS 分块，
 				 * 不入 CSS_BLOCK_IDS，与 history-nav 同例）。requires（0.7.0）：目标插件

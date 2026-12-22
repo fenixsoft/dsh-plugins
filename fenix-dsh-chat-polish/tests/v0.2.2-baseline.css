@@ -8,6 +8,8 @@
  * 2026-12-21 刷新既有漂移：--dsh-chat-content-width 侧距合计 48px → 38px
  * （a3b8b79 有意修改 client.js 而未同步本基线——左 14px + 右 24px；与本变更无关的既有失败，随
  * add-plugin-presence-gated-toggles 4.2 同步收口）。
+ * 2026-12-22 起 turn-rail-right 块（轮次导航靠右，dsh 0.3.0 导轨左移修缝）在册：
+ * 尾部 6 行（5 条带 :has 守卫的导轨规则 + 1 条镜像入场 @keyframes）为该块形态。
  * 测试：node --test fenix-dsh-chat-polish/tests/ */
 body:not(:has([class$="_embeddedBody"])) [data-conversation-scroll] [class$="_scroll"]{padding-left:14px;padding-right:24px}
 body:not(:has([class$="_embeddedBody"])) [data-conversation-scroll] [class$="_column"]{max-width:none;--dsh-chat-content-width:calc(100cqw - 38px)}
@@ -60,3 +62,9 @@ html body section[class*="_page"] [class*="_pageBody"] > * { max-width: none; }
 html body section[class*="_page"] [class*="_pageBar"] > [class*="_pageHead"] { max-width: none; }
 html body section[class*="_page"] [class*="_pageContent"] { max-width: none; }
 }
+html body [class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"]) { align-self: flex-end; }
+html body [class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"]) > [class*="_frame"] { left: auto; right: 12px; }
+html body [class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"]) > [class*="_frame"] > [class*="_scroller"] > [class*="_marks"] > [class*="_mark"]::before { left: auto; right: 0; transform-origin: right center; }
+html body [class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"]) > [class*="_frame"] > [class*="_scroller"] > [class*="_marks"] > [class*="_mark"]:focus-visible::after { inset: 0 0 0 auto; }
+html body [class*="_slot"]:has(> [class*="_frame"] > [class*="_scroller"] > [class*="_marks"]) > [class*="_frame"] > [class*="_preview"] { left: auto; right: calc(100% + 10px); animation-name: fdx-turn-preview-enter-right; }
+@keyframes fdx-turn-preview-enter-right { from { opacity: 0; transform: translateX(4px); } to { opacity: 1; transform: translateX(0); } }

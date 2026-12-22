@@ -297,7 +297,9 @@
 			}
 
 			/* ══ 空态栏显示开关（2026-12-15 用户需求：无页签时可选择不显示空页签栏 = 与未安装一致）
-				 * 真相源 = fenix-dsh-chat-polish 设置行 featureId 'pinned-tabs-empty-bar'（缺省开启=显示），
+				 * 真相源 = fenix-dsh-chat-polish 设置行 featureId 'pinned-tabs-empty-bar'（2026-12-22 起
+			 * 缺省关闭=隐藏：键缺席/损坏/非 true 一律隐藏，仅持久化 true 显示——与 chat-polish
+			 * DEFAULT_OFF_IDS 同步，两侧缺省不一致会出现「面板显示关、空态栏照常渲染」分裂态），
 				 * 本插件只读门控 + 监听 fenix-pinned-tabs-empty-bar:enabled 即时生效（ADR-010 契约同 sidebar-tabs）══ */
 			var EMPTY_BAR_FEATURE = 'pinned-tabs-empty-bar'
 			var EMPTY_BAR_EVENT = 'fenix-pinned-tabs-empty-bar:enabled'
@@ -307,10 +309,10 @@
 				function readEmptyBarHidden() {
 					try {
 							var raw = window.localStorage.getItem('fenix-chat-polish.toggles')
-							if (!raw) return false
+							if (!raw) return true
 							var parsed = JSON.parse(raw)
-							return !!(parsed && typeof parsed === 'object' && parsed[EMPTY_BAR_FEATURE] === false)
-					} catch (e) { return false } // 损坏/不可用 → 显示（缺省）
+							return !(parsed && typeof parsed === 'object' && parsed[EMPTY_BAR_FEATURE] === true)
+					} catch (e) { return true } // 损坏/不可用 → 隐藏（缺省关闭）
 				}
 				return {
 					get: function () { return hidden },
