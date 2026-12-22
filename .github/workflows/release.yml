@@ -66,7 +66,10 @@ jobs:
           done
           cd pkg
           zip -qry "out/dsh-plugins-${V}.zip" "dsh-plugins-${V}"
-          sha256sum "out/dsh-plugins-${V}.zip" > "out/dsh-plugins-${V}.sha256"
+          # 校验文件只记裸文件名：Release 资产里 zip 与 .sha256 并排下载，用户侧
+          # `sha256sum -c` 才能直接通过。此前记 CI 内相对路径 out/…（v0.1.13/14 实证：
+          # 哈希正确但 -c 因路径不存在失败），故在 out/ 内生成、文件名不带目录。
+          (cd out && sha256sum "dsh-plugins-${V}.zip" > "dsh-plugins-${V}.sha256")
           mv out/*.zip out/*.sha256 ../
 
       - name: Publish GitHub Release
