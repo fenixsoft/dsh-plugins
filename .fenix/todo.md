@@ -1568,7 +1568,7 @@
 
 ### 可改进
 - **warmup 预热门超时被误归因为应用不可达，4 轮才定位根因**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：warmup 预热门（验证 serve 启动前的页面预热守门）自身 30 秒超时杀掉 serve 进程后，下游就绪探针仍空等 240 秒并报「应用不可达」，同一根因连烧 4 轮验证——纯探针等待合计约 960 秒（≈16 分钟），另加每轮 serve 启动与 prepare 开销；第 2 轮即触发 daemon_errors critical 升级，根因定位实际消耗 3 轮失败加 1 次 admin 诊断 run。
   - 证据：fail_history.json（verify-progress/add-pinned-tabs-bar/ 验证失败台账）4 轮全部 cause_type=infra、failed_scenarios=[]（场景执行数 0 实证）；Fenix Harness ERROR 三连（10:24:01/10:28:10/10:32:18Z，端口 37767/59007/48739，就绪探针超时 240s）；告警 005367f1cefc（daemon_errors critical：同指纹 593d2306 十分钟窗口两现即升）；处置记录 8c5d893836e8 给出根因链：warmup 等「概览」按钮 visible，共存插件 sidebar-tabs 缺省工作区态把它合理隐藏（nav.panelList display:none）→ warmup 30s 超时 fail-fast（快速失败）杀 serve 进程组 → 端口关闭；修复 ab43d65（12-14 18:41，git show 核实）仅 +17/-1 改 warmup 选择器，探针误归因面未动；b82a559 的「serve 在场守卫」按 node_modules 链接凭证判装（diff 注释自述），不覆盖 serve 进程存活面。
   - 调查评估：问题源：add-pinned-tabs-bar 验证 harness（.fenix/verify-web-bridge.sh 与 verify-web-bridge-warmup.py）的失败面分层。已核实事实如上；第 4 轮的独立时间戳未在可回收证据中找到，按 fail_history 计数与修复提交时点（18:41）落在 18:24-18:41 区间，不单列断言。根因：系统性缺口——预热门失败在其自有层快速失败，但该失败不落命名信号、下游探针不知道 serve 已死，只能等满 240 秒并以误导性的「应用不可达」归因。与存量关系：plugin-rollout 能力页已通读，其隔离 profile 规则不含失败面分层；b82a559/ab43d65 分别补了装配链与选择器，均未补失败面呈现。结论：本轮以 4 轮学费实证该缺口，够格立项。
