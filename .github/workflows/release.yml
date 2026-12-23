@@ -22,8 +22,11 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      # fetch-depth 0：Publish 步要读 tag 附注对象（AGENTS.md「发布与打 tag」）；
-      # workflow_dispatch --ref <tag> 的浅克隆不保证带 tag 对象
+      # checkout 只为构建/打包源码（tag 指向的树）。MUST NOT 指望它把附注对象放到
+      # refs/tags/<tag>：workflow_dispatch --ref <tag> 时 GITHUB_SHA 是提交，checkout
+      # 按 sha 抓取后本地 <tag> 引用直接指向提交，%(objecttype) 读到 commit，
+      # v0.1.16 自动发版被误判「轻量 tag」拒绝发布（v0.1.15 走 push 事件才没踩到）。
+      # 附注对象由下方「取 tag 附注对象」步显式抓取。
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -79,6 +82,20 @@ jobs:
 
       # Release 正文按序取：① docs/releases/<tag>.md（长说明，须在 tag 指向的树里）；
       # ② tag 附注。两者都没有 = 轻量 tag 且无说明，拒绝发布（AGENTS.md「发布与打 tag」）。
+      # 显式抓取 tag 附注对象（push 事件与 workflow_dispatch --ref <tag> 两路通用）：
+      # 本地 refs/tags/<tag> 若已被 checkout 落成提交引用，强制改写为附注对象。
+      # git-over-HTTPS 只认 Basic（x-access-token:<token>），bearer 会被判无效凭证。
+      - name: 取 tag 附注对象（checkout 不保证，显式抓取）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          B64="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c http.extraheader="Authorization: Basic ${B64}" fetch -q --no-tags --force \
+            origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+          echo "objecttype=$(git tag -l --format='%(objecttype)' "$TAG")"
+
       - name: 组装 Release 正文（无说明拒绝发布）
         run: |
           set -euo pipefail
