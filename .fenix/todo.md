@@ -1607,7 +1607,7 @@
 
 ### 失误
 - **fast-track 结果文件被硬校验打回重派一轮**
-  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：否
+  - 自进化：问题成立 / 建议合理 / ✓ 值得立项 · 处理：待处理 · 删除：是
   - 影响：fix-pinned-tabs-popup-and-session-race 首轮 fast-track run（32 分钟、429 turns、$17.59）产出的结果文件因非 PASS 场景缺合法 classification/evidence 被框架硬校验整文件拒收，重派第二轮纯修复性 run 消耗 376 秒、$2.75；第一轮 run 内自校验（result_gate selfcheck）实际执行过却以 ModuleNotFoundError 失败退出，run 带着违规结果文件照常收尾。
   - 证据：daemon ERROR（fenix-harness.log 行 17486）2026-12-15T03:56:36Z：fast-track 硬校验不通过，场景 ptb-coexist-sidebar-tabs-pin-both-modes（官方分段控件两态共装回归场景）非 PASS 却无合法 classification 与 evidence；首轮 run jsonl（impl-fix-pinned-tabs-popup-and-session-race-1797305063-a1）实测含 `selfcheck exit=1` 与 `ModuleNotFoundError: No module named 'core.agent_runner'`——selfcheck 从 worktree cwd 运行 import 必败；第二轮 jsonl（1797306997-a1）记录 agent 试错后定位「module lives there — cd /root/fenix-harness && python3 -m core.agent_runner.result_gate --selfcheck」，随后 selfcheck PASS；merge 提交 ed1db13（12-15 12:02 本地）自述「result_gate selfcheck PASS + validate_fast_track_result 对设计集15/15零违规」。重派零间隙：首轮 03:56:36Z 结束、次轮 03:56:37Z 开跑。
   - 调查评估：问题源：fix-pinned-tabs-popup-and-session-race 验证收尾轮的 result_gate（fast-track 结果文件合规自校验器）运行环境约定。已核实事实构成完整因果链：run1 selfcheck exit=1（模块不可 import）→ 违规结果文件照常提交 → 框架侧 validate_fast_track_result 打回 → 零间隙重派 → run2 自行找到 /root/fenix-harness 运行点后 PASS。根因裁决为系统性缺口而非一次性失误：selfcheck 的正确 cwd（/root/fenix-harness，daemon 内嵌框架代码所在地，worktree 内无 core/）在 fast-track 任务载荷与知识域均无记载，第二轮靠 agent 试错恢复、属运气而非机制。与存量工作关系：verify 契约「非 PASS 场景 MUST 带 classification/evidence」是既有规则且框架硬校验防线有效拦截，缺的是 run 内自检可执行的 cwd 约定；spec/changes 活跃区无相关立项。结论：本轮损失 $2.75/376 秒，同类 run 每次都会复发同型失败。
