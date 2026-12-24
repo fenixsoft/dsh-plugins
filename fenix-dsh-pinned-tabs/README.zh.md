@@ -25,6 +25,35 @@ client 半启动即以 `window.top !== window` 判定角色（跨源 Top 属性�
   - > 实测注记（7.1 真机走查回填，dsh 0.2.2-rc.5）：归零成功，computed `grid-template-columns` = `0px 1000px 0px`、侧栏列 `display: none`；打开右侧栏后官方内联写为 `56px minmax(400px, 1fr) minmax(0px, 450px)`，插件重算为 `0px 550px 450px`（右栏 450px 保留、中列 550px），关闭后回 `0px 1000px 0px`，布局完好、未落降级。
 - 嵌入实例不读写外层窗口 DOM、不写外层 localStorage。
 
+### 桌面版（dsh Desktop / Electron）适配（0.2.4）
+
+桌面版页面经 `dsh-app://app/` 自定义协议装载，web 入口的启动注入（`__ModuleLoader__` 门面脚本、
+`/plugins/??@deepseek-ai/dsh-client-modules/client.js`、`__DSH_BOOT__` 等 global 行）**不由 HTML 携带**，
+而由主框架 preload 暴露的 `window.dshDesktopBoot.ready()` 向主进程索取后 `applyIndexInjections` 写入；
+协议 HTML 只在 `<head>` 顶部注入门闩 `globalThis.__DSH_BOOT_READY__ = Promise.withResolvers()`，入口
+`run()` 先 `await` 该门闩。主窗口 `webPreferences` 未开 `nodeIntegrationInSubFrames` → **preload 只在主框架
+运行**，嵌入 iframe 内 `dshDesktopBoot` 缺席 → 入口走非桌面分支并停在门闩上永不出队（子框架既无人注入
+也无人放行）→ 嵌入实例永停「Loading plugins…」、页签永久「正在打开」、主面板持续隐藏（用户感知
+「桌面上页签点不动」；web 下宿主 HTML 自带全部注入，故无此问题）。
+
+- **顶层实例代行 preload 职责**（`attachDesktopBootProxy` / `desktopBootProxy`）：每条 iframe 创建路径
+  （预热 spare、常规挂载；备用复用沿用 spare 已挂监听）在设 `src` 前挂 `load` 监听；`load` 后若 iframe
+  窗口有可放行的 `__DSH_BOOT_READY__` 门闩且尚无 `__ModuleLoader__`，则向其重放同一次 `desktop.ready()`
+  的注入行（与入口 desktop 分支同语义：`global` / `script` / `script-src`（await onload）/ `style` /
+  `html`，`script-preload` 忽略），写入同款 `__DSH_TRANSPORT__ = { ownsHost: true, streamBaseUrl }`，按引用
+  共享 preload 桥接对象（`__DSH_LOCALE__` / `dshPlatform` / 目录选择 / `dshOnboarding` / `dshDesktopBoot`），
+  `dshDesktop` 逐成员转发但**剔除 `textures`**（主框架单消费者；整份共享会抛 `Shared textures already
+  have a consumer`；纯 `{ protocolVersion }` 存根则官方 shortcuts 在桌面 UA 下硬要 `dshDesktop.keyboard`
+  而失败、全部依赖级联 pending），复制 `html[data-platform]`（同 preload `markDocumentPlatform`）、不复制
+  `data-windows-titlebar`（窗口标题栏属顶层，页签内不该有 40px 拖拽条），最后放行门闩；失败则拒决门闩
+  （入口按启动失败呈现）并限流 warn 一次。已启动文档（同文档二次 `load`）只放行不重放。
+- 嵌入 URL 形态不变（仍为 `dsh-app://app/#fenix-pinned-tabs=<目标>`），hash 导航 / 备用复用 / 就绪握手
+  全部沿用；web（无 `dshDesktopBoot`）零动作。
+- 真机实证（2026-12-24，dsh Desktop 0.3.0-rc.5 Windows，win-test 工位 RDP 会话 + CDP）：修复前嵌入
+  iframe 停「Loading plugins…」、`__ModuleLoader__` / `__DSH_BOOT__` / preload 桥全部 `undefined`；修复后
+  两页签（有标题会话 + 未命名会话）刷新恢复 3–5.8s 全就绪、`navigated` 正常发出，真实鼠标
+  （xdotool → RDP → 窗口）点击页签 / 主视图页签 / 已固定会话行 / 侧栏「功能 / 工作区」全部生效，零 pageerror。
+
 ### 三种固定入口
 
 1. **悬停 📌**：向全局导航各行（`nav[class*="panelList"]` 直子 `[class*="panelEntry"]`）与 Workspaces 区会话行（`[class*="regionArea"]` 内 `[class*="sessionRow"]`）追加 22×22 自有按钮（`data-fdx-pinned-tabs="pin"`），行 hover / `:focus-within` 可见；已固定行常显品牌色，点击已固定行 = 取消固定。导航行内官方 hover 显现的取消固定钮（`[class*="panelUnpin"]`，absolute 贴行右缘）与流内行尾 📌 同位叠压（定位层恒压 static 层、click 被官方钮拦截），有此钮的行 📌 贴避让偏移右移 32px 与官方钮并列，无此钮的行保持贴右缘；会话行无此类钮不受影响。按钮点击 `stopPropagation` 隔离官方行点击 / 选中 / 拖拽。行目标标识经 React fiber 反查（`__reactFiber$` → return 链上 `memoizedProps.node.id`（SessionNode）= 会话行；`memoizedProps.id`（PanelRow）且在官方注册表内 = 导航行），解析不到的行不注入；「行元素 → 目标标识」映射存 WeakMap 供拖拽解析。
@@ -324,6 +353,31 @@ live 实测：固定后会话页签 → `[主视图「新会话」| 会话页签
 **实测（live）**：`suspend-race.mjs 20000`（路由把 `/api/session/*` 延迟 20s，目录必晚于 15s）——修复前 NOT READY（trace 仅 `apply target → network suspended`，两条「停在会话视图」warn），修复后 READY（`27638ms catalog late ready → finishNavigate → navigated`，父侧 `match` 命中）；`heavy-repro.mjs` ×6 全 READY 且活动页签可见性日志全程 `true`（修复前 1/8 失败、日志含 `false`）；`regress.mjs` 17/17、`regress-seed.mjs` 10/10、`hmr-probe.mjs` 7/7。
 
 **残留**：触发条件（多实例并发启动时连接池排队）本身未消除——两个会话 iframe 在恢复循环里同拍创建，且各自会按共享键整份打开对方目标（`T` 的实例 trace `catalog ready restored=HV`）；后续可做会话 iframe 启动串行化（前一个 `catalog ready` 再建下一个）。
+
+### 桌面版修复（2026-12-24，用户报障：tab 插件只能在网页上生效，桌面版无法点击）
+
+win-test Windows 工位全新安装 dsh Desktop 0.3.0-rc.5（`download.deepseek.com/desktop/dsh-latest-windows-x64.exe`），
+desktop profile 以 `link:C:/repo/dsh-plugins/<插件>` 装入本插件 + sidebar-tabs + chat-polish，RDP 会话内
+`--remote-debugging-port=9222` 启动，CDP 取证：
+
+1. **嵌入实例永不启动（根因，桌面版独有）**：见上方「桌面版适配」。修复前 `iframe.contentWindow` 内
+   `dshDesktopBoot` / `__DSH_LOCALE__` / `dshDesktop` 等全部 `undefined`（Electron 子框架无 preload），入口
+   `run()` 停在协议注入的 `__DSH_BOOT_READY__` 门闩，`__ModuleLoader__` 永不出现；页签栏渲染但舞台恒显
+   「正在打开」、`mainPanel` 持续 `display:none`。修复 = 顶层实例重放 `desktop.ready()` 注入并放行门闩。
+2. **点已固定会话行被净失活（web 同样受影响，0.2.2 导航让位引入）**：官方 `openSession` → `replaceMain(…,'reveal')`
+   末尾无条件调用 `layout.selectPanel(null)`，让位包装按字面「null = 回主视图」再让位 → `openSession` 刚激活
+   的页签被紧随的 `selectPanel(null)` 失活。修复 = `selectPanel(null)` 改在原方法返回后按官方当前会话判定
+   （已固定 → 激活其页签，否则回主视图）；非 null 面板目标仍按参数让位。
+3. **未命名会话页签永不就绪（web 同样受影响）**：嵌入视图校验比对 `displayTitle`（未命名会话回落工作区
+   目录名），而官方 `DocumentTitle` 对无持久标题的会话回落产品名 → 永不相等 → `navigated` 永不发出。
+   修复 = 改比对 `SessionSummary.title`（`DocumentTitle` 同一字段），无持久标题时按选中态为准。
+
+实测（desktop profile，RDP + CDP）：两页签刷新恢复 3.0–5.8s 全就绪；点页签 / 主视图页签 / 已固定会话行 /
+未固定会话行 / 「新会话」按钮 / 📌 固定 / 页签右键菜单（视口内）/ ▾ 列表全部符合 README 口径；
+**真实鼠标**（xdotool 经 RDP 注入，X11 坐标 = 客户区原点 (80,16) + 页面坐标）点击「default-workspace」
+页签 → 激活、「新会话」主视图页签 → 失活、侧栏「功能」→ 导航显现、「Execute…」页签 → 激活；零 pageerror。
+web 回归（live 3080，全新浏览器上下文）：`dshDesktopBoot` 缺席 → 桥零动作，恢复 3.4s、点已固定会话行
+保持活动（修复 2 生效）、零错误。
 
 ## 已知限制
 

@@ -105,6 +105,14 @@
  *    大小无关）；② 预热 spare / 面板实例启动前把共享键 dsh.sessions.current 中性化到既有空白
  *    会话（官方 restoreSelection 会让每个新实例整份打开该键指向的会话，隐藏实例因此多渲染
  *    一份「上次选中会话」），嵌入实例不回写该键，实例启动串行化，预置只在顶层恢复落地后进行。
+ *  - 桌面版适配（2026-12-24，dsh Desktop 0.3.0-rc.5 Windows 真机实证）：桌面版页面经
+ *    dsh-app:// 协议装载，启动注入（__ModuleLoader__ 门面 / client-modules / __DSH_BOOT__）
+ *    由主框架 preload 暴露的 dshDesktopBoot.ready() 索取，Electron 子框架无 preload → 嵌入
+ *    iframe 永停「Loading plugins…」、页签永久「正在打开」。顶层实例在 iframe load 后代行
+ *    preload 职责（重放同一 ready() 的注入行 + 共享桥接对象 + 放行 __DSH_BOOT_READY__ 门闩），
+ *    web 零动作；顺带修正导航让位对 selectPanel(null) 的字面判定（openSession('reveal') 末尾
+ *    无条件调用 → 已固定会话行点击被净失活）与未命名会话的视图校验比对源（title 而非
+ *    displayTitle，否则未命名会话页签永不就绪）。
  *  - teardown（ctx dispose / 组件卸载同源）：断开全部观察器与 document 级监听、
  *    移除舞台与全部 iframe、移除自有 style、移除 mainPanel 内联 display、移除行内
  *    📌 与标记、移除补挂 draggable、注销右键条目；往返幂等、零残留。
@@ -653,6 +661,88 @@
 				var act = store.get().active
 				frames.forEach(function (f, id) { postFrameVisibility(f, id === act) })
 			}
+			/* ══ 桌面版嵌入实例启动桥（2026-12-24 dsh Desktop 0.3.0-rc.5 真机实证根因）══
+			 * 桌面版（Electron）页面经 dsh-app:// 协议装载，启动注入（__ModuleLoader__ 门面脚本 / client-modules
+			 * 脚本 / __DSH_BOOT__ 等 global 行）不由 HTML 携带，而由 preload 暴露的 window.dshDesktopBoot.ready()
+			 * 向主进程索取后 applyIndexInjections 写入；主窗口 webPreferences 未开 nodeIntegrationInSubFrames →
+			 * preload 只在主框架运行，嵌入 iframe 内 dshDesktopBoot 缺席 → web 入口走非桌面分支，停在协议注入的
+			 * __DSH_BOOT_READY__ 门闩上永不出队（子框架既无人注入也无人放行）→ 嵌入实例永久停在「Loading plugins…」，
+			 * 页签永久「正在打开」、主面板持续隐藏（用户感知「桌面上页签点不动」）。
+			 * 顶层实例代行 preload 职责：iframe load 后向其重放同一次 desktop.ready() 的注入行（与入口 desktop 分支
+			 * 同语义：global / script / script-src / style / html，script-preload 忽略），按引用共享 preload 暴露的
+			 * 桥接对象（locale / 目录选择 / 平台等，同源同堆）与 html[data-platform]，再放行门闩；不复制
+			 * data-windows-titlebar（窗口标题栏属顶层窗口，页签内不该有 40px 拖拽条）。web（无 dshDesktopBoot）
+			 * 零动作，嵌入 URL 形态不变（仍为 dsh-app://app/#fenix-pinned-tabs=<目标>，hash 导航 / 备用复用照常）。 */
+			var DESKTOP_BOOT = (function () { try { return typeof window.dshDesktopBoot === 'object' && window.dshDesktopBoot !== null && typeof window.dshDesktopBoot.ready === 'function' } catch (e) { return false } })()
+			/* dshDesktop 不整份按引用共享：textures 单消费者（主框架已持有）需剔除，见下方 desktopBootProxy 内逐成员转发 */
+			var DESKTOP_PRELOAD_GLOBALS = ['__DSH_LOCALE__', 'dshPlatform', '__DSH_DIRECTORY_PICKER__', '__DSH_HOST_PATHS__', 'dshOnboarding', 'dshDesktopBoot']
+			var desktopBootWarned = false
+			function desktopBootWarn(msg, err) {
+				if (desktopBootWarned) return
+				desktopBootWarned = true
+				console.warn(LOG + '桌面版嵌入实例启动桥' + msg, err || '')
+			}
+			function attachDesktopBootProxy(f) {
+				if (!DESKTOP_BOOT || !f) return
+				f.addEventListener('load', function () { desktopBootProxy(f) })
+			}
+			function desktopBootProxy(f) {
+				if (registry.disposed || !f.isConnected) return
+				var w = null
+				try { w = f.contentWindow } catch (e) { return }
+				if (!w) return
+				var gate = null
+				try { gate = w.__DSH_BOOT_READY__ } catch (e) { return }
+				if (!gate || typeof gate.resolve !== 'function') return /* 协议无门闩 / 已整页重载到非桌面形态：零动作 */
+				var booted = false
+				try { booted = typeof w.__ModuleLoader__ === 'object' } catch (e) { booted = true }
+				if (booted) { try { gate.resolve() } catch (e) { /* 幂等 */ } return } /* 已启动（同文档二次 load / 自带注入）：只放行 */
+				var doc = w.document
+				var root = doc && doc.documentElement
+				Promise.resolve()
+					.then(function () { return window.dshDesktopBoot.ready() })
+					.then(function (ready) {
+						if (registry.disposed || !f.isConnected || !ready || typeof ready !== 'object') return []
+						w.__DSH_TRANSPORT__ = { ownsHost: true, streamBaseUrl: ready.streamBaseUrl } // 与入口 desktop 分支同款
+						for (var i = 0; i < DESKTOP_PRELOAD_GLOBALS.length; i++) { var k = DESKTOP_PRELOAD_GLOBALS[i]; if (k in window) { try { w[k] = window[k] } catch (e) { /* 形状漂移：跳过该桥 */ } } }
+						/* dshDesktop 产品 API：逐成员转发但剔除 textures（真机实证：整份共享抛「Shared textures already have a consumer」；
+						 * 官方 shortcuts 在桌面 UA 下硬性要求 dshDesktop.keyboard，纯 { protocolVersion } 存根会让 shortcuts 条目失败、
+						 * 全部依赖级联 pending「required entries did not activate」——故不能照抄 preload 的子框架存根分支） */
+						try {
+							var src = window.dshDesktop
+							if (src && typeof src === 'object') {
+								var copy = {}
+								for (var key in src) { if (key === 'textures') continue; (function (k) { Object.defineProperty(copy, k, { enumerable: true, get: function () { return src[k] } }) })(key) }
+								w.dshDesktop = copy
+							}
+						} catch (e) { /* 形状漂移：忽略 */ }
+						var plat = document.documentElement.getAttribute('data-platform')
+						if (root && plat !== null) root.setAttribute('data-platform', plat) // 同 preload markDocumentPlatform
+						return Array.isArray(ready.injections) ? ready.injections : []
+					})
+					.then(function (rows) {
+						var chain = Promise.resolve()
+						rows.forEach(function (row) {
+							chain = chain.then(function () {
+								if (registry.disposed || !f.isConnected) return
+								switch (row && row.kind) {
+									case 'global': w[row.name] = row.value; break
+									case 'script': { var s = doc.createElement('script'); s.textContent = row.text; (row.placement === 'head' ? doc.head : doc.body).append(s); break }
+									case 'script-src': return new Promise(function (res, rej) { var s = doc.createElement('script'); s.src = row.src; s.onload = function () { res() }; s.onerror = function () { rej(new Error('desktop boot proxy: failed to load ' + row.src)) }; doc.head.append(s) })
+									case 'style': { var st = doc.createElement('style'); st.textContent = row.text; doc.head.append(st); break }
+									case 'html': (row.placement === 'head' ? doc.head : doc.body).insertAdjacentHTML('beforeend', row.html); break
+									default: break /* script-preload / 未知行：与入口 applyIndexInjections 同语义忽略 */
+								}
+							})
+						})
+						return chain
+					})
+					.then(function () { try { gate.resolve() } catch (e) { /* 幂等 */ } })
+					.catch(function (err) {
+						desktopBootWarn('注入失败，嵌入实例按启动失败呈现：', err)
+						try { gate.reject(err instanceof Error ? err : new Error(String(err))) } catch (e) { /* 门闩已决：忽略 */ }
+					})
+			}
 			/* 预置值还原：最后一次挂载 8s 后把 dsh.sessions.current 写回预置前的值（嵌入实例启动早已读取），
 			 * 不改变顶层实例「上次会话」语义。对比还原（2026-12-17）：仅当现值仍是我们写入的值才还原——
 			 * 顶层 restoreSelection / 用户切换会话会 write-back 该键，此时以顶层为准、不再用旧值覆写。 */
@@ -765,6 +855,7 @@
 				frames.forEach(function (fr) { if (!fr.__fdxBooted) booting = true })
 				if (booting) return null
 				var f = document.createElement('iframe')
+				attachDesktopBootProxy(f) // 桌面版：子框架无 preload，load 后代行启动注入（web 零动作）
 				seedNeutral(f)
 				f.src = frameSrc('spare') // hash 目标 'spare' 不匹配 session|panel → 嵌入侧只启动不导航
 				f.setAttribute(MARK, 'spare')
@@ -804,6 +895,7 @@
 				if (!shellRestoreSettled() || listNotifying) return null // 顶层恢复落地前不预置共享键（write-back 会覆盖）；目录订阅 / maintain 再触发挂载
 				if (holder.spare && holder.spare.isConnected && !holder.spare.__fdxBooted) return null // 启动串行化：等 spare 装载完成（避免两实例争用共享键），其装载后 scheduleApply 补挂
 				f = document.createElement('iframe')
+				attachDesktopBootProxy(f) // 桌面版：子框架无 preload，load 后代行启动注入（web 零动作；备用复用路径沿用 spare 已挂的监听）
 				if (isPanelTab(id)) seedNeutral(f) // 面板实例同样会把该键指向的会话整份打开后再切到面板
 				else seedTarget(id, f)
 				f.src = frameSrc(id)
@@ -1337,7 +1429,29 @@
 					if (!svc || typeof svc[method] !== 'function') return
 					var own = Object.prototype.hasOwnProperty.call(svc, method)
 					var orig = svc[method]
-					var wrapped = function () { try { var h = window[HOLDER_KEY]; if (h && typeof h.yieldTo === 'function') h.yieldTo(toTarget(arguments[0])) } catch (e) { /* 让位失败不阻断导航 */ } return orig.apply(this, arguments) }
+					/* selectPanel(null) = 「显示官方当前会话的对话视图」（openSession → replaceMain('reveal') 末尾无条件调用，
+					 * 2026-12-24 桌面版真机实证：点已固定会话行 → openSession 让位激活页签 → 紧随的 selectPanel(null) 按字面
+					 * 「null = 回主视图」再让位失活 → 净效果失活、页签点不动）。null 目标改为原方法返回后按官方当前会话
+					 * 判定：官方当前会话已固定 → 激活其页签，否则回主视图；非 null 面板目标仍按参数让位（调用前后等价）。 */
+					var wrapped = function () {
+						var target = toTarget(arguments[0])
+						var yieldNow = function () {
+							try {
+								var h = window[HOLDER_KEY]
+								if (!h || typeof h.yieldTo !== 'function') return
+								if (target === null && method === 'selectPanel') {
+									var cur = null
+									try { cur = currentSessionIdOf(ctx.sessions.list.getSnapshot()) } catch (e) { cur = null }
+									target = cur === null ? null : 'session:' + cur
+								}
+								h.yieldTo(target)
+							} catch (e) { /* 让位失败不阻断导航 */ }
+						}
+						if (target !== null || method !== 'selectPanel') yieldNow()
+						var result = orig.apply(this, arguments)
+						if (target === null && method === 'selectPanel') yieldNow()
+						return result
+					}
 					svc[method] = wrapped
 					restores.push(function () { if (svc[method] === wrapped) { if (own) svc[method] = orig; else delete svc[method] } })
 				}
@@ -2445,11 +2559,15 @@
 					var viewMismatchSince = 0
 					/* 视图校验（2026-12-15 用户实证：选中态已是目标但目标打开失败时视图停在旧会话）：
 					 * 嵌入实例 DocumentTitle 只在会话视图可见时取所选会话标题，故 document.title 含目标
-					 * displayTitle 即视图确实切到了目标；选中态对但标题不符持续 >8s 视为打开失败重开（大会话渲染慢，宽限从 3s 放宽） */
+					 * 标题即视图确实切到了目标；选中态对但标题不符持续 >8s 视为打开失败重开（大会话渲染慢，宽限从 3s 放宽）。
+					 * 比对源 = 官方 DocumentTitle 同一字段 title（持久标题，SessionSummary.title 缺席至宿主投影为止），
+					 * MUST NOT 用 displayTitle（2026-12-24 桌面版真机实证：空白 / 未命名会话 displayTitle 回落工作区目录名，
+					 * 而 DocumentTitle 对无持久标题的会话回落产品名「DeepSeek Harness」→ 永不相等 → navigated 永不发出、
+					 * 未命名会话页签永久「正在打开」）；无持久标题时标题不可比，按选中态为准。 */
 					function viewShowsTarget(snap) {
 						try {
 							var node = snap && snap.byId && snap.byId[key]
-							var dt = node && node.displayTitle
+							var dt = node && node.title
 							if (!dt) return true // 无标题可比：按选中态为准
 							return (document.title || '').indexOf(dt) !== -1
 						} catch (e) { return true }
