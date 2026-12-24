@@ -1827,3 +1827,7 @@
   - 证据：admin_alerts.json 核实：窗口内新信号 maintree_untracked_stray_escalated（12-23 untracked 族滞留升级）处置完成即置 handled=True，而 14 条历史 escalation 无一置位；处置台账 12-20 轮自述「登记 handled 标志未置位留框架管理」、12-23 轮记「resolve_note 在档标的物消解 db6e717 佐证、severity 降 info 留人工确认」——判定能力在、回写动作缺；历史自省已两度提出机制方向（todo.md 条目「自动把同 spec 的未处理升级告警标记 handled 并写闭链引用」「条件已消失的 pending 处置组改记 superseded（被后续记录取代）」）。
   - 调查评估：问题源是 12-23 admin 处置轮（run admin-dsh-plugins-1798000399，untracked 族首入账轮）暴露的告警闭环断点。已核实事实：置位通道对「处置轮自己拉起的信号」走通（新 signal+disposition 双双 handled=True），对「历史 escalation」无任何批量置位或核销扫描；催办核查固定取最老 5 条形成死循环（最老条目永不置位则永居榜首）。根因归属：系统性缺口（告警台账状态机缺「处置确认收口」终态转换），非一次性失误。与存量工作关系：spec/changes 活跃区 17 个 SPEC 无一覆盖告警核销（多为已 pushed 待归档），无在飞重复项；历史两度条目给了机制方向但均针对 env 族与 pending 处置组，本条把范围扩展到 maintree_stray 族、token_budget、孤儿处置组族并收敛为可立项设计，为互补而非重复。残余缺口与代价：机制不落地则每条新 escalation 平均多存活至人工逐条介入的时长（当前实测最长 13 天），且催办核查与口径页回写每日重复。结论：证据齐、修法收敛、影响面清晰，具备直接起草 SPEC 提案条件。
   - 建议：立项「escalation 核销扫描与处置回写」：每日数据摘要生成前跑一次核销扫描，命中条件（标的入库提交在工作区零残留、spec 终态 pushed、锚已清除）即置 handled=true 附证据引用；处置轮指引补一条「实质收口判定成立时同步置位，不再留框架管理」；超龄台账仅输出未核销条目；对孤儿处置组类（处置组已终态但生效核查未通过）补 superseded 或复检终态，避免同类悬挂。
+
+## 2026-12-25
+
+- 自上次自省以来无 SPEC 活动，跳过自省。
