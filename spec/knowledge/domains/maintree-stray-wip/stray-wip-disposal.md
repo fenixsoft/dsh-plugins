@@ -3,7 +3,7 @@
 
 <!-- knowledge: capability=stray-wip-disposal rev=14
      sources=spec/changes/add-bridge-theme-channel -->
-<!-- disputed: since=2026-12-08 fps=3b30f08e,3b30f08e -->
+<!-- disputed: since=2026-12-08 fps=088d8f43,088d8f43,3b30f08e,3b30f08e -->
 
 Admin 盘点信号 `maintree_stray_wip_stale`（主树 tracked 散件 WIP 无主滞留，major）在本项目的收编处置口径，兼作复发型散件显式跟踪项的跨月承载页；供 Admin 处置轮直接消费、缩短定位链。
 
